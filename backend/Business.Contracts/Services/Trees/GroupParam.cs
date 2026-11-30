@@ -3,7 +3,7 @@ using Business.Contracts.Base.Params;
 namespace Business.Contracts.Services.Trees;
 
 /// <summary>
-/// Supplies editable values for a non-root group in any of the five catalogs.
+/// Supplies editable values for a non-root group in any of the six catalogs.
 /// ParentId selects a live parent in the matching group hierarchy.
 /// Name is trimmed, nonblank and unique among sibling groups.
 /// Description is optional and independent of Name.

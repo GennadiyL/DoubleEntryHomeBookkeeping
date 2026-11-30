@@ -9,7 +9,7 @@ namespace Reporting.Contracts.Services;
 /// Provides report definition conversion, preparation, calculation and CSV generation.
 /// Business catalog services own persistence, ordering and group maintenance.
 /// Conversion validates instructions without writing a report or tracking metadata.
-/// Editor conversion cleans selections; Run conversion preserves selection intent.
+/// Editor serialization cleans selections; Run serialization preserves selection intent.
 /// Report identity remains outside the serialized definition.
 /// Preparation and calculation use current data with UI interaction blocking.
 /// Calculation returns a transient result reused by display and export.
@@ -37,7 +37,7 @@ public interface IReportHandlingService
 
 	/// <summary>
 	/// Validates and serializes instructions for a subsequent Business Add or Update.
-	/// Editor saves request selection cleanup; Run date saves preserve all selection overrides.
+	/// Editor saves pass cleanupSelections=true; Run date saves pass false to preserve overrides.
 	/// Empty selections remain valid; cleanup removes missing identities and redundant overrides.
 	/// Returns Json without writing the report or changing its catalog identity.
 	/// </summary>

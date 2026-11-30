@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report SetFavoriteStatus through the public service contract.
+/// Verifies report favorites through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// An unchanged favorite value performs no writes.
+/// A changed favorite value updates the report.
+/// The complete Json value remains unchanged.
+/// The changed action commits once.
+/// Both calls operate on the same isolated report.
+/// No definition conversion participates in this catalog action.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsSetFavoriteStatusServiceTests : ReportsServiceTestsBase

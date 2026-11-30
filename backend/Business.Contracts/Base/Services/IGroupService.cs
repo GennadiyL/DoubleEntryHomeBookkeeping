@@ -4,8 +4,8 @@ using Business.Models.Entities.Interfaces;
 namespace Business.Contracts.Base.Services;
 
 /// <summary>
-/// Defines shared hierarchy operations for all five group families.
-/// Supports Account, Category, Correspondent, Project and Template groups.
+/// Defines shared hierarchy operations for all six group families.
+/// Supports Account, Category, Correspondent, Project, Template and Report groups.
 /// Selection reads use detached flat group and lightweight element records.
 /// Each hierarchy contains one protected root with a fixed identity.
 /// Child groups and direct elements have separate zero-based order sequences.
@@ -23,10 +23,10 @@ public interface IGroupService<TGroup, TElement> : ICatalogService<TGroup>
 	public Task<List<GroupInfo>> GetAllGroups(CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Returns live groups and lightweight elements for browsing any of the five catalogs.
+	/// Returns live groups and lightweight elements for browsing any of the six catalogs.
 	/// Includes the root once and its direct elements; ParentId and GroupId connect separate flat lists.
 	/// Order controls sibling positions; common columns are Name, Description and IsFavorite.
-	/// Account classification details and template entries require separate full edit reads.
+	/// Account classifications, template entries and report Json require separate full edit reads.
 	/// The detached result does not save changes.
 	/// </summary>
 	public Task<TreeInfo> GetTree(CancellationToken cancellationToken = default);

@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report SetOrder through the public service contract.
+/// Verifies report ordering through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// Moves the selected report to another sibling position.
+/// Normalizes the displaced sibling position.
+/// Preserves the complete Json value.
+/// Marks ordering without marking content.
+/// All changed positions commit together once.
+/// Each case uses isolated sibling state.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsSetOrderServiceTests : ReportsServiceTestsBase

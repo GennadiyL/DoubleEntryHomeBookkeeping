@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report Add through the public service contract.
+/// Verifies report creation through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// Confirms duplicate report names remain permitted.
+/// Checks trimming and initial sibling order.
+/// Preserves opaque Json without interpreting it.
+/// Checks initial revision and modification values.
+/// Rejects blank Json and deleted destination groups before writes.
+/// Successful creation commits exactly once.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsAddServiceTests : ReportsServiceTestsBase

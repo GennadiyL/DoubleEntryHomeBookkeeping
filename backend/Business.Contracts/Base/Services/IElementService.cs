@@ -7,7 +7,7 @@ namespace Business.Contracts.Base.Services;
 /// Concrete services supply their own read and editor mutation contracts.
 /// Groups and elements belong to matching catalog families.
 /// Classification and account replacement have distinct reference-replacement rules.
-/// Template element replacement is unsupported.
+/// Template and Report element replacement is unsupported.
 /// Successful state changes and tracking commit as one local action.
 /// </summary>
 public interface IElementService<TGroup, TElement> : ICatalogService<TElement>
@@ -29,7 +29,7 @@ public interface IElementService<TGroup, TElement> : ICatalogService<TElement>
 	/// Changed accounts or parent aggregates receive Content; the source is soft-deleted.
 	/// Deleting the selected balancing account preserves its System setting; configuration reads report no available selection.
 	/// All changes commit once or roll back together.
-	/// Template merging is unsupported and throws NotSupportedException without changing data.
+	/// Template and Report merging throws NotSupportedException, including equal identities, without changing data.
 	/// </summary>
 	public Task CombineElements(Guid toElementId, Guid fromElementId, CancellationToken cancellationToken = default);
 }

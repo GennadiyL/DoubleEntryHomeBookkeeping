@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report Update through the public service contract.
+/// Verifies full report updates through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// Checks that replacement Json is stored unchanged.
+/// Preserves the existing edit revision.
+/// Marks the report as content-edited.
+/// Rejects attempts to move groups through Update.
+/// Rejected group changes produce no repository writes.
+/// Successful updates commit exactly once.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsUpdateServiceTests : ReportsServiceTestsBase

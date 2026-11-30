@@ -1,7 +1,7 @@
 namespace Business.Contracts.Services.Trees;
 
 /// <summary>
-/// Contains the live groups and lightweight elements of one of the five catalogs.
+/// Contains the live groups and lightweight elements of one of the six catalogs.
 /// Groups includes the fixed root exactly once, with its self-parent relationship.
 /// ParentId connects groups; GroupId connects elements, including direct root elements.
 /// Groups and elements remain separate flat collections with stable list instances.

@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report GetById through the public service contract.
+/// Verifies full report editor reads through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// Returns complete opaque Json instructions.
+/// Resolves the current containing group label.
+/// Rejects soft-deleted reports with a not-found error.
+/// Reads perform no repository mutations.
+/// Reads do not commit or clean saved selections.
+/// Each case uses fresh report and group state.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsGetByIdServiceTests : ReportsServiceTestsBase

@@ -4,10 +4,10 @@ namespace Business.Contracts.Services.Reports;
 
 /// <summary>
 /// Supplies complete report values for creation or editing.
-/// GroupId selects the containing report group.
-/// Name and Description supply the catalog display fields.
+/// GroupId selects the group on Add; Update retains it and movement uses MoveToAnotherGroup.
+/// Name is trimmed and nonblank; duplicates are allowed and Description is optional.
 /// IsFavorite records an explicit report preference.
-/// Json contains instructions prepared by the reporting service.
+/// Json must be nonblank and is stored unchanged after preparation by Reporting.
 /// Identity, order and synchronization metadata are not caller-editable fields.
 /// Run date saves preserve all other catalog and definition values.
 /// The Business service commits the mutation and tracking atomically.

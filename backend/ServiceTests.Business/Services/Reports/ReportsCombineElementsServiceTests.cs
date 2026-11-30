@@ -8,14 +8,14 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Reports;
 
 /// <summary>
-/// Verifies report CombineElements through the public service contract.
+/// Verifies unsupported report merging through the public service contract.
 /// Uses production composition with substituted persistence.
-/// Exercises report catalog behavior independently of calculation.
-/// Checks Json preservation where the operation changes catalog state.
-/// Observes synchronization flags and commit boundaries.
-/// Rejects invalid actions before repository writes.
-/// Each case receives fresh entities and substitutes.
-/// Database projection mechanics are tested separately with SQLite.
+/// Distinct report identities are rejected.
+/// Equal identities are rejected as well.
+/// Both cases throw NotSupportedException.
+/// No report is added or updated.
+/// The operation does not commit changes.
+/// Group merging is tested separately with SQLite.
 /// </summary>
 [TestFixture(Category = "Local")]
 public sealed class ReportsCombineElementsServiceTests : ReportsServiceTestsBase

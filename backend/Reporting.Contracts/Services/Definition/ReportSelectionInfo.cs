@@ -5,10 +5,10 @@ namespace Reporting.Contracts.Services.Definition;
 /// Group identities describe inherited selection rather than a member snapshot.
 /// Element identities provide explicit inclusion and exclusion overrides.
 /// IncludeUnassigned controls accounts without this classification.
-/// Missing identities are ignored during reads and calculation.
+/// Reads preserve missing identities; selection evaluation ignores missing references.
 /// Every editor save cleans missing identities and redundant overrides.
 /// Existing empty selected groups remain valid rules for future members.
-/// The collection instances are stable and contain only explicit selections.
+/// Collections remain stable; the precedence of All versus overrides awaits implementation decisions.
 /// </summary>
 public record ReportSelectionInfo
 {

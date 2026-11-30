@@ -12,8 +12,8 @@ namespace DataAccess.EntityFramework.Repositories;
 /// Persists the report catalog through the shared EF repository behavior.
 /// Exposes business entities while keeping DAL models internal.
 /// Maps write inputs to scalar values and foreign keys only.
-/// Read operations return detached business models; tree reads omit Json.
-/// Included relationships are mapped from the loaded graph without extra queries.
+/// GetLiveWithoutJson returns detached Report entities with Json empty and omits the column.
+/// Full reads retain Json and map explicitly loaded relationships without extra queries.
 /// Participates in the caller's scoped unit of work and transaction.
 /// Business services own validation, ordering decisions and deletion policy.
 /// Saved instructions are stored without interpretation or report calculation.

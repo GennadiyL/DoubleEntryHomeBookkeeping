@@ -10,7 +10,7 @@ namespace Reporting.Contracts.Services.Calculation;
 /// Tables contains classification tables followed by the combined table.
 /// Rates contains the optional Balance reference table after result tables.
 /// Warnings remain separate from data rows and are not exported as data.
-/// Empty tables represent No matching data while metadata and columns remain.
+/// An empty Tables collection represents No matching data while metadata and columns remain.
 /// UI display and CSV export reuse this result without further database reads.
 /// </summary>
 public record ReportCalculationInfo
