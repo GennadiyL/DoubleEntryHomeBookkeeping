@@ -4,6 +4,8 @@
 
 ## Document Control
 
+- Revision 0.219, 2026-11-19: consolidate the user-confirmed Reporting decisions from November 16–19 and remove superseded Reporting alternatives from the active text. The user explicitly requested BRD cleanup and progression to TRD in this conversation. This authorizes the targeted TRD draft; no full-document or implementation approval is inferred. Reporting source examples: [Examples.xlsx](../sources/Reports/Examples.xlsx), especially Example, Balances, Turnovers0 and Turnovers2. [Reporting decision history](history/reporting-decisions.md) is non-authoritative provenance.
+
 - Revision 0.218, 2026-10-08: prioritize the complete Business-only Windows flow against an existing Local database; preserve other subdomains as deferred work. Confirm open-editor account deletion protection. Draft status retained.
 
 - Revision 0.217, 2026-10-08: user accepted report failure handling for invalid saved JSON, calculation failure after date save, and CSV export failure. Existing report data is preserved as specified; Draft status retained.
@@ -116,7 +118,9 @@ The measures below are proposed acceptance criteria for this personal prototype,
 
 ## Scope
 
-### Current delivery increment: Business UI — confirmed 2026-10-08
+### Earlier delivery increment: Business UI — confirmed 2026-10-08
+
+Historical delivery scope: the November 2026 request explicitly resumes Reporting requirements and TRD drafting. The deferral below describes the earlier Business-only increment, not a restriction on the current Reporting work. No new implementation authorization is inferred.
 
 Prerequisite confirmed 2026-10-08: first align the existing persistent models, Business behavior, DAL and initial SQL/seed scripts with the accepted requirements, including ReportGroup and LocalConfig naming changes. Complete this backend alignment before starting the WinUI flow.
 
@@ -202,14 +206,54 @@ Initial order is **Correspondent, Category, Project** and initial separator is *
 
 ### Reports
 
+Consolidated user decisions, 2026-11-16–19. BR-023–028 govern both Turnover and Balance reports. Historical alternatives are retained only in [Reporting decision history](history/reporting-decisions.md).
+
 | ID | Rule | Source | Related IDs |
 | --- | --- | --- | --- |
-| BR-023 | Filter by Category, Project, Correspondent trees only. Within type, selected groups/elements/unassigned combine OR; types combine AND for matching accounts. New reports all unchecked. Empty selection in any type means empty report with warning, not unrestricted. Display the warning in the results popup and identify the classification filter with no selections. Empty results display No matching data. | C Filtering; U clarification 2026-10-05 | BC-007; FR-007 |
-| BR-024 | Group selects descendants with explicit exclusions/inclusions. Inherit nearest saved ancestor state, default unchecked. Explicit element inclusion may override parent exclusion. Checking/unchecking group resets subtree and clears descendant overrides. When only some descendants are selected, the group checkbox shows a partial-selection mark (−). Use the report filter tree root checkbox to select/clear all groups and elements; do not add separate Select all/Clear all buttons. The filter picker has two independent first-level nodes in this order: Unassigned and Root. Root contains the groups/elements tree; its checkbox controls only that tree, not Unassigned. Selecting/clearing everything requires clicking both first-level checkboxes. | C Saved selection; U clarifications | BC-007, BC-008; FR-007, FR-008 |
-| BR-025 | Saved selections retain group/element identities, explicit inclusions/exclusions and unassigned choices. Apply all saved explicit choices after hierarchy moves: an explicitly included subgroup remains included under an excluded parent, and an explicit exclusion remains recorded even under another excluded group. Do not rewrite or remove redundant saved choices when opening/running a report or when hierarchy changes. Only when the user saves report settings again, recalculate included/excluded IDs from the current selection state, retaining only overrides differing from inherited parent state. Evaluate membership using current hierarchy; new members inherit applicable state, moved-out members stop matching their old group unless explicitly selected. Apply saved instructions as-is to the actual group tree. Ignore missing identities without removing their saved choices; if the same identity returns, apply its saved inclusion/exclusion again. Q-06 is resolved. Report references do not prevent otherwise valid deletion. | C Saved selection; U clarification 2026-09-27 | BC-008; FR-008 |
-| BR-026 | Report matching account entries of active transactions only. Fixed optional From/To dates inclusive. New reports default to the current calendar month; the pre-run dialog initializes from the report saved range. If From is later than To, disable Run including Enter and show an error beside the dates. Before running, show a modal date-range dialog with From/To fields, Current week/month/year and previous/next week/month/year controls. Previous/next shifts each populated date by the selected week/month/year unit, leaving blank boundaries blank; disable these controls when both dates are blank. Current week/month/year fills both boundaries with the complete calendar period in the device timezone. If a shifted month/year lacks the original day, use its last valid day; for example January 31 plus one month becomes February 28 in a non-leap year. The Currency checkbox enables Currency as the first grouping level. A second combo selects Category, Project, Correspondent, day, week, month or year; it controls the second grouping level when Currency is enabled and the single grouping level when Currency is disabled. New reports default to Currency off and Category grouping. Weeks Monday–Sunday; calendar periods in device timezone. | C Filtering/Grouping; U clarification 2026-10-05 | BC-007; FR-007 |
-| BR-027 | Signed net totals only. Without Currency grouping: one included currency shows own/base columns, multiple currencies base only. With Currency grouping: own/base totals per currency; mixed-currency grand total base only. Totals only, no drill-through. | C Grouping | BC-007; FR-007 |
-| BR-028 | Organize saved report definitions in ReportGroup folders with nested groups and reports under BR-006/007/008. Reuse shared group Add/Edit/Delete/Move/Merge and permitted drag/drop rules. Save/reopen, rename, edit, move and delete report definitions containing their group, favorite status, selections, grouping and fixed optional dates. Clicking Run or pressing Enter in the pre-run date dialog updates the current report only with the chosen date range, closes that dialog and opens the read-only results popup; it does not save changes to Name, grouping or filter selections. Calculate results on demand from current bookkeeping data; a saved report definition stores calculation instructions, not calculated results. Display generated results in a fully read-only modal popup with report name/date range, the calculated table and Save CSV/Close buttons. To run again with different dates, return to the saved-report list. Double-clicking a report or invoking Run opens the date-range popup; the report editor has no Run command. A new report must be saved before running. Canceling the pre-run date dialog changes nothing. CSV export uses a standard Save dialog for filename/location and contains the complete calculated table, including column headers, grouping labels, currency codes and totals. Delete from the report-list button/menu asks for confirmation, then removes only the report definition and leaves bookkeeping data untouched. Default name uses `yyyy-MM-dd HH:mm:ss` and is user-replaceable. Reject empty or whitespace-only names; duplicates remain allowed. Q-07 is resolved. | C Saved definitions; U clarifications 2026-09-27/2026-10-05 | BC-007, BC-008; FR-007, FR-008 |
+| BR-023 | Match Accounts using Category, Project and Correspondent selections: OR within each dimension, AND between dimensions. Include Unassigned only when selected. New filters start unchecked; an empty dimension produces No matching data with a warning identifying that dimension, not an unrestricted query. Save with empty selections is allowed. Only Confirmed, non-deleted transactions contribute. Historical reports use current Account classifications. | C; user confirmations through 2026-11-19 | BC-007; FR-007 |
+| BR-024 | Selection inherits the nearest explicit ancestor state, default unchecked; explicit elements/subgroups override it. Checking/unchecking a group resets its subtree choices. Show partial selection with a minus mark. Each picker has independent Unassigned and Root nodes; Root controls only the tree. No separate Select all/Clear all buttons. | C; user confirmations | BC-007/008; FR-007/008 |
+| BR-025 | Re-evaluate saved identities against the current hierarchy without rewriting them on read, Run or hierarchy changes. Ignore missing identities until editor Save; a returning identity resumes its stored choice. Every editor Save, including rename-only edits, rebuilds all three selections, removes missing IDs and redundant overrides, and preserves valid selected empty groups. Cleanup retains group inheritance, not a snapshot of members. Removing an override means future moves follow inherited selection. Report references do not prevent otherwise valid deletion. | User confirmations 2026-11-16/19 | BC-008; FR-008 |
+| BR-026 | Type is Turnover or Balance; Grouping is Category, Correspondent or Project; Period is Day, Week, Month or Year. Defaults: Turnover, Category, Month, current calendar month dates. Optional saved From/To resolve as specified below. Calendar dates use device-local timezone; weeks are Monday–Sunday. Clip first/last periods to the effective range. Estimate large reports using date difference divided by 1/7/30/365, and warn above 60 before saving dates or calculating results. This is not a hard limit and ignores actual rows and hiding. | User confirmations 2026-11-18/19 | BC-007; FR-007 |
+| BR-027 | Classification elements form separate tables; there are no classification group subtotals. Use the same currency columns everywhere, from matching Accounts plus base currency, in catalog order. Signed net movements only. Turnover sums historical entry Amount/BaseAmount; Balance values currency balances at each reporting date. Detailed calculation and empty-row rules below are binding. No transaction drill-through or automatic FX revaluation entries. | User confirmations 2026-11-18/19 | BC-007; FR-007 |
+| BR-028 | Organize saved definitions in ReportGroup using shared catalog/group/favorite/order rules. Save settings, not calculated results. Name defaults to yyyy-MM-dd HH:mm:ss, is nonblank after trimming and may duplicate. Editor Save/Cancel and date-only Run are distinct. New reports must be saved before Run. Show read-only results and export CSV; deleting a definition after confirmation never deletes bookkeeping data. | C; user confirmations through 2026-11-19 | BC-007/008; FR-007/008 |
+
+#### Effective dates and period limits (BR-026)
+
+- Saved dates remain optional and inclusive. Resolve blank From to the first device-local date containing an eligible entry for any matching Account, shared across all tables; opening balances are then zero. Resolve blank To to today in device-local time. Do not persist these automatic dates: resolve them on each Run.
+- If no matching eligible history exists, return No matching data without generating periods. An unresolved automatic From is shown as — in results and empty in CSV. If automatic From exceeds To, return No matching data without a size warning. Explicit From > To is a validation error disabling Run/Enter.
+- Opening balances precede effective From. Closing/end-date balances include the entire date: use the next local midnight as an exclusive boundary. Earlier history remains relevant to balances even when it is outside the report range.
+- For July 15–December 15 monthly reports: opening valuation date is July 14; period ends are July 31, August 31, September 30, October 31, November 30 and December 15. Rates use those actual valuation dates, not an unclipped future period end.
+- Estimated periods = (effective To − effective From).Days / divisor, with Day=1, Week=7, Month=30, Year=365. Above ReportMaxPeriods=60, ask whether to continue. Declining leaves the date popup open and saved dates unchanged. This approximation never replaces calendar grouping.
+
+#### Currency balances and table inclusion (BR-027)
+
+- Obtain one last eligible entry per matching Account before each exclusive balance boundary, including the last occurrence of a repeated Account within a transaction, under the existing accounting order. Its CumulativeAmount is the Account balance; absent predecessor means zero. Sum these balances by classification and currency.
+- Currency membership comes from matching Accounts, not only in-range entries. Always include base currency. Keep zero cells for unused currencies in a classification. Distinct identities with identical names remain separate; show names without ancestor paths. Classification tables follow catalog order, Unassigned first when included; dates are chronological.
+- Omit a classification with no eligible history, or zero opening balances in every currency and no in-range entries. Keep a classification with nonzero opening balance even without in-range entries, and keep periods with entries whose signed net sum is zero. Opposite-currency values must not disappear merely because their base valuations cancel.
+- The combined table sums corresponding classifications by date/period and currency, including balances without in-range movement. If no classification tables remain, show No matching data without a combined table or Rates table.
+
+#### Turnover report (BR-027)
+
+- Each period/currency cell sums eligible entry Amounts for that classification and clipped period. All (Base) sums the same entries' historical rounded BaseAmounts; no Currency rates lookup or period-end revaluation is used.
+- Layout: Opening Balance; period rows; Total Turnover; Closing Balance. Opening/Closing use original-currency balances only, with blank All (Base) cells. Total Turnover sums period movements in each currency and All (Base), excluding supporting balances. Per currency, Closing Balance = Opening Balance + Total Turnover.
+- Week/Month/Year rows have Start and End; Day has one Date. Show actual clipped boundaries for partial periods.
+- Hide empty periods defaults off and is saved in the definition. Off shows all periods. On omits rows with no matching entries in that classification; net zero with entries is not empty. A classification with an opening balance and no movement retains Opening Balance, zero Total Turnover and Closing Balance. The combined table omits a period only when no included classification has matching entries for it.
+- Follow individual tables with All Categories, All Correspondents or All Projects. There is no Rates table.
+
+#### Balance report (BR-027)
+
+- Layout: Opening Balance, then a row for every requested period end, including periods without movement. Date shows the actual end date only, not month/week names. Day gives one row per day. The Opening Balance label has no appended date.
+- Sum Account balances by currency for each classification/date. Multiply each currency total by its rate, round each converted total to AmountPrecision using midpoint-to-even, then sum into All (Base). Apply the same rule to opening valuation. The combined All (Base) sums already-rounded classification All (Base) values; do not independently reconvert the combined currency totals.
+- Rates are the latest available on or before the valuation date, with initial-rate fallback and base rate 1. Opening uses the day before effective From. Balances in original currencies can remain unchanged while All (Base) changes because rates changed. Do not derive base closing valuation by adding historical base turnover to base opening valuation.
+- The combined table adds balances across classifications at each date, not across dates. After it, show Rates with Date and non-base currencies in report order, covering opening and every balance date. Omit Rates when only base currency is included. Hide empty periods does not apply to Balance.
+
+#### Results and export (BR-028)
+
+- Show metadata in exactly this order: Type, Grouping, Period, From, To, and Hide empty periods (Yes/No, Turnover only). Use effective concrete dates, except unresolved From as defined above. Do not add the saved report Name or filter summaries to this metadata.
+- Show classification tables, then the combined table, then applicable Rates. All tables are visible sequentially with shared vertical scrolling and horizontal scrolling as needed; no tabs or expand/collapse. Use signed amounts with a minus sign, configured precision and bold totals. Results are read-only with Save CSV/Close.
+- CSV contains the same metadata and table sequence. Each table has a title and its own column headers; separate tables by an empty row. Empty export retains metadata and column headers, without data or a No matching data row. Technical text is English; stored business text is not translated.
+- Default filename is {Type}_{Grouping}_{Period}_{yyyy-MM-dd_HH-mm-ss}.csv using device-local export time. A standard Save dialog allows filename/location changes. CSV encoding, escaping and invariant value formats remain technical requirements in TRD.
+- Invalid saved instructions show an error and leave the definition unchanged. If calculation fails after successful date saving, preserve those dates and return to the list with an error. Export failure keeps results available and allows retry without recalculation.
 
 ### Synchronization, recovery
 
@@ -325,26 +369,15 @@ Confirmed by the requesting user in this chat, 2026-10-05; related capabilities 
 
 ### Reports — main screen
 
-Confirmed by the requesting user in this chat, 2026-10-05; related capabilities BC-007/008 and requirements FR-007/008, under BR-023–BR-028.
+Confirmed source: Reporting decisions through 2026-11-19; BR-023–028, BC-007/008, FR-007/008.
 
-- The Reports screen displays saved reports in a ReportGroup tree with nested groups and report elements. Retain New, Edit, Delete and Run commands and report columns Name, Grouping, From and To; the Grouping label can show Currency → Category when Currency is the first level. Reports represent saved calculation instructions under BR-028; calculated results remain generated on demand from current bookkeeping data rather than stored in the saved definition. Report groups reuse the shared catalog tree actions, root protections, selection, movement, merging, drag/drop and favorite rules under BR-006/007/008/044. Double-clicking a group edits it; double-clicking a report invokes Run.
-- New/Edit opens a modal report editor with header fields in this order: Name, Group picker, Favorite checkbox. Date range, grouping and Category/Project/Correspondent filters appear below. The editor offers Save/Cancel, with no Run command; shared editor Save/Cancel rules apply. Save a new report before running it from the saved-report list. Double-clicking a saved report invokes Run rather than Edit.
-- Grouping uses a Currency checkbox and a Group by combo containing Category, Project, Correspondent, Day, Week, Month and Year. Currency is the first level when enabled; the combo then controls the second level. With Currency disabled, the combo controls the single grouping level. New reports default to Currency off and Category. Amount columns and mixed-currency totals follow BR-027.
-- Category, Project and Correspondent filters each use a dedicated modal checkbox-tree picker, distinct from catalog element/group selection dialogs. These report filter pickers always show the full applicable tree and have no Favorites only toggle. Each picker has two independent first-level nodes: Unassigned, then Root. Root contains the groups/elements tree with checkboxes on groups and elements. Its checkbox selects/clears that tree without changing Unassigned; click both first-level checkboxes to select/clear everything. Users may change filter selections, but catalog Add/Edit/Delete operations are unavailable. Selection inheritance and partial-group marks follow BR-023–BR-025.
-- No separate Select all/Clear all buttons are needed in the filter picker. OK closes the picker and returns its choices to the report editor; Cancel closes it and keeps the editor previous choices. Only Save in the report editor persists these filter changes. Canceling the report editor discards them under the shared editor cancellation rules.
-- Double-clicking a report or invoking Run from the saved-report list opens a modal date-range dialog with From/To fields, Current week/month/year shortcuts and previous/next week/month/year controls. Current shortcuts select the full calendar period. Previous/next shifts each populated date by the chosen unit, leaves blank boundaries blank and is disabled when both dates are blank. Use the last valid destination day for month/year edge cases under BR-026. Clicking Run or pressing Enter updates only the current report date range, leaves its other saved settings unchanged under BR-028, closes the date popup and opens the results popup. Canceling the date popup changes nothing.
-- A new report defaults to the current calendar month. The pre-run date popup initializes From/To from the report saved range.
-- From/To remain optional under BR-026. If From is later than To, disable Run, prevent Enter from running and show an error beside the dates. With one entered boundary, previous/next shifts that date while leaving the other blank; with both blank, disable previous/next. Current week/month/year still fills both dates.
-- The fully read-only modal results popup shows the report name and date range at the top, the calculated table using the chosen grouping, and Save CSV/Close buttons. It offers no Change dates, Run or editing commands. To run with a different range, close results and invoke Run again from the report list. Export the complete calculated table to CSV, including headers, grouping labels, currency codes and totals; a standard Save dialog lets the user choose filename/location. The saved report definition continues to store calculation instructions rather than calculated results.
-- Deleting a report uses the Delete button/menu in the reports list. Ask for confirmation; after confirmation, delete the report definition under BR-028.
-- Empty results display No matching data in the results popup. If a classification filter has no selections, show the existing BR-023 warning there and identify the filter.
-- For an empty report result, keep Save CSV available and export column headers only. No matching data remains a results-popup message rather than a CSV data row. Existing empty-filter warnings still apply.
-- Include a report group when it contains matching transactions even if its signed total is zero; omit groups with no matching transactions. This does not change the existing matching-entry and accounting-inclusion rules.
-- Order report date groups chronologically. Category/Project/Correspondent groups follow their catalog tree order. CSV preserves the displayed report row order.
-- Currency groups in report results follow the currency catalog order. When Unassigned has matching data, show it before named Category/Project/Correspondent groups within the applicable report grouping. In the grouping-label column of report results and CSV, use the full classification path, such as Home/Food or Travel/Food, to distinguish identical names under different groups. This does not change stored names or catalog/editor name display.
-- When Currency grouping is enabled, display each currency as a section heading followed by its result rows. Keep all sections visible without expand/collapse controls. Show each currency subtotal after its section and the grand total at the bottom, using bold text for totals. Preserve BR-027 rules for own/base currency totals and mixed-currency grand totals. Display negative report amounts with a minus sign rather than parentheses; existing regional display formatting and separate CSV numeric formatting remain applicable.
-- Category/Project/Correspondent report checkbox trees use Search/Next/Previous navigation across their existing group/element names, revealing matches inside collapsed groups. Searching does not change checkbox selections. Their Unassigned/Root selection structure remains under BR-024; ReportGroup organizes report definitions and does not become an additional classification filter.
-- ReportGroup rows show the group Name with its favorite star; Grouping, From and To cells are blank. Report rows show their Name/favorite star and their own saved grouping/date values. The existing root favorite protection and shared inline-star behavior remain applicable.
+- Reports form a ReportGroup tree. Columns: Name, Type, Grouping, Period, From, To. Group rows have only Name/favorite; other cells are blank. Retain shared group actions, root protection, favorites, movement, merge and drag/drop. Double-click a group edits it; double-click a report runs it. Commands: New, Edit, Delete, Run.
+- Modal editor header: Name, Group picker, Favorite. Below: Type, Grouping, Period, dates, Hide empty periods for Turnover and three classification filters. Defaults follow BR-026. Save/Cancel only; save new reports before Run. Changing Type retains all settings; hide and ignore Hide empty periods for Balance but preserve its value for switching back.
+- Each filter has a read-only multiline summary and a separate full checkbox-tree picker. Summarize effective selections by immediate parent group name: `Group (Element1 | Element2)`. Omit groups without selected direct elements; show subgroup elements under their immediate parents and selected Unassigned separately. Rebuild summaries from the current hierarchy on open and from editor choices after picker OK. Do not persist until Save.
+- Pickers have independent Unassigned/Root nodes, inherited/partial states, and Search/Next/Previous without changing selections. No Favorites-only toggle or catalog mutation. OK updates editor choices; Cancel keeps previous choices. Every editor Save performs BR-025 cleanup across all filters, including rename-only saves.
+- Run opens a modal From/To popup initialized with saved nullable dates. Current week/month/year shortcuts fill complete calendar periods; previous/next shifts populated dates, leaves blank dates blank and is disabled when both are blank. Clamp month/year shifts to the destination month's last valid day. Type, Grouping, Period and Hide empty periods are changed only in the editor.
+- Validate/resolve boundaries and show any size confirmation before date persistence. On accepted Run/Enter, save only the entered nullable From/To, close the popup, calculate and show results under BR-027/028. Declined warning keeps the popup open without writes; Cancel changes nothing. Run never cleans selection IDs or saves other editor fields.
+- Delete asks for confirmation and removes only the definition. Result/export presentation and errors are governed by BR-028 above.
 
 ### Report failure handling
 
@@ -693,22 +726,21 @@ All business capabilities are first-release scope; relative priority not separat
 
 ### BC-007 — Calculate balances and reports
 
-- Source: C Filtering/Grouping/accounting/dates.
-- Trigger: request balance or configure report.
-- Preconditions: local access; report choices.
-- Main flow: (1) Start unchecked. (2) Select classifications/unassigned/overrides. (3) Set dates/grouping. (4) Match accounts using OR within each type, AND across types. (5) Sum active entries, show signed totals with correct currency columns.
-- Alternate/error flows: empty type selection gives empty report/warning. Drafts excluded; current classifications apply historically. Partially selected groups show a partial-selection mark (−). Saved explicit choices survive hierarchy moves. Missing identities are ignored; their saved choices apply again if they return.
-- Outcome: on-demand selected totals with device-timezone boundaries displayed in a modal popup; users can save generated results to a CSV file.
-- Linked requirements: BR-010, BR-019, BR-021, BR-023, BR-024, BR-026, BR-027, BR-028; FR-007; SC-002, SC-003.
-- Proposed scenarios: Given no Category selection, then empty with warning. Given A selected, child C excluded, X in C explicitly included, then A outside C plus X. Given mixed currencies/no Currency grouping, then base totals only. Given a group with only some descendants selected, then its checkbox shows a partial-selection mark (−).
+- Source/role: user-confirmed Reporting decisions through 2026-11-19; ROLE-001. Existing Business account-balance operations are unchanged.
+- Trigger/preconditions: run a saved Turnover or Balance definition in an accessible Local dataset.
+- Main flow: choose dates, resolve automatic boundaries, confirm an estimated report above 60 periods, save only dates, select matching Accounts, calculate classification/combined tables by BR-027, display results and optionally export CSV.
+- Alternate/error flows: explicit reversed dates block Run; unresolved/too-late automatic From or no included tables gives No matching data. Empty filters identify a warning. Declining size confirmation makes no writes. Balance history can precede From. Calculation/export failures follow BR-028.
+- Outcome: read-only historical movements or date-valued balances without changing bookkeeping data.
+- Linked requirements: BR-010/017/019/021/023–028; FR-007; SC-002/003.
+- Acceptance examples from confirmed rules: USD opening 70 at rate 40, turnover 147 with BaseAmounts totalling 6151, closing 217 at rate 43 gives Balance valuation 9331, not 2800+6151. A repeated Account in one transaction uses its last eligible entry's cumulative amount. A July 15–December 15 monthly Balance values the final row on December 15. Turnover net-zero entries remain visible with hiding enabled. Balance classifications with opening balances remain even without in-range movements. A rename-only editor Save cleans missing/redundant selections; Run does not.
 
 ### BC-008 — Save and reopen report settings
 
 - Source: C Saved selection/definitions.
 - Trigger: organize report groups, or save/reopen, rename, edit, move, favorite or delete a saved report.
-- Preconditions: local access; selections/grouping/optional fixed dates.
-- Main flow: (1) Offer editable default name in `yyyy-MM-dd HH:mm:ss` format. (2) Save choices with the selected ReportGroup and favorite status. (3) Reopen against current hierarchy. (4) Ignore missing references and apply inheritance/overrides; before calculation, choose a date range in the modal pre-run dialog initialized from the saved range. Clicking Run or pressing Enter updates only the saved date range, closes the date popup, calculates results on demand from current bookkeeping data and opens the fully read-only results popup. (5) Allow renaming and editing saved instructions, or deleting the saved definition without deleting bookkeeping data.
-- Alternate/error flows: duplicate names allowed; missing entities do not block execution. Preserve choices until resave. Reject empty or whitespace-only report names; duplicates allowed. Moves preserve saved explicit choices, including redundant overrides; only resaving recalculates stored IDs. A returning identity resumes its saved choice; Q-06 is resolved.
+- Preconditions: local access; saved type, classification grouping, period, selections and optional dates.
+- Main flow: (1) Offer editable default name in `yyyy-MM-dd HH:mm:ss` format. (2) Save choices with the selected ReportGroup and favorite status. (3) Reopen against current hierarchy. (4) Ignore missing references and apply inheritance/overrides; before calculation, choose a date range in the modal pre-run dialog initialized from the saved range and apply BR-026 validation/size confirmation before writing. Clicking Run or pressing Enter updates only the saved date range, closes the date popup, calculates results on demand from current bookkeeping data and opens the fully read-only results popup. (5) Allow renaming and editing saved instructions, or deleting the saved definition without deleting bookkeeping data.
+- Alternate/error flows: duplicate names allowed; missing entities do not block execution. Preserve choices until resave. Reject empty or whitespace-only report names; duplicates allowed. Moves preserve saved explicit choices, including redundant overrides; only resaving recalculates stored IDs. A returning identity resumes its saved choice only while that choice remains stored; every editor Save cleans all filters, including missing IDs and redundant overrides. Q-06 is resolved.
 - Outcome: reusable report retaining selection intent as membership changes, updated definition, or deleted definition; bookkeeping data remains untouched by report deletion.
 - Linked requirements: BR-024, BR-025, BR-028; FR-008; SC-003.
 - Proposed scenarios: Given selected group gains member, then new member inherits unless overridden. Given a saved included/excluded ID is absent from the actual tree, when running the report, then ignore it without modifying saved instructions; if that same ID returns while its saved choice remains, apply that choice again. Given explicitly included subgroup B moves under an excluded parent, when the report runs, then B stays included. Given explicitly excluded B moves under another excluded group, then its saved exclusion remains recorded; only a user save recalculates IDs and may remove that now-redundant exclusion. Given selected Group1, excluded descendant Group2 and included deeper Group4, when Group2 checked again, then whole subtree selected and redundant overrides cleared. Given a saved report, when deleted, then only its calculation definition is removed and accounts/transactions remain unchanged. Given a saved report and changed bookkeeping data, when run again, then results are calculated from current data. Given a new report, then its default name follows `yyyy-MM-dd HH:mm:ss`. Given an empty or whitespace-only report name, when saving, then reject; an existing duplicate name alone does not prevent saving.
@@ -762,7 +794,7 @@ All capabilities below are first-release decisions from the cited sources; their
 | FR-004 | Maintain currencies/rates/accounts with defaults, currency immutability after first save and protected deletion. | First release; In Review | C | BC-004; BR-008–BR-015, BR-017, BR-021 |
 | FR-005 | Record/duplicate/edit/delete transactions, enforce balancing/draft rules and calculate balances. | First release; In Review | C | BC-005; BR-009, BR-011, BR-015–BR-021 |
 | FR-006 | Maintain/apply templates, create from active/draft transactions without bypassing save rules. | First release; In Review | C | BC-006; BR-008, BR-009, BR-011, BR-015, BR-022 |
-| FR-007 | Calculate reports using agreed filters/dates/grouping/currency and active-only totals; show pre-run date selection, display results in a modal popup and allow saving them to CSV. | First release; In Review | C/U | BC-007; BR-010, BR-019, BR-021, BR-023, BR-024, BR-026, BR-027, BR-028 |
+| FR-007 | Calculate classification-first Turnover and Balance reports with shared currency columns, effective dates, calendar periods, large-report confirmation and optional Turnover empty-period hiding; display and export the agreed tables. | First release; In Review | User decisions 2026-11-16–19 | BC-007; BR-010/017/019/021/023–028 |
 | FR-008 | Organize report definitions in ReportGroup trees with shared group actions and favorites; save/reopen, rename, edit, move, favorite and delete report definitions. Calculate on demand against current data/hierarchy with inherited selections and overrides. Deleting a definition does not delete bookkeeping data. | First release; In Review | C/U | BC-003, BC-008; BR-006, BR-007, BR-008, BR-024, BR-025, BR-028, BR-044 |
 | FR-009 | Configure/perform synchronization preserving validity and resolving/reporting conflicts. | First release; In Review | S | BC-009; BR-005, BR-011, BR-029–BR-038 |
 | FR-010 | Recover uncertain/partly completed sync without duplicate application/premature loss. | First release; In Review | S | BC-010; BR-005, BR-035, BR-036, BR-038–BR-040 |
@@ -808,7 +840,7 @@ Resolved rows preserve decisions and must not be re-asked. Q-01 is the remaining
 | Q-03 | Resolved: per-LocalDb `DefaultAccountName`; six field orders; one non-whitespace separator, with empty or whitespace-only textbox input defaulting to / on focus loss or Save. Initial order: Correspondent, Category, Project. Initial separator: `/`. Existing account names do not change automatically after classification renames. | Requesting user, 2026-09-27 | Closed; original order/separator decisions and the currency-checkbox default are settled | BR-012; FR-004 |
 | Q-04 | Resolved: use supplied CultureInfo/RegionInfo approach; keep one entry per ISO currency code using the first returned Name and Symbol. Superseded 2026-10-09: only Name is editable (1–6 characters), initially Code; EnglishName and Symbol remain read-only. | Requesting user, 2026-09-27 | Closed | BR-013; FR-004 |
 | Q-05 | Resolved: APr/RPr are creation-time immutable System settings; calculations follow BR-017/018. APr/RPr ranges 0–4 and defaults 2/4 are confirmed. Display uses APr for amounts/BaseAmount and RPr for rates, without an independent display setting. Numeric overflow handling remains rejection without mutation; exact numeric bounds belong in TRD. | Requesting user, 2026-09-28 | Closed at business level; exact numeric bounds remain technical | BR-005/017/018; FR-001/004/005/009 |
-| Q-06 | Resolved: partial checkbox for mixed selection; explicit choices survive moves, including redundant ones. Apply saved JSON as-is to the actual tree; ignore missing IDs, apply their saved choices if they return. Only user save recalculates stored included/excluded IDs. | Requesting user, 2026-09-27 | Closed | BR-024, BR-025; FR-007, FR-008 |
+| Q-06 | Resolved: partial checkbox and inherited/explicit selections; read/Run never normalize choices. Every editor Save cleans all filters, including missing IDs and redundant overrides; selected existing empty groups remain. A returning identity resumes a choice only if it survived the last cleanup. | Requesting user, 2026-09-27 and 2026-11-16/19 | Closed | BR-024, BR-025; FR-007, FR-008 |
 | Q-07 | Resolved: allow report rename/edit/delete; delete only calculation instructions. Default name is `yyyy-MM-dd HH:mm:ss`; reject empty/whitespace-only names; duplicates allowed. | Requesting user, 2026-09-27 | Closed | BR-028; FR-008 |
 | Q-08 | Resolved: a non-root group may merge into its parent, another ancestor or the root. Root as source and descendant as destination remain forbidden. | Requesting user, 2026-09-27 | Closed | BR-007; FR-003 |
 | Q-09 | Resolved 2026-10-01: Drafts relax only the minimum entry count and exact balance requirement. Zero or one entry is allowed, but every present entry requires an existing account, a valid rate and numeric amount (zero allowed). Date and numeric validation still apply. Previously Confirmed transactions may return to Draft. At least two valid entries and exact zero are required for automatic Confirmed state. Drafts can be copied into templates under the existing template rules. | Requesting user | Closed; invalid entries cannot be persisted by selecting Draft | BR-015–BR-022; FR-005, FR-006 |
@@ -950,22 +982,9 @@ Legacy IDs remain permanent aliases or explicitly superseded references; never r
 User accepted tracking current account references in open existing transaction/template editors, checking every UI account-delete path before the service call, and removing protection when the editor closes. Persisted-reference checks remain in the service. User then requested a complete Business UI flow using an existing Local database and postponement of all other subdomains, including Reports, Synchronization and Help. Existing decisions are preserved; only actual Business integration gaps require further discussion.
 
 
-### 2026-10-08 — Report failures
-
-User agreed to all three report failure proposals: invalid saved JSON produces an error without replacing saved settings; calculation failure after successful date saving keeps those dates and returns to the report list with an error; failed CSV export retains the results popup and allows retry.
-
-
-
-### 2026-10-08 — Shared report catalog and fresh data
-
-User confirmed ReportGroup and report group/favorite/order conventions match the other five catalogs. Existing-report migration was not accepted: the application is pre-production and will use updated initial scripts/data with databases created from scratch. Technical initialization details are recorded in TRD 0.227.
-
-
-
 ### 2026-10-08 — Account-name properties and currency validation
 
 Source: requesting user explicitly agreed to conditional CurrencyId validation and selected AccountNameOrder, AccountNameSeparator and AccountNameAddCurrency. The order name is unchanged; the other two names replace DefaultAccountNameSeparator and AddCurrencyToAccountName in current contracts. The saved LocalConfig bool controls the suffix. Empty currency is allowed for name generation with the flag off; flag on requires a valid currency, and Restore default name is disabled until it is chosen. Historical names below remain provenance.
-
 
 
 ### 2026-10-08 — Configuration flag source correction
@@ -973,11 +992,9 @@ Source: requesting user explicitly agreed to conditional CurrencyId validation a
 The user rejected nested Local/System read objects because an existing function returns one flat POCO. Save includes only editable fields. Account-name generation reads the bool AddCurrencyToAccountName from LocalConfig; this supersedes the earlier bool parameter requirement.
 
 
-
 ### 2026-10-08 — Four-rule consistency cleanup
 
 Source: requesting user, explicit four answers and Make cleanup. Updated BR-005/009/013/014/016/017/029 and affected acceptance scenarios. Local is the default; only CurrencyRate has Description among currency/rate entities; configured amount/rate precisions apply to calculation and display; Drafts have no separate entry-count limit and every present entry must remain valid. Historical superseded decisions below are retained as history. Review checklists for BRD 0.212/TRD 0.222 are historical and do not constitute a re-review of this revision.
-
 
 
 ### 2026-09-28 — Local calendar dates with UTC timestamp storage
@@ -1769,145 +1786,6 @@ Source: requesting user, explicit four answers and Make cleanup. Updated BR-005/
 - Related capabilities BC-003/004/006 and requirements FR-003/004/006, under BR-044 and inline-favorite behavior. TRD UI error handling requires later alignment.
 - BRD 0.142 becomes Draft 0.143; no full-document approval is inferred.
 
-### 2026-10-05 — Reports list and commands
-
-- Question: Reports screen starts with a list of saved reports and New / Edit / Delete / Run buttons?
-- Accepted answer: "Agree."
-- Source: requesting user, this conversation. Added Reports — main screen under Main Navigation. Existing report-definition and on-demand calculation rules remain under BR-028; editor, filter-picker and results presentation are separate upcoming UI decisions.
-- Related capabilities BC-007/008 and requirements FR-007/008, under BR-023–BR-028. TRD report UI requirements require later alignment.
-- BRD 0.143 becomes Draft 0.144; no full-document approval is inferred.
-
-### 2026-10-05 — Reports editor, filter trees and pre-run date selection
-
-- Question 1: "Editor: New/Edit opens a modal report editor with Name, date range, grouping and filters. Save/Cancel follows our existing rules. Double-click a saved report opens Edit. Agree?"
-- Accepted answer 1: "--1. Agree"
-- Question 2: "Filters: Category, Project and Correspondent each have a modal tree picker with checkboxes and Unassigned. Users can change selections, but cannot add/edit/delete catalog items here. Agree?"
-- Accepted answer 2: "--2. Agree. These trees are different. They contains checkboxes on the groups and elements + unassignment row."
-- Question 3: "Results: Run opens a modal results window. From the list, it uses saved settings. From the editor, it previews current settings without saving them. Close returns to the list or editor. Agree?"
-- User's replacement for question 3: "--3. Before run, user should see modal popup and can choose new range, (from-to, current week, current month, current year, +/- week , moths, year). After clicking run, the new range should be saved to the report. Then user can see report result and can save them"
-- Source: requesting user, this conversation. Recorded accepted editor/filter requirements and the explicit replacement Run flow. Removed the superseded exclusion of relative report periods to allow the requested date shortcuts. Saving generated results is now required; its destination/format, exact shortcut behavior and handling of new/unsaved settings remain unresolved within this batch. The previously proposed unsaved-preview behavior and modal results placement are not accepted requirements.
-- Related capabilities BC-007/008 and requirements FR-007/008, under BR-023–BR-028. TRD report UI/date and result-saving requirements require later alignment; no TRD change in this turn.
-- Discussion workflow: the user requests three related questions per batch, recording accepted answers first, and resolving clarifications in the current batch before starting the next. This explicit instruction overrides the skill's single-question workflow.
-- BRD 0.144 becomes Draft 0.145; no full-document approval is inferred.
-
-### 2026-10-05 — Report date shifts, date-only update and CSV results
-
-- Question 1: "Date buttons: Should Current week/month/year select the complete calendar period, and +/− move to the next/previous complete period? Example: February 1–28 → March 1–31. Or should +/− shift both entered dates?"
-- Accepted answer 1: "--1. both entered date"
-- Question 2: "Unsaved settings: When running from the editor, should Run save all current settings, including a new report? Or must the user Save first, with Run saving only the chosen date range?"
-- Accepted answer 2: "--2. No. Ut should update current report only with date range information"
-- Question 3: "Save results: Do you mean exporting a file, or keeping a calculated snapshot inside the app? If a file, which formats for version one—Excel, PDF, CSV?"
-- Accepted answer 3: "--3. User can see result in the modal popup and can save it to the csv file"
-- Source: requesting user, this conversation. Previous/next shifts both entered dates; Run changes only the current report date range, without saving other settings; results are modal and can be saved to CSV. No acceptance of full-current-period boundaries, month/year edge handling, Run availability for new/unsaved reports or detailed CSV contents is inferred.
-- Affected IDs: BR-026/028; BC-007/008; FR-007/008 and Reports — main screen. TRD report UI/date and CSV requirements require later alignment; no TRD change in this turn.
-- BRD 0.145 becomes Draft 0.146; no full-document approval is inferred.
-
-### 2026-10-05 — Report calendar boundaries, saved-list Run and complete CSV export
-
-- Question 1: "Date boundaries: Current buttons select the full calendar week/month/year. Month/year shifts use the last valid day when necessary: January 31 + one month → February 28. Agree?"
-- Accepted answer 1: "--1 agree"
-- Question 2: "Run flow: Run is available from the saved-report list. The editor has Save/Cancel; a new report must be saved before running. Canceling the date popup changes nothing. Agree?"
-- Accepted answer 2: "--2. agree"
-- Question 3: "CSV: A standard Save dialog lets users choose filename/location. Export the complete calculated table, including headers, grouping labels, currency codes and totals. Agree?"
-- Accepted answer 3: "--3. agree"
-- Source: requesting user, this conversation. Recorded the three accepted decisions and removed their active unresolved wording. Week boundaries remain Monday–Sunday under BR-026. This completes the pending date/Run/export questions; results layout, range changes while viewing results and report-list deletion interaction form the next Reports batch.
-- Affected IDs: BR-026/028; BC-007/008; FR-007/008 and Reports — main screen. TRD report/date/CSV requirements require later alignment; no TRD change in this turn.
-- BRD 0.146 becomes Draft 0.147; no full-document approval is inferred.
-
-### 2026-10-05 — Read-only report results, double-click Run and confirmed list deletion
-
-- Question 1: "Results layout: Report name and date range at the top, a read-only table using the chosen grouping, and Save CSV / Close buttons. Agree?"
-- Accepted answer 1: "--1. agree"
-- Question 2: "Change dates: Add a Change dates button to results. It opens the date popup; Run updates the saved range and refreshes the existing results. Cancel keeps the current results. Agree?"
-- User's replacement for question 2: "-- 2. User double click (or run command) on the report. App showes popup with date range. user can change range and clicks run button (or Enter). app closes this popup and opens fully read-only popup with repost results"
-- Question 3: "Delete report: Confirm deletion with the report name. Afterwards, select the next row, or the previous row if the deleted row was last. If none remain, clear selection. Agree?"
-- User's replacement for question 3: "--3. User can click in the list of reports delete button (menu). After confirmation app deleted report"
-- Source: requesting user, this conversation. Results layout is accepted. Double-click now invokes Run, superseding the earlier double-click Edit rule. The date popup closes before the read-only results popup opens; dates are changed by running again from the saved-report list. The proposed Change dates control is not accepted. Delete is available through the reports list button/menu and requires confirmation; the proposed automatic post-delete selection rule is not inferred from this answer.
-- Affected IDs: BR-028; BC-007/008; FR-007/008 and Reports — main screen. TRD report UI requirements require later alignment; no TRD change in this turn.
-- BRD 0.147 becomes Draft 0.148; no full-document approval is inferred.
-
-### 2026-10-05 — Report saved-range initialization, invalid ranges and open-boundary shifts
-
-- Question 1: "Initial range: The date popup starts with the report's saved range. For a new report, default to the current calendar month. Agree?"
-- Accepted answer 1: "--1. agree"
-- Question 2: "Invalid range: If From is later than To, disable Run—including Enter—and show an error beside the dates. Agree?"
-- Accepted answer 2: "-- 2. agree"
-- Question 3: "Open ranges: If only one date is entered, +/− shifts that date and leaves the other blank. If both are blank, disable +/−. Current week/month/year still fills both dates. Agree?"
-- Accepted answer 3: "--3. agree"
-- Source: requesting user, this conversation. Recorded all three accepted date rules under BR-026 and Reports — main screen. Existing inclusive and optional-boundary semantics remain applicable; no new mandatory-date constraint is introduced. The date-popup questions in this batch are settled.
-- Affected IDs: BR-026; BC-007/008; FR-007/008. TRD report date/UI requirements require later alignment; no TRD change in this turn.
-- BRD 0.148 becomes Draft 0.149; no full-document approval is inferred.
-
-### 2026-10-05 — Report filter root checkbox; grouping and picker acceptance still pending
-
-- Question 1: "Grouping: Use a Currency first checkbox and a Group by combo: Category, Project, Correspondent, Day, Week, Month, Year. New reports default to Category, with Currency first off. Agree?"
-- Answer requiring explanation, not acceptance: "--1. recall me about currency checkbox. I forgot my idea."
-- Question 2: "Filter picker: OK returns checkbox choices to the report editor. Cancel keeps the previous choices. Changes are persisted only when the report itself is saved. Agree?"
-- Answer requiring explanation, not acceptance: "--2. I don't understand"
-- Question 3: "Bulk selection: Each filter tree has Select all / Clear all buttons. They include groups, elements and the Unassigned row. Agree?"
-- User's accepted replacement for the bulk-selection control: "--3. No. We have root node. User can make select all /clear all via it's check box"
-- Source: requesting user, this conversation. Recorded root-checkbox bulk selection without separate buttons. Grouping controls/defaults and picker commit/cancel behavior are not accepted and require explanation. Whether the root action includes Unassigned remains a focused clarification. Stay in this batch until these items are resolved.
-- Affected IDs: BR-024; BC-007/008; FR-007/008 and Reports — main screen. Existing currency calculation/display rules under BR-026/027 are unchanged. TRD filter UI requires later alignment; no TRD change in this turn.
-- BRD 0.149 becomes Draft 0.150; no full-document approval is inferred.
-
-### 2026-10-05 — Report grouping levels, picker confirmation and independent Unassigned node
-
-- Question 1 after explaining the existing currency-total rules: "Keep this checkbox, default off, with Group by = Category initially?"
-- Accepted answer 1: "--1. Agree. Currency is the first level grouping. The second combo is second-level (or single level) grouping"
-- Question 2: "Filter popup: While editing a report, you open the Category checkbox tree. OK closes the tree and returns your choices to the report editor. Cancel closes it and keeps the previous choices. The report editor's Save persists them; canceling the report editor discards them. Agree with this behavior?"
-- Accepted answer 2: "--2. correct"
-- Question 3: "Root checkbox: Should selecting/clearing the root also select/clear Unassigned? I suggest yes."
-- User's replacement for question 3: "--3. no. Let's make in this way. On the first level 2 nodes: unassigned and root. Root is tree. It's OK to select and deselect need to click both checkboxes"
-- Source: requesting user, this conversation. Grouping controls/defaults and picker OK/Cancel are accepted. The picker first level contains Unassigned and Root as independent siblings; Root controls only its groups/elements tree. Selecting/clearing everything requires both checkboxes. Removed the superseded pending wording. This discussion batch is settled.
-- Affected IDs: BR-024/026; BC-007/008; FR-007/008 and Reports — main screen. Currency totals under BR-027 remain unchanged. TRD report/filter UI requirements require later alignment; no TRD change in this turn.
-- BRD 0.150 becomes Draft 0.151; no full-document approval is inferred.
-
-### 2026-10-05 — Report list columns and empty-result display; new ReportGroup proposal
-
-- Question 1: "Reports list: Columns Name | Grouping | From | To. Grouping can show, for example, Currency → Category. Agree?"
-- Accepted answer 1: "--1. Agree"
-- Question 2: "Filter-tree search: Use the same Search / Next / Previous navigation as other trees, revealing matches inside collapsed groups. Searching leaves checkbox selections unchanged. Agree?"
-- Answer introducing a different idea: "--2. You think we should create ReportGroup entity. With same functionality? Good idea. Agree"
-- Question 3: "Empty results: Show No matching data in the results popup. If a classification filter has no selections, show the existing warning and name that filter. Agree?"
-- Accepted answer 3: "--3. Agree"
-- Source: requesting user, this conversation. Recorded report-list columns and empty-result presentation. The second question referred to existing classification filter trees, not report organization; the user response proposes ReportGroup with catalog-like functionality. Opened Q-17 for the group proposal and original search question without assuming hierarchy, actions or favorites. Resolve these clarifications before proceeding to another topic.
-- Affected IDs: BR-023/028; BC-007/008; FR-007/008 and Reports — main screen; new Q-17. TRD list/results UI requires later alignment, and any settled report-group scope needs later technical revision. No TRD change in this turn.
-- BRD 0.151 becomes Draft 0.152; no full-document approval is inferred.
-
-### 2026-10-05 — Sixth ReportGroup hierarchy and classification filter-tree search
-
-- Question 1: "Filter search: Enable Search / Next / Previous in those checkbox trees, keeping checkbox selections unchanged. Agree?"
-- Accepted answer 1: "--1. If you are talking about Category, Project, Correspondent tree, yes"
-- Question 2: "Report groups: Show saved reports in a tree. Groups contain reports and nested groups; the report editor gets a Group picker. Agree?"
-- Accepted answer 2: "--2. Agree. The behavior should be equals as for others 5 groups"
-- Question 3: "Management: Reuse existing group Add/Edit/Delete/Move/Merge and drag/drop rules, with Favorites for groups and reports. Double-click a group edits it; double-click a report runs it. Agree?"
-- Accepted answer 3: "--3. agree"
-- Source: requesting user, this conversation. Added ReportGroup as the sixth hierarchy, applying shared group/root protection, movement, merging, selection, modal group-choice routing and favorite behavior. Report double-click continues to Run. The existing explicit report duplicate-name allowance is preserved as a naming exception. ReportGroup organizes saved definitions and does not add another classification filter. Search applies to the existing Category/Project/Correspondent checkbox trees without changing their checkbox selections. Q-17 is closed.
-- Updated active hierarchy counts, initial content/capability scenarios, report/group/favorite rules, report UI, functional requirements and trace links. Historical clarification entries and approved 0.32 provenance are preserved.
-- Affected IDs: BR-004/006/007/008/028/044; BC-001/003/007/008/009; FR-001/003/007/008/009; Q-17. TRD requires later alignment for ReportGroup, report group/favorite persistence, initial sixth root and report/filter UI. No TRD or implementation change in this turn.
-- BRD 0.152 becomes Draft 0.153; no full-document approval is inferred.
-
-### 2026-10-05 — Report header layout and full checkbox-filter trees; row layout pending
-
-- Question 1: "Group rows: Show Name and favorite star. Leave Grouping, From and To blank. Report rows show their values and favorite star. Agree?"
-- Answer requiring explanation, not acceptance: "--1. I dont' understand"
-- Question 2: "Report editor: Header order: Name | Group picker | Favorite checkbox. Dates, grouping and classification filters appear below. Agree?"
-- Accepted header-layout answer and terminology question: "--2. Agree. What does it mean classification filters"
-- Question 3: "Checkbox filter trees: Always show the full Category/Project/Correspondent tree; omit the Favorites-only toggle in these filter popups. Agree?"
-- Accepted answer 3: "--3.agree"
-- Source: requesting user, this conversation. Recorded the editor header order and full report checkbox-filter trees without Favorites only. Named Category/Project/Correspondent filters explicitly in the editor layout; these are the already confirmed BR-023 filters. Scoped shared favorite-toggle rules to catalog tree pickers so they do not contradict the report checkbox-filter exception. ReportGroup row cells remain pending explanation in the same batch.
-- Affected IDs: BR-023/028/044; BC-007/008; FR-007/008 and Reports — main screen/Selection controls. TRD report header/filter UI requires later alignment; no TRD or implementation change in this turn.
-- BRD 0.153 becomes Draft 0.154; no full-document approval is inferred.
-
-### 2026-10-05 — ReportGroup and report row layout confirmed
-
-- Clarifying explanation: a ReportGroup organizes saved reports and has no calculation grouping or report date range. An example showed an Expenses group with blank Grouping/From/To cells and a nested Monthly expenses report with Category grouping and October dates, both with favorite stars.
-- Exact question: "Agree with this row layout?"
-- Accepted answer: "agree"
-- Source: requesting user, this conversation. Confirmed the group/report row layout and removed its active unresolved wording. The example dates do not replace the existing regional date-format requirement. The Reports discussion batch is complete; the next UI discussion concerns Synchronization.
-- Affected IDs: BR-006/028/044; BC-008; FR-008 and Reports — main screen. TRD report tree UI requires later alignment; no TRD or implementation change in this turn.
-- BRD 0.154 becomes Draft 0.155; no full-document approval is inferred.
-
 ### 2026-10-05 — Synchronization progress and TXT summary; status meaning pending
 
 - Question 1: "Screen: Show current status, last successful synchronization date/time, and Sync now / Latest result buttons. Agree?"
@@ -2265,21 +2143,6 @@ Source: requesting user, explicit four answers and Make cleanup. Updated BR-005/
 - User clarified that all technical information in reports, logs and similar outputs is English; business information is in the user language. Preserve stored business text without translation. This resolves the language question, not CSV byte encoding.
 - BRD 0.199 becomes Draft 0.200. No full-document approval or implementation completion is inferred.
 
-### 2026-10-07 — Empty exports, zero totals and report row ordering
-
-- User accepted all three proposals: empty results remain exportable as headers only; include groups with matching transactions even when totals cancel to zero, excluding groups with no matches; date groups chronological and classification groups in catalog tree order, with CSV retaining displayed order.
-- Affects BR-023/026/027/028 and UC-007-01. BRD 0.200 becomes Draft 0.201. No full-document approval or implementation completion is inferred.
-
-### 2026-10-07 — Report currency order, Unassigned and full paths
-
-- User accepted currency catalog order and Unassigned first when matching data exists, then accepted full classification paths after clarification that these appear in report result grouping labels and CSV, not catalog trees or editors.
-- Affects BR-026/027/028 and UC-007-01. BRD 0.201 becomes Draft 0.202. No full-document approval or implementation completion is inferred.
-
-### 2026-10-07 — Report sections, totals and negative amount presentation
-
-- User accepted currency headings followed by rows with no expand/collapse, bold currency subtotals after sections and grand total at the bottom under existing calculation rules, and minus signs for negative amounts rather than parentheses.
-- Affects BR-026/027/028 and UC-007-01. BRD 0.202 becomes Draft 0.203. No full-document approval or implementation completion is inferred.
-
 ### 2026-10-08 — Sync-only remembered token authorization
 
 - User clarified that authorization is for synchronization, not local work, then accepted a server-issued remembered token without saving the password, current-user Windows DPAPI protection, and login again on expired/rejected authorization while preserving local data and pending changes.
@@ -2327,7 +2190,7 @@ Source: requesting user, explicit four answers and Make cleanup. Updated BR-005/
 
 ## Approval
 
-- Current version: **Draft 0.218**, not submitted for full-version approval. The date-rule and account-currency corrections are explicitly accepted; no full-document approval is inferred.
+- Current version: **Draft 0.219**, not submitted for full-version approval. The date-rule and account-currency corrections are explicitly accepted; no full-document approval is inferred.
 
 ### Prior approved baseline — provenance
 
@@ -2375,3 +2238,14 @@ Source and authorization: the user explicitly requested these requirements and i
 - Retired BC-011 / FR-011 and the expiry-replacement flow. Registration and acknowledgement history remain; neither inactivity nor an old acknowledgement discards pending work.
 - Deletion markers must wait for every registered Local acknowledgement. A permanently inactive copy can therefore retain markers indefinitely; no automatic deregistration policy is introduced.
 - Authorization-token lifetime and reauthentication are separate and unchanged.
+
+### 2026-11-30 — Report catalog and handling responsibilities
+
+Source: requesting user, report-service review and explicit follow-up decisions. Applies to BR-024–028 and FR-007/008; supersedes conflicting earlier report maintenance workflow descriptions.
+
+- Reports use the same group tree, movement, ordering, favorites, group merging and soft-delete behavior as the existing catalogs. Report element merging is unsupported. Browsing loads catalog fields without report instructions; opening the editor loads the complete report.
+- Report instructions contain no copy of the report identity. Definition conversion validates instructions without persisting them; the ordinary catalog save owns persistence and its atomic tracking changes.
+- Saved From and To remain optional. HideEmptyPeriods may remain null or false and is ignored for Balance reports; its stored value is preserved when changing report type.
+- Run prepares and obtains any required size confirmation before saving or calculating. If entered dates differ from the saved nullable dates, it serializes the definition with only those dates changed and performs the ordinary report Update. Unchanged dates skip serialization and Update. Automatically resolved dates do not replace saved null values.
+- Editor Save cleans selections, including rename-only saves. Run date saves preserve missing identities and redundant overrides. Conversion explicitly distinguishes these two modes. Canceling size confirmation makes no changes; calculation failure after a successful Update does not undo that Update.
+- No transaction spans conversion and catalog persistence. Individual catalog mutations retain their ordinary atomic data, ordering and tracking behavior. Calculation continues to use ordinary reads with the previously agreed UI blocking.

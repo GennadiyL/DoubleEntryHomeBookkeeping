@@ -10,4 +10,8 @@
     <ProjectReference Include="..\Business.Models\Business.Models.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Services\Reports\" />
+  </ItemGroup>
+
 </Project>
