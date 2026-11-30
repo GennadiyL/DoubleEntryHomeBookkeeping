@@ -21,6 +21,7 @@ public interface IAppUnitOfWork : IUnitOfWork, IAsyncDisposable
 
 	public ICurrencyRateRepository CurrencyRateRepo { get; }
 
+
 	public IReportRepository ReportRepo { get; }
 
 	public IReportGroupRepository ReportGroupRepo { get; }

@@ -27,6 +27,8 @@ public static class BusinessDiConfiguration
 		services.AddScoped<ICurrencyService, CurrencyService>();
 		services.AddScoped<ICurrencyRateService, CurrencyRateService>();
 		services.AddScoped<IAccountService, AccountService>();
+		services.AddScoped<IReportService, ReportService>();
+		services.AddScoped<IReportGroupService, ReportGroupService>();
 		services.AddScoped<ITemplateService, TemplateService>();
 		services.AddScoped<IAccountGroupService, AccountGroupService>();
 		services.AddScoped<ICategoryGroupService, CategoryGroupService>();

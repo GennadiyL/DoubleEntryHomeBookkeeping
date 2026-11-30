@@ -3989,3 +3989,9 @@ Source: requesting user's service split, Account-analogous DTO naming, nullable 
 - Editor flow: full Business GetById, ConvertToDefinition, editor changes, ConvertFromDefinition with cleanupSelections=true, Business Update. Creation uses the same conversion followed by Add, without requiring a pre-existing identity. Business writes remain individually atomic with tracking; conversion and Business Update do not share a transaction. Snapshot isolation remains deferred under REP-FUT-001.
 - SaveCsv consumes only the existing result and returns export content without recalculation. The current draft uses a stream owned and disposed by the caller; actual file selection and saving remain caller responsibilities.
 - Implementations, SQL projections, DI and UI wiring are not introduced by this contract revision. Existing generated XML descriptions referring to the former combined service or old date-save command are superseded by this section and the revised declarations.
+
+### 2026-11-30 — Report catalog service implementation
+
+- Implemented the Business report and report-group services and their DI registrations. Full reads and mutations retain opaque Json; definition interpretation remains in Reporting. Report names may duplicate, element merging is unsupported, and group maintenance reuses the shared catalog behavior.
+- Both report-specific and generic tree reads use ReportRepo.GetLiveWithoutJson, whose database projection omits Json and returns detached Report entities with Json set to an empty string. Business supplies group labels and ordering. Per the user correction, no separate catalog query or projection DTO is used.
+- Validation: 18 focused service tests and 3 SQLite tests passed, covering catalog mutations, tracking, JSON preservation, group merging and column exclusion. No Reporting calculation or conversion implementation is added here.

@@ -1,0 +1,156 @@
+using Business.Contracts.Services.Reports;
+using Business.Contracts.Services.Trees;
+using Business.Contracts.Services;
+using Business.Impl;
+using Business.Models.Constants;
+using Business.Models.Entities.Reporting;
+using Business.Models.Enums;
+using DataAccess.Contracts;
+using DataAccess.EntityFramework;
+using DataAccess.EntityFramework.SqLite;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
+using Shared.Impl;
+
+namespace UnitTests.EntityFramework.SqLite;
+
+/// <summary>
+/// Verifies report catalog services and lightweight SQLite projections.
+/// Uses the production DAL and isolated temporary SQLite databases for every test.
+/// Loads the shared schema and fixtures with foreign keys enabled.
+/// Report groups and reports round-trip through detached repository calls.
+/// Group merging retains instructions and updates catalog tracking.
+/// Full editor writes and soft deletion retain opaque instructions.
+/// Removing Json from the temporary schema proves tree column exclusion.
+/// No existing user database is opened, migrated or replaced.
+/// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "NUnit TearDown disposes the database lifetime connection after each test.")]
+[TestFixture(Category = "Local")]
+public sealed class ReportCatalogTests
+{
+	private ServiceProvider _provider = null!;
+	private string _directory = null!;
+	private SqliteConnection _lifetime = null!;
+
+	[SetUp]
+	public async Task SetUp()
+	{
+		_directory = Directory.CreateTempSubdirectory("dehb-local-tests-").FullName;
+		string connectionString = $"Data Source={Path.Combine(_directory, StorageValues.LocalFileName)};Pooling=False";
+		_lifetime = new SqliteConnection(connectionString);
+		await _lifetime.OpenAsync();
+		ServiceCollection services = new();
+		services.AddSharedModule();
+		services.AddBusinessModule();
+		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+			new Dictionary<string, string?> { [StorageValues.LocalDirectoryConfigurationKey] = _directory }).Build();
+		services.AddLocalDataAccessSqLiteModule(configuration);
+		_provider = services.BuildServiceProvider(true);
+		foreach (string file in new[] { "001-schema.sql", "002-initial-data.sql", "003-test-data.sql" })
+		{
+			await using SqliteCommand command = _lifetime.CreateCommand();
+			command.CommandText = await File.ReadAllTextAsync(Path.Combine(TestContext.CurrentContext.TestDirectory, "SqlAssets", file));
+			await command.ExecuteNonQueryAsync();
+		}
+	}
+
+	[TearDown]
+	public void TearDown()
+	{
+		_provider?.Dispose();
+		_lifetime?.Dispose();
+		Directory.Delete(_directory, true);
+	}
+
+	[Test]
+	public async Task Trees_DoNotReadJsonColumnAndExcludeDeletedReports()
+	{
+		Guid liveId;
+		Guid deletedId;
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IReportService reports = scope.ServiceProvider.GetRequiredService<IReportService>();
+			liveId = await reports.Add(new ReportParam { GroupId = RootsIds.ReportGroupId, Name = "Visible", Json = "instructions" });
+			deletedId = await reports.Add(new ReportParam { GroupId = RootsIds.ReportGroupId, Name = "Deleted", Json = "instructions" });
+			await reports.Delete(deletedId);
+		}
+		await using (SqliteCommand command = _lifetime.CreateCommand())
+		{
+			command.CommandText = "ALTER TABLE Report DROP COLUMN Json";
+			await command.ExecuteNonQueryAsync();
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IReportGroupService groups = scope.ServiceProvider.GetRequiredService<IReportGroupService>();
+			ReportTreeInfo tree = await groups.GetReportsTree();
+			Assert.That(tree.Elements.Any(item => item.Id == liveId), Is.True);
+			Assert.That(tree.Elements.Any(item => item.Id == deletedId), Is.False);
+			Assert.That(tree.Groups.Count(item => item.Id == RootsIds.ReportGroupId), Is.EqualTo(1));
+			TreeInfo sharedTree = await groups.GetTree();
+			Assert.That(sharedTree.Elements.Select(item => item.Id), Is.EquivalentTo(tree.Elements.Select(item => item.Id)));
+		}
+	}
+
+	[Test]
+	public async Task GroupMerge_PreservesJsonAndCommitsHierarchyAndTracking()
+	{
+		Guid groupId;
+		Guid reportId;
+		const string json = "  untouched instructions  ";
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IReportGroupService groups = scope.ServiceProvider.GetRequiredService<IReportGroupService>();
+			groupId = await groups.Add(new GroupParam { ParentId = RootsIds.ReportGroupId, Name = "Source" });
+			IReportService reports = scope.ServiceProvider.GetRequiredService<IReportService>();
+			reportId = await reports.Add(new ReportParam { GroupId = groupId, Name = "Report", Json = json });
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<IReportGroupService>().CombineGroups(RootsIds.ReportGroupId, groupId);
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			Report saved = (await unit.ReportRepo.GetById(reportId))!;
+			Assert.That(saved.Json, Is.EqualTo(json));
+			Assert.That(saved.GroupId, Is.EqualTo(RootsIds.ReportGroupId));
+			Assert.That(saved.ModificationType.HasFlag(ModificationType.Content | ModificationType.Order), Is.True);
+			Assert.That((await unit.ReportGroupRepo.GetById(groupId))!.DeleteRevision, Is.EqualTo(0));
+		}
+	}
+
+	[Test]
+	public async Task FullEditor_RoundTripsUpdatedJsonAndDeletePreservesInstructions()
+	{
+		Guid id;
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			id = await scope.ServiceProvider.GetRequiredService<IReportService>().Add(new ReportParam
+			{
+				GroupId = RootsIds.ReportGroupId, Name = "Report", Json = "initial"
+			});
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<IReportService>().Update(id, new ReportParam
+			{
+				GroupId = RootsIds.ReportGroupId, Name = "Changed", Json = "changed", IsFavorite = true
+			});
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IReportService reports = scope.ServiceProvider.GetRequiredService<IReportService>();
+			ReportInfo saved = await reports.GetById(id);
+			Assert.That((saved.Name, saved.Json, saved.IsFavorite), Is.EqualTo(("Changed", "changed", true)));
+			await reports.Delete(id);
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			Report saved = (await scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>().ReportRepo.GetById(id))!;
+			Assert.That(saved.Json, Is.EqualTo("changed"));
+			Assert.That(saved.DeleteRevision, Is.EqualTo(0));
+		}
+	}
+}

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using DataAccess.Contracts.Repositories;
 using DataAccess.Core.Behaviors;
 using DataAccess.EntityFramework.Models;
@@ -11,7 +12,7 @@ namespace DataAccess.EntityFramework.Repositories;
 /// Persists the report catalog through the shared EF repository behavior.
 /// Exposes business entities while keeping DAL models internal.
 /// Maps write inputs to scalar values and foreign keys only.
-/// Read operations return detached business models.
+/// Read operations return detached business models; tree reads omit Json.
 /// Included relationships are mapped from the loaded graph without extra queries.
 /// Participates in the caller's scoped unit of work and transaction.
 /// Business services own validation, ordering decisions and deletion policy.
@@ -19,7 +20,20 @@ namespace DataAccess.EntityFramework.Repositories;
 /// </summary>
 internal sealed class ReportRepository : ElementRepository<ReportGroupEntity, ReportEntity, Report>, IReportRepository
 {
+	private readonly AppDbContext _context;
+
 	public ReportRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
 	{
+		_context = context;
 	}
+
+	public Task<List<ReportEntity>> GetLiveWithoutJson(CancellationToken cancellationToken = default) =>
+		_context.Set<Report>().AsNoTracking().Where(report => report.DeleteRevision == null)
+			.Select(report => new ReportEntity
+			{
+				Id = report.Id, GroupId = report.GroupId, Name = report.Name,
+				Description = report.Description, Order = report.Order, IsFavorite = report.IsFavorite,
+				EditRevision = report.EditRevision, DeleteRevision = report.DeleteRevision,
+				ModificationType = report.ModificationType, Json = string.Empty
+			}).ToListAsync(cancellationToken);
 }

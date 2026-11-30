@@ -5,4 +5,5 @@ namespace DataAccess.Contracts.Repositories;
 
 public interface IReportRepository : IElementRepository<ReportGroup, Report>
 {
+	public Task<List<Report>> GetLiveWithoutJson(CancellationToken cancellationToken = default);
 }
