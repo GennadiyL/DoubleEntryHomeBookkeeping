@@ -8,6 +8,7 @@ using Reporting.Contracts.Services.Definition;
 using Reporting.Contracts.Services.Preparation;
 using Reporting.Contracts.Services.Reports;
 using Reporting.Impl.Operations.ReportCleanup;
+using Reporting.Impl.Operations.ReportCsv;
 using Shared.Contracts.Json;
 using Shared.Contracts;
 
@@ -27,11 +28,17 @@ internal sealed class ReportHandlingService : IReportHandlingService
 {
 	private readonly ISharedContext _sharedContext;
 	private readonly IReportCleanupOperation _cleanup;
+	private readonly IReportCsvOperation _csvOperation;
 
-	public ReportHandlingService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork, IReportCleanupOperation cleanup)
+	public ReportHandlingService(
+		ISharedContext sharedContext,
+		IAppUnitOfWork unitOfWork,
+		IReportCleanupOperation cleanup,
+		IReportCsvOperation csvOperation)
 	{
 		_sharedContext = sharedContext;
 		_cleanup = cleanup;
+		_csvOperation = csvOperation;
 	}
 
 	public async Task<string> ConvertFromDefinition(ReportDefinitionInfo definition, bool cleanupSelections, CancellationToken cancellationToken = default)
@@ -117,5 +124,5 @@ internal sealed class ReportHandlingService : IReportHandlingService
 		throw new NotImplementedException();
 
 	public Task<Stream> SaveCsv(ReportCalculationInfo calculation, CancellationToken cancellationToken = default) =>
-		throw new NotImplementedException();
+		_csvOperation.SaveCsv(calculation, cancellationToken);
 }

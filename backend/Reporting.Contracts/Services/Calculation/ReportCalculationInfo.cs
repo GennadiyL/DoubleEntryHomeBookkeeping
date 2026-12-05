@@ -11,11 +11,12 @@ namespace Reporting.Contracts.Services.Calculation;
 /// Rates contains the optional Balance reference table after result tables.
 /// Warnings remain separate from data rows and are not exported as data.
 /// An empty Tables collection represents No matching data while metadata and columns remain.
-/// UI display and CSV export reuse this result without further database reads.
+/// SettingsInfo captures display and export settings without further database reads.
 /// </summary>
 public record ReportCalculationInfo
 {
 	public required ReportMetadataInfo MetadataInfo { get; set; }
+	public ReportSettingsInfo SettingsInfo { get; set; } = new();
 	public List<ReportCurrencyInfo> Currencies { get; } = new();
 	public List<ReportTableInfo> Tables { get; } = new();
 	public List<ReportRateRowInfo> Rates { get; } = new();

@@ -45,6 +45,7 @@ public interface IReportHandlingService
 
 	/// <summary>
 	/// Produces CSV content from an existing calculation without querying or recalculating data.
+	/// Uses result precision and returns UTF-8 CSV with a BOM, positioned at the beginning.
 	/// The caller saves the returned stream and owns its disposal.
 	/// </summary>
 	public Task<Stream> SaveCsv(ReportCalculationInfo calculation, CancellationToken cancellationToken = default);
