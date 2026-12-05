@@ -14,12 +14,12 @@ using Shared.Contracts;
 namespace Reporting.Impl.Services;
 
 /// <summary>
-/// Handles report definition serialization independently of catalog persistence.
+/// Handles report definition conversion independently of catalog persistence.
 /// Validates structure, settings and explicit selection conflicts.
 /// Delegates optional selection normalization to the cleanup operation.
 /// Serializes with numeric enums and preserved nullable date intent.
 /// Cleanup never mutates the editor definition supplied by the caller.
-/// Serialization without cleanup performs no catalog reads.
+/// Deserialization and serialization without cleanup perform no catalog reads.
 /// Remaining handling operations await their separate implementation steps.
 /// No method in this implementation writes saved reports or tracking data.
 /// </summary>
@@ -80,8 +80,35 @@ internal sealed class ReportHandlingService : IReportHandlingService
 		}
 	}
 
-	public Task<ReportDefinitionInfo> ConvertToDefinition(string json, CancellationToken cancellationToken = default) =>
-		throw new NotImplementedException();
+	public Task<ReportDefinitionInfo> ConvertToDefinition(string json, CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		if (string.IsNullOrWhiteSpace(json))
+		{
+			throw new InvalidReportDefinitionException("Report Json must not be empty.");
+		}
+		JsonSerializerOptions options = JsonSerializerOptionsFactory.Create(
+			isWriteIndented: false,
+			isPropertyNameCaseInsensitive: false,
+			isCamelCase: false,
+			isEnumConvertToString: false);
+		ReportDefinitionInfo? definition;
+		try
+		{
+			definition = _sharedContext.JsonService.Deserialize<ReportDefinitionInfo>(json, options);
+		}
+		catch (JsonException exception)
+		{
+			throw new InvalidReportDefinitionException("Report Json is malformed or does not match the report definition format.", exception);
+		}
+		cancellationToken.ThrowIfCancellationRequested();
+		if (definition is null)
+		{
+			throw new InvalidReportDefinitionException("Report Json must contain a definition rather than null.");
+		}
+		Validate(definition);
+		return Task.FromResult(definition);
+	}
 
 	public Task<ReportPreparationInfo> Prepare(ReportRunInput command, CancellationToken cancellationToken = default) =>
 		throw new NotImplementedException();

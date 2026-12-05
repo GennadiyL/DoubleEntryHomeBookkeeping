@@ -11,7 +11,7 @@ namespace Reporting.Impl;
 /// Both implementations share the caller's dependency injection scope.
 /// The shared context and unit of work are supplied by host composition.
 /// Catalog persistence remains registered by the Business module.
-/// ConvertFromDefinition is the currently implemented handling operation.
+/// Both definition conversion methods are implemented without persistence.
 /// Remaining handling methods are implemented in separate steps.
 /// Registration performs no database reads or writes.
 /// </summary>
