@@ -7,6 +7,7 @@ using Reporting.Contracts.Services.Reports;
 using Reporting.Impl.Operations.ConvertToDefinition;
 using Reporting.Impl.Operations.ConvertFromDefinition;
 using Reporting.Impl.Operations.ReportCsv;
+using Reporting.Impl.Operations.ReportPrepare;
 using Shared.Contracts;
 
 namespace Reporting.Impl.Services;
@@ -18,7 +19,7 @@ namespace Reporting.Impl.Services;
 /// Both conversion paths share structural validation.
 /// CSV formatting belongs to the export operation.
 /// Catalog persistence remains outside this service.
-/// Preparation and calculation await separate implementation steps.
+/// Preparation delegates date resolution and size estimation; calculation remains separate.
 /// Delegation preserves cancellation and operation exceptions.
 /// </summary>
 internal sealed class ReportHandlingService : IReportHandlingService
@@ -26,15 +27,18 @@ internal sealed class ReportHandlingService : IReportHandlingService
 	private readonly IConvertToDefinitionOperation _convertToDefinition;
 	private readonly IConvertFromDefinitionOperation _convertFromDefinition;
 	private readonly IReportCsvOperation _csvOperation;
+	private readonly IReportPrepareOperation _prepare;
 
 	public ReportHandlingService(
 		IConvertToDefinitionOperation convertToDefinition,
 		IConvertFromDefinitionOperation convertFromDefinition,
-		IReportCsvOperation csvOperation)
+		IReportCsvOperation csvOperation,
+		IReportPrepareOperation prepare)
 	{
 		_convertToDefinition = convertToDefinition;
 		_convertFromDefinition = convertFromDefinition;
 		_csvOperation = csvOperation;
+		_prepare = prepare;
 	}
 
 	public Task<string> ConvertFromDefinition(
@@ -50,7 +54,7 @@ internal sealed class ReportHandlingService : IReportHandlingService
 		_convertToDefinition.ConvertToDefinition(json, cancellationToken);
 
 	public Task<ReportPreparationInfo> Prepare(ReportRunInput command, CancellationToken cancellationToken = default) =>
-		throw new NotImplementedException();
+		_prepare.Prepare(command, cancellationToken);
 
 	public Task<ReportCalculationInfo> Calculate(ReportRunInput command, CancellationToken cancellationToken = default) =>
 		throw new NotImplementedException();

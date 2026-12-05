@@ -14,6 +14,11 @@ internal sealed class TransactionEntryRepository : Repository<AppDbContext, Tran
 	{
 	}
 
+	public Task<DateTime?> GetFirstConfirmedDate(ICollection<Guid> accountIds, CancellationToken cancellationToken = default) =>
+		Entities.AsNoTracking().Where(entry => accountIds.Contains(entry.AccountId) &&
+			entry.Transaction!.DeleteRevision == null && entry.Transaction.State == TransactionState.Confirmed)
+			.Select(entry => (DateTime?)entry.Transaction!.DateTime).MinAsync(cancellationToken);
+
 	public async Task<ICollection<TransactionEntryEntity>> GetByAccountId(Guid accountId, CancellationToken cancellationToken = default)
 	{
 		List<TransactionEntry> entries = await Entities.AsNoTracking()

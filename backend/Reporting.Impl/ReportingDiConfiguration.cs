@@ -5,6 +5,7 @@ using Reporting.Impl.Validation;
 using Reporting.Impl.Operations.ConvertToDefinition;
 using Reporting.Impl.Operations.ConvertFromDefinition;
 using Reporting.Impl.Operations.ReportCsv;
+using Reporting.Impl.Operations.ReportPrepare;
 using Reporting.Impl.Services;
 
 namespace Reporting.Impl;
@@ -28,5 +29,6 @@ public static class ReportingDiConfiguration
 		services.AddScoped<IConvertToDefinitionOperation, ConvertToDefinitionOperation>();
 		services.AddScoped<IConvertFromDefinitionOperation, ConvertFromDefinitionOperation>();
 		services.AddScoped<IReportCsvOperation, ReportCsvOperation>();
+		services.AddScoped<IReportPrepareOperation, ReportPrepareOperation>();
 	}
 }

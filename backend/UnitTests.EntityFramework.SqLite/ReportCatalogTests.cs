@@ -187,4 +187,69 @@ public sealed class ReportCatalogTests
 			Assert.That(elements.Any(item => item.Id == deletedReportId), Is.False);
 		}
 	}
+
+	[Test]
+	public async Task PreparationReads_FilterClassificationsAndEligibleHistoryInDatabase()
+	{
+		Guid accountId = Guid.NewGuid();
+		Guid categoryId = Guid.NewGuid();
+		DateTime expected = DateTime.SpecifyKind(DateTime.Parse("2020-01-03", System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			Guid currencyId = (await unit.CurrencyRepo.GetAll()).First().Id;
+			unit.CategoryRepo.Add(new Business.Models.Entities.Category { Id = categoryId, GroupId = RootsIds.CategoryGroupId, Name = "Preparation category" });
+			unit.AccountRepo.Add(new Business.Models.Entities.Account { Id = accountId, GroupId = RootsIds.AccountGroupId, CurrencyId = currencyId, CategoryId = categoryId, Name = "Preparation account" });
+			for (int index = 0; index < 3; index++)
+			{
+				Guid transactionId = Guid.NewGuid();
+				unit.TransactionRepo.Add(new Business.Models.Entities.Transaction
+				{
+					Id = transactionId, DateTime = expected.AddDays(index - 2),
+					State = index == 0 ? TransactionState.Draft : TransactionState.Confirmed,
+					DeleteRevision = index == 1 ? 0 : null
+				});
+				unit.TransactionEntryRepo.Add(new Business.Models.Entities.TransactionEntry
+				{
+					Id = Guid.NewGuid(), TransactionId = transactionId, AccountId = accountId,
+					Transaction = null!, Account = null!,
+					Amount = 1, Rate = 1, CumulativeAmount = 1
+				});
+			}
+			await unit.SaveChanges();
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			List<Guid> ids = await unit.AccountRepo.GetIdsByClassifications(
+				new List<Guid?> { categoryId },
+				new List<Guid?> { null },
+				new List<Guid?> { null });
+			Assert.That(ids, Is.EqualTo(new[] { accountId }));
+			List<Guid> unfiltered = await unit.AccountRepo.GetIdsByClassifications(
+				null,
+				null,
+				null);
+			Assert.That(unfiltered, Does.Contain(accountId));
+			List<Guid> emptySelection = await unit.AccountRepo.GetIdsByClassifications(
+				new List<Guid?>(),
+				null,
+				null);
+			Assert.That(emptySelection, Is.Empty);
+			Assert.That(await unit.TransactionEntryRepo.GetFirstConfirmedDate(ids), Is.EqualTo(expected));
+			Assert.That(await unit.TransactionEntryRepo.GetFirstConfirmedDate(new List<Guid> { Guid.NewGuid() }), Is.Null);
+			Assert.That(await unit.AccountRepo.GetIdsByClassifications(
+				new List<Guid?> { categoryId },
+				new List<Guid?> { Guid.NewGuid() },
+				new List<Guid?> { null }), Is.Empty);
+			var account = (await unit.AccountRepo.GetById(accountId))!;
+			account.DeleteRevision = 0;
+			unit.AccountRepo.Update(account);
+			await unit.SaveChanges();
+			Assert.That(await unit.AccountRepo.GetIdsByClassifications(
+				new List<Guid?> { categoryId },
+				new List<Guid?> { null },
+				new List<Guid?> { null }), Is.Empty);
+		}
+	}
 }

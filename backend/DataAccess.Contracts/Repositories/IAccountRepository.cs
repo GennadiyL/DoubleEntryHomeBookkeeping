@@ -6,6 +6,12 @@ namespace DataAccess.Contracts.Repositories;
 
 public interface IAccountRepository : IElementRepository<AccountGroup, Account>
 {
+	public Task<List<Guid>> GetIdsByClassifications(
+		ICollection<Guid?>? categoryIds,
+		ICollection<Guid?>? correspondentIds,
+		ICollection<Guid?>? projectIds,
+		CancellationToken cancellationToken = default);
+
 	public Task<ICollection<Account>> GetByCategoryId(Guid categoryId, CancellationToken cancellationToken = default);
 	public Task<ICollection<Account>> GetByCorrespondentId(Guid correspondentId, CancellationToken cancellationToken = default);
 	public Task<ICollection<Account>> GetByProjectId(Guid projectId, CancellationToken cancellationToken = default);
