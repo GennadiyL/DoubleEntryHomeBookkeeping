@@ -1,3 +1,4 @@
+using DataAccess.Contracts.Dtos.Reporting;
 using DataAccess.Contracts.Repositories;
 using DataAccess.Core.Behaviors;
 using DataAccess.EntityFramework.Repositories.Base;
@@ -18,23 +19,45 @@ internal sealed class AccountRepository : ElementRepository<AccountGroupEntity, 
 		ICollection<Guid?>? categoryIds,
 		ICollection<Guid?>? correspondentIds,
 		ICollection<Guid?>? projectIds,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default) =>
+		FilterClassifications(
+			categoryIds,
+			correspondentIds,
+			projectIds).Select(account => account.Id).ToListAsync(cancellationToken);
+
+	public Task<List<ReportAccountInfo>> GetForReport(
+		ICollection<Guid?>? categoryIds,
+		ICollection<Guid?>? correspondentIds,
+		ICollection<Guid?>? projectIds,
+		CancellationToken cancellationToken = default) =>
+		FilterClassifications(
+			categoryIds,
+			correspondentIds,
+			projectIds).Select(account => new ReportAccountInfo
+			{
+				AccountId = account.Id, CurrencyId = account.CurrencyId,
+				CategoryId = account.CategoryId, CorrespondentId = account.CorrespondentId, ProjectId = account.ProjectId
+			}).ToListAsync(cancellationToken);
+
+	private IQueryable<Account> FilterClassifications(
+		ICollection<Guid?>? categoryIds,
+		ICollection<Guid?>? correspondentIds,
+		ICollection<Guid?>? projectIds)
 	{
 		IQueryable<Account> result = Entities.AsNoTracking().Where(account => account.DeleteRevision == null);
-		if (categoryIds != null)
+		if (categoryIds is not null)
 		{
 			result = result.Where(account => categoryIds.Contains(account.CategoryId));
 		}
-		if (correspondentIds != null)
+		if (correspondentIds is not null)
 		{
 			result = result.Where(account => correspondentIds.Contains(account.CorrespondentId));
 		}
-		if (projectIds != null)
+		if (projectIds is not null)
 		{
 			result = result.Where(account => projectIds.Contains(account.ProjectId));
 		}
-
-		return result.Select(account => account.Id).ToListAsync(cancellationToken);
+		return result;
 	}
 
 	public async Task<ICollection<AccountEntity>> GetByCategoryId(Guid categoryId, CancellationToken cancellationToken = default)

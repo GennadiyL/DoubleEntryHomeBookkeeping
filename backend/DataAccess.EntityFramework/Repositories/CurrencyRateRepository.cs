@@ -13,6 +13,18 @@ internal sealed class CurrencyRateRepository : TrackedRepository<CurrencyRateEnt
 	{
 	}
 
+	public async Task<ICollection<CurrencyRateEntity>> GetForReport(
+		ICollection<Guid> currencyIds,
+		DateOnly through,
+		CancellationToken cancellationToken = default)
+	{
+		List<CurrencyRate> rates = await Entities.AsNoTracking().Where(rate =>
+			currencyIds.Contains(rate.CurrencyId) && rate.DeleteRevision == null &&
+			(rate.Date <= through || rate.Date == Business.Models.Constants.AppValues.InitialDate))
+			.ToListAsync(cancellationToken);
+		return Mapper.Map<CurrencyRate, CurrencyRateEntity>(rates);
+	}
+
 	public async Task<CurrencyRateEntity?> GetApplicable(Guid currencyId, DateOnly date, CancellationToken cancellationToken = default)
 	{
 		CurrencyRate? rate = await Entities.AsNoTracking()

@@ -1,3 +1,4 @@
+using DataAccess.Contracts.Dtos.Reporting;
 using Business.Models.Entities;
 using DataAccess.Contracts.Repositories.Base;
 using DataAccess.Core.Behaviors;
@@ -6,6 +7,12 @@ namespace DataAccess.Contracts.Repositories;
 
 public interface IAccountRepository : IElementRepository<AccountGroup, Account>
 {
+	public Task<List<ReportAccountInfo>> GetForReport(
+		ICollection<Guid?>? categoryIds,
+		ICollection<Guid?>? correspondentIds,
+		ICollection<Guid?>? projectIds,
+		CancellationToken cancellationToken = default);
+
 	public Task<List<Guid>> GetIdsByClassifications(
 		ICollection<Guid?>? categoryIds,
 		ICollection<Guid?>? correspondentIds,

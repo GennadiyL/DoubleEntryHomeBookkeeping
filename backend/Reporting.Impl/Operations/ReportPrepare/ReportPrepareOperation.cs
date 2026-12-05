@@ -1,3 +1,4 @@
+using Reporting.Impl.Operations.ReportSelection;
 using Business.Models.Enums;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
@@ -26,15 +27,18 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 	private readonly ISharedContext _sharedContext;
 	private readonly IAppUnitOfWork _unitOfWork;
 	private readonly IConvertToDefinitionOperation _convert;
+	private readonly IReportSelectionOperation _selection;
 
 	public ReportPrepareOperation(
 		ISharedContext sharedContext,
 		IAppUnitOfWork unitOfWork,
-		IConvertToDefinitionOperation convert)
+		IConvertToDefinitionOperation convert,
+		IReportSelectionOperation selection)
 	{
 		_sharedContext = sharedContext;
 		_unitOfWork = unitOfWork;
 		_convert = convert;
+		_selection = selection;
 	}
 
 	public async Task<ReportPreparationInfo> Prepare(ReportRunInput command, CancellationToken cancellationToken = default)
@@ -56,17 +60,17 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 		}
 		ReportDefinitionInfo definition = await _convert.ConvertToDefinition(report.Json, cancellationToken);
 		ReportPreparationInfo result = new() { EffectiveFrom = command.From, EffectiveTo = to };
-		List<Guid?>? categories = Select(
+		List<Guid?>? categories = _selection.Select(
 			definition.Category,
 			await _unitOfWork.CategoryGroupRepo.GetHierarchy(cancellationToken),
 			await _unitOfWork.CategoryRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
-		List<Guid?>? correspondents = Select(
+		List<Guid?>? correspondents = _selection.Select(
 			definition.Correspondent,
 			await _unitOfWork.CorrespondentGroupRepo.GetHierarchy(cancellationToken),
 			await _unitOfWork.CorrespondentRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
-		List<Guid?>? projects = Select(
+		List<Guid?>? projects = _selection.Select(
 			definition.Project,
 			await _unitOfWork.ProjectGroupRepo.GetHierarchy(cancellationToken),
 			await _unitOfWork.ProjectRepo.GetGroupAssignments(cancellationToken),
@@ -112,58 +116,4 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 		return result;
 	}
 
-	private List<Guid?>? Select(
-		ReportSelectionInfo selection,
-		List<(Guid Id, Guid ParentId)> groups,
-		List<(Guid Id, Guid GroupId)> elements,
-		CancellationToken cancellationToken)
-	{
-		HashSet<Guid> included = new(selection.IncludedGroupIds);
-		HashSet<Guid> excluded = new(selection.ExcludedGroupIds);
-		Dictionary<Guid, bool> states = new();
-		var children = groups.Where(group => group.Id != group.ParentId).ToLookup(group => group.ParentId);
-		Queue<(Guid Id, bool Inherited)> pending = new(groups.Where(group => group.Id == group.ParentId)
-			.Select(group => (group.Id, selection.All)));
-		while (pending.TryDequeue(out var group))
-		{
-			cancellationToken.ThrowIfCancellationRequested();
-			bool selected = included.Contains(group.Id) || (!excluded.Contains(group.Id) && group.Inherited);
-			if (!states.TryAdd(group.Id, selected))
-			{
-				throw new InvalidReportDefinitionException("The classification hierarchy contains duplicate group identities.");
-			}
-			foreach (var child in children[group.Id])
-			{
-				pending.Enqueue((child.Id, selected));
-			}
-		}
-		if (states.Count != groups.Count)
-		{
-			throw new InvalidReportDefinitionException("The classification hierarchy contains a cycle or a missing parent.");
-		}
-		included = new(selection.IncludedElementIds);
-		excluded = new(selection.ExcludedElementIds);
-		List<Guid?> result = new();
-		foreach (var element in elements)
-		{
-			cancellationToken.ThrowIfCancellationRequested();
-			if (!states.TryGetValue(element.GroupId, out bool inherited))
-			{
-				throw new InvalidReportDefinitionException("A classification element has no live containing group.");
-			}
-			if (included.Contains(element.Id) || (!excluded.Contains(element.Id) && inherited))
-			{
-				result.Add(element.Id);
-			}
-		}
-		if (selection.IncludeUnassigned)
-		{
-			if (result.Count == elements.Count)
-			{
-				return null;
-			}
-			result.Add(null);
-		}
-		return result;
-	}
 }

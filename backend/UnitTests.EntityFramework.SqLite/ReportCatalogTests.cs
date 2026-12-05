@@ -252,4 +252,71 @@ public sealed class ReportCatalogTests
 				new List<Guid?> { null }), Is.Empty);
 		}
 	}
+
+	[Test]
+	public async Task CalculationReads_UseScalarOpeningAndOrderedRangeProjections()
+	{
+		Guid accountId = Guid.NewGuid();
+		Guid emptyAccountId = Guid.NewGuid();
+		Guid currencyId;
+		DateTime date = DateTime.SpecifyKind(DateTime.Parse("2026-09-10", System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			currencyId = (await unit.CurrencyRepo.GetAll()).First().Id;
+			foreach (Guid id in new[] { accountId, emptyAccountId })
+			{
+				unit.AccountRepo.Add(new Business.Models.Entities.Account { Id = id, GroupId = RootsIds.AccountGroupId, CurrencyId = currencyId, Name = "Calculation account" });
+			}
+			for (int index = 0; index < 4; index++)
+			{
+				Guid transactionId = Guid.Parse($"ffffffff-ffff-ffff-ffff-{index:D12}");
+				unit.TransactionRepo.Add(new Business.Models.Entities.Transaction
+				{
+					Id = transactionId, DateTime = index < 2 ? date : date.AddDays(1),
+					State = index == 2 ? TransactionState.Draft : TransactionState.Confirmed,
+					DeleteRevision = index == 3 ? 0 : null
+				});
+				for (int position = 0; position < 2; position++)
+				{
+					unit.TransactionEntryRepo.Add(new Business.Models.Entities.TransactionEntry
+					{
+						Id = Guid.NewGuid(), TransactionId = transactionId, AccountId = accountId,
+						Transaction = null!, Account = null!, Position = position,
+						Amount = 1, Rate = 2, CumulativeAmount = index * 2 + position + 1
+					});
+				}
+			}
+			await unit.SaveChanges();
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			List<Guid> ids = [accountId, emptyAccountId];
+			var accounts = await unit.AccountRepo.GetForReport(
+				null,
+				new List<Guid?> { null },
+				null);
+			Assert.That(accounts.Single(account => account.AccountId == accountId).CurrencyId, Is.EqualTo(currencyId));
+			var opening = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date.AddDays(2));
+			Assert.That(opening.Single(account => account.AccountId == accountId).Amount, Is.EqualTo(4));
+			Assert.That(opening.Single(account => account.AccountId == emptyAccountId).Amount, Is.Zero);
+			var before = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date);
+			Assert.That(before.All(account => account.Amount == 0), Is.True);
+			var entries = await unit.TransactionEntryRepo.GetEntriesForReport(
+				ids,
+				date,
+				date.AddDays(2));
+			Assert.That(entries.Select(entry => entry.CumulativeAmount), Is.EqualTo(new decimal[] { 1, 2, 3, 4 }));
+			Assert.That(entries.All(entry => entry.Amount == 1 && entry.Rate == 2), Is.True);
+			var excluded = await unit.TransactionEntryRepo.GetEntriesForReport(
+				ids,
+				date.AddDays(-1),
+				date);
+			Assert.That(excluded, Is.Empty);
+			var rates = await unit.CurrencyRateRepo.GetForReport(new List<Guid> { currencyId }, DateOnly.FromDateTime(date));
+			Assert.That(rates, Is.Not.Empty);
+			Assert.That(rates.All(rate => rate.CurrencyId == currencyId && rate.DeleteRevision == null && rate.Date <= DateOnly.FromDateTime(date)), Is.True);
+		}
+	}
 }

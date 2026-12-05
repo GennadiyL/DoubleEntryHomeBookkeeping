@@ -1,3 +1,4 @@
+using Reporting.Impl.Operations.ReportCalculate;
 using DataAccess.Contracts;
 using Reporting.Contracts.Services;
 using Reporting.Contracts.Services.Calculation;
@@ -19,45 +20,48 @@ namespace Reporting.Impl.Services;
 /// Both conversion paths share structural validation.
 /// CSV formatting belongs to the export operation.
 /// Catalog persistence remains outside this service.
-/// Preparation delegates date resolution and size estimation; calculation remains separate.
+/// Preparation and calculation each delegate to their own read-only operation.
 /// Delegation preserves cancellation and operation exceptions.
 /// </summary>
 internal sealed class ReportHandlingService : IReportHandlingService
 {
-	private readonly IConvertToDefinitionOperation _convertToDefinition;
-	private readonly IConvertFromDefinitionOperation _convertFromDefinition;
+	private readonly IConvertToDefinitionOperation _convertToDefinitionOperation;
+	private readonly IConvertFromDefinitionOperation _convertFromDefinitionOperation;
 	private readonly IReportCsvOperation _csvOperation;
-	private readonly IReportPrepareOperation _prepare;
+	private readonly IReportPrepareOperation _prepareOperation;
+	private readonly IReportCalculateOperation _calculateOperation;
 
 	public ReportHandlingService(
-		IConvertToDefinitionOperation convertToDefinition,
-		IConvertFromDefinitionOperation convertFromDefinition,
+		IConvertToDefinitionOperation convertToDefinitionOperation,
+		IConvertFromDefinitionOperation convertFromDefinitionOperation,
 		IReportCsvOperation csvOperation,
-		IReportPrepareOperation prepare)
+		IReportPrepareOperation prepareOperation,
+		IReportCalculateOperation calculateOperation)
 	{
-		_convertToDefinition = convertToDefinition;
-		_convertFromDefinition = convertFromDefinition;
+		_convertToDefinitionOperation = convertToDefinitionOperation;
+		_convertFromDefinitionOperation = convertFromDefinitionOperation;
 		_csvOperation = csvOperation;
-		_prepare = prepare;
+		_prepareOperation = prepareOperation;
+		_calculateOperation = calculateOperation;
 	}
 
 	public Task<string> ConvertFromDefinition(
 		ReportDefinitionInfo definition,
 		bool cleanupSelections,
 		CancellationToken cancellationToken = default) =>
-		_convertFromDefinition.ConvertFromDefinition(
+		_convertFromDefinitionOperation.ConvertFromDefinition(
 			definition,
 			cleanupSelections,
 			cancellationToken);
 
 	public Task<ReportDefinitionInfo> ConvertToDefinition(string json, CancellationToken cancellationToken = default) =>
-		_convertToDefinition.ConvertToDefinition(json, cancellationToken);
+		_convertToDefinitionOperation.ConvertToDefinition(json, cancellationToken);
 
 	public Task<ReportPreparationInfo> Prepare(ReportRunInput command, CancellationToken cancellationToken = default) =>
-		_prepare.Prepare(command, cancellationToken);
+		_prepareOperation.Prepare(command, cancellationToken);
 
 	public Task<ReportCalculationInfo> Calculate(ReportRunInput command, CancellationToken cancellationToken = default) =>
-		throw new NotImplementedException();
+		_calculateOperation.Calculate(command, cancellationToken);
 
 	public Task<Stream> SaveCsv(ReportCalculationInfo calculation, CancellationToken cancellationToken = default) =>
 		_csvOperation.SaveCsv(calculation, cancellationToken);
