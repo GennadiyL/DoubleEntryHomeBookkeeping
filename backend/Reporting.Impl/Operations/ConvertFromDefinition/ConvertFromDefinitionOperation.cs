@@ -1,40 +1,76 @@
+using System.Text.Json;
 using DataAccess.Contracts;
 using Reporting.Contracts.Exceptions;
 using Reporting.Contracts.Services.Definition;
+using Reporting.Contracts.Validation;
+using Shared.Contracts;
+using Shared.Contracts.Json;
 
-namespace Reporting.Impl.Operations.ReportCleanup;
+namespace Reporting.Impl.Operations.ConvertFromDefinition;
 
 /// <summary>
-/// Cleans each classification filter using current live catalog relationships.
-/// Loads lightweight group and element projections from the unit of work.
-/// Traverses groups from roots to descendants without recursive calls.
-/// Keeps an override only when it changes inherited selection.
-/// Element overrides use the selection of their current containing group.
-/// Missing IDs and duplicate overrides disappear from the returned copy.
-/// Empty groups retain meaningful overrides for future members.
-/// The caller definition and persistent catalogs remain unchanged.
+/// Converts a validated report definition into saved Json instructions.
+/// Owns optional selection cleanup rather than delegating to a separate operation.
+/// Reads current hierarchy relationships only when cleanup is requested.
+/// Removes missing identities and redundant overrides from a copy.
+/// Preserves meaningful empty groups and independent Unassigned selection.
+/// Serializes numeric enums and nullable date intent.
+/// Common validation is shared with conversion to a definition.
+/// Does not persist Json or mutate the caller definition.
 /// </summary>
-internal sealed class ReportCleanupOperation : IReportCleanupOperation
+internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOperation
 {
+	private readonly ISharedContext _sharedContext;
+	private readonly IReportDefinitionValidator _validator;
 	private readonly IAppUnitOfWork _unitOfWork;
 
-	public ReportCleanupOperation(IAppUnitOfWork unitOfWork)
+	public ConvertFromDefinitionOperation(
+		ISharedContext sharedContext,
+		IAppUnitOfWork unitOfWork,
+		IReportDefinitionValidator validator)
 	{
+		_sharedContext = sharedContext;
+		_validator = validator;
 		_unitOfWork = unitOfWork;
 	}
 
-	public async Task<ReportDefinitionInfo> Cleanup(ReportDefinitionInfo definition, CancellationToken cancellationToken = default)
+	public async Task<string> ConvertFromDefinition(
+		ReportDefinitionInfo definition,
+		bool cleanupSelections,
+		CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		ReportSelectionInfo category = Clean(definition.Category,
+		_validator.Validate(definition);
+		ReportDefinitionInfo prepared = cleanupSelections
+			? await Cleanup(definition, cancellationToken)
+			: definition;
+		cancellationToken.ThrowIfCancellationRequested();
+		JsonSerializerOptions options = JsonSerializerOptionsFactory.Create(
+			isWriteIndented: false,
+			isPropertyNameCaseInsensitive: false,
+			isCamelCase: false,
+			isEnumConvertToString: false);
+		return _sharedContext.JsonService.Serialize(prepared, options);
+	}
+
+	private async Task<ReportDefinitionInfo> Cleanup(ReportDefinitionInfo definition, CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		ReportSelectionInfo category = Clean(
+			definition.Category,
 			await _unitOfWork.CategoryGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CategoryRepo.GetGroupAssignments(cancellationToken), cancellationToken);
-		ReportSelectionInfo correspondent = Clean(definition.Correspondent,
+			await _unitOfWork.CategoryRepo.GetGroupAssignments(cancellationToken),
+			cancellationToken);
+		ReportSelectionInfo correspondent = Clean(
+			definition.Correspondent,
 			await _unitOfWork.CorrespondentGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CorrespondentRepo.GetGroupAssignments(cancellationToken), cancellationToken);
-		ReportSelectionInfo project = Clean(definition.Project,
+			await _unitOfWork.CorrespondentRepo.GetGroupAssignments(cancellationToken),
+			cancellationToken);
+		ReportSelectionInfo project = Clean(
+			definition.Project,
 			await _unitOfWork.ProjectGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.ProjectRepo.GetGroupAssignments(cancellationToken), cancellationToken);
+			await _unitOfWork.ProjectRepo.GetGroupAssignments(cancellationToken),
+			cancellationToken);
 		return new ReportDefinitionInfo
 		{
 			MetadataInfo = definition.MetadataInfo with { },
@@ -42,8 +78,10 @@ internal sealed class ReportCleanupOperation : IReportCleanupOperation
 		};
 	}
 
-	private static ReportSelectionInfo Clean(ReportSelectionInfo selection,
-		List<(Guid Id, Guid ParentId)> groups, List<(Guid Id, Guid GroupId)> elements,
+	private static ReportSelectionInfo Clean(
+		ReportSelectionInfo selection,
+		List<(Guid Id, Guid ParentId)> groups,
+		List<(Guid Id, Guid GroupId)> elements,
 		CancellationToken cancellationToken)
 	{
 		ReportSelectionInfo result = new() { All = selection.All, IncludeUnassigned = selection.IncludeUnassigned };

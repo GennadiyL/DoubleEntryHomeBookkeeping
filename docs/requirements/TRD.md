@@ -4029,3 +4029,10 @@ Source: the requesting user approved all three cleanup decisions and explicitly 
 - Turnover Week/Month/Year uses Start and End; daily Turnover and all Balance tables use Date. Opening Balance, Total Turnover and Closing Balance occupy the first date column; a second date column is blank on supporting rows. Turnover opening/closing All (Base) cells are blank. All other values come from the supplied result without totals being recomputed.
 - Balance appends Rates with Date and non-base currency columns only when applicable. Turnover and base-only results omit rates. Empty results export metadata and column headers without titles, data, rates or a synthetic No matching data row. Warnings are not exported.
 - SaveCsv is implemented alongside both definition conversion methods. Prepare and Calculate remain separate implementation steps.
+
+### Reporting conversion operation refactoring
+
+- Per the user request, IConvertToDefinitionOperation and IConvertFromDefinitionOperation now own the two conversion workflows. ReportHandlingService delegates without containing conversion or cleanup logic.
+- Cleanup methods moved into ConvertFromDefinitionOperation; IReportCleanupOperation and ReportCleanupOperation were removed. The previous separate cleanup-operation requirement is superseded by this ownership change.
+- Shared structural validation is exposed through public IReportDefinitionValidator in Reporting.Contracts.Validation and implemented by internal ReportDefinitionValidator. Both conversion operations receive the scoped validator through constructor injection so it can be substituted in tests. This supersedes the static helper design. Numeric JSON, optional cleanup, cancellation, exceptions and input preservation behavior are unchanged.
+- Updated scoped DI registrations. All 47 Reporting service tests pass after the refactoring.

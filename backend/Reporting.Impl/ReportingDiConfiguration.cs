@@ -1,13 +1,16 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reporting.Contracts.Services;
-using Reporting.Impl.Operations.ReportCleanup;
+using Reporting.Contracts.Validation;
+using Reporting.Impl.Validation;
+using Reporting.Impl.Operations.ConvertToDefinition;
+using Reporting.Impl.Operations.ConvertFromDefinition;
 using Reporting.Impl.Operations.ReportCsv;
 using Reporting.Impl.Services;
 
 namespace Reporting.Impl;
 
 /// <summary>
-/// Registers report handling and its internal cleanup and CSV operations.
+/// Registers report handling and its internal conversion and CSV operations.
 /// Hosts opt into the module through the service collection.
 /// All implementations share the caller's dependency injection scope.
 /// The shared context and unit of work are supplied by host composition.
@@ -20,8 +23,10 @@ public static class ReportingDiConfiguration
 {
 	public static void AddReportingModule(this IServiceCollection services)
 	{
+		services.AddScoped<IReportDefinitionValidator, ReportDefinitionValidator>();
 		services.AddScoped<IReportHandlingService, ReportHandlingService>();
-		services.AddScoped<IReportCleanupOperation, ReportCleanupOperation>();
+		services.AddScoped<IConvertToDefinitionOperation, ConvertToDefinitionOperation>();
+		services.AddScoped<IConvertFromDefinitionOperation, ConvertFromDefinitionOperation>();
 		services.AddScoped<IReportCsvOperation, ReportCsvOperation>();
 	}
 }
