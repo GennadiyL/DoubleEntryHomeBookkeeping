@@ -1,51 +1,30 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using Microsoft.Extensions.Configuration;
 using Shared.Contracts;
-using Shared.Impl.Json;
+using Shared.Contracts.Json;
 
 namespace Shared.Impl.Services;
 
 /// <summary>
-/// Defines the JSON service.
-/// Serializes and deserializes JSON with the shared default serializer policy.
-/// Consumers resolve IJsonService for text and stream conversion operations.
-/// It configures the internal decimal converter without exposing System.Text.Json choices.
-/// It does not contain business-specific DTO mapping.
+/// Serializes and deserializes values through the shared JSON contract.
+/// Missing options are created by JsonSerializerOptionsFactory.
+/// Supplied options are used directly without adding converters.
+/// Callers control naming, enum representation and decimal rounding.
+/// Default calls retain the shared formatting policy.
+/// Reusing caller options does not accumulate converter instances.
+/// Serializer failures propagate without replacing the input data.
+/// Business-specific validation and mapping remain outside this service.
 /// </summary>
 internal class JsonService : IJsonService
 {
-	private readonly int _decimalPlaces = 4;
-	private readonly MidpointRounding _roundingMode = MidpointRounding.ToEven;
-
 	public string Serialize<T>(T obj, JsonSerializerOptions? options = null) where T : class
 	{
-		options = GetJsonSerializerOptions(options);
-		string json = JsonSerializer.Serialize(obj, options);
-		return json;
+		options ??= JsonSerializerOptionsFactory.Create();
+		return JsonSerializer.Serialize(obj, options);
 	}
 
 	public T? Deserialize<T>(string json, JsonSerializerOptions? options = null) where T : class
 	{
-		options = GetJsonSerializerOptions(options);
-		T? obj = JsonSerializer.Deserialize<T>(json, options);
-		return obj;
-	}
-
-	private JsonSerializerOptions GetJsonSerializerOptions(JsonSerializerOptions? options)
-	{
-		options ??= new JsonSerializerOptions
-		{
-			WriteIndented = true,
-			PropertyNameCaseInsensitive = true,
-			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-			DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-			PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate
-		};
-
-		options.Converters.Add(new JsonStringEnumConverter());
-		options.Converters.Add(new JsonDecimalFormatConverter(_decimalPlaces, _roundingMode));
-
-		return options;
+		options ??= JsonSerializerOptionsFactory.Create();
+		return JsonSerializer.Deserialize<T>(json, options);
 	}
 }

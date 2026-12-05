@@ -2249,3 +2249,11 @@ Source: requesting user, report-service review and explicit follow-up decisions.
 - Run prepares and obtains any required size confirmation before saving or calculating. If entered dates differ from the saved nullable dates, it serializes the definition with only those dates changed and performs the ordinary report Update. Unchanged dates skip serialization and Update. Automatically resolved dates do not replace saved null values.
 - Editor Save cleans selections, including rename-only saves. Run date saves preserve missing identities and redundant overrides. Conversion explicitly distinguishes these two modes. Canceling size confirmation makes no changes; calculation failure after a successful Update does not undo that Update.
 - No transaction spans conversion and catalog persistence. Individual catalog mutations retain their ordinary atomic data, ordering and tracking behavior. Calculation continues to use ordinary reads with the previously agreed UI blocking.
+
+### Reporting selection cleanup clarification
+
+Source: requesting user approval of the three cleanup rules during ConvertFromDefinition discussion.
+
+- All selects the classification tree by default; explicit group and element exclusions still apply, and deeper explicit inclusions may restore selection. IncludeUnassigned remains independent of All.
+- An identity simultaneously included and excluded within the same group or element selection is invalid; no implicit conflict priority is assigned.
+- Cleanup preserves meaningful selections on existing empty groups. Overrides identical to inherited selection are redundant and may be removed, including on empty groups, without changing effective selection.

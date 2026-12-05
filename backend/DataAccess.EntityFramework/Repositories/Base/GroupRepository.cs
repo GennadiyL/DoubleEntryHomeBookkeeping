@@ -15,6 +15,15 @@ internal abstract class GroupRepository<TGroup, TElement, TD> : TrackedRepositor
 	{
 	}
 
+	public async Task<List<(Guid Id, Guid ParentId)>> GetHierarchy(CancellationToken cancellationToken = default)
+	{
+		var groups = await Entities.AsNoTracking()
+			.Where(entity => EF.Property<long?>(entity, "DeleteRevision") == null)
+			.Select(entity => new { entity.Id, ParentId = EF.Property<Guid>(entity, "ParentId") })
+			.ToListAsync(cancellationToken);
+		return groups.Select(group => (group.Id, group.ParentId)).ToList();
+	}
+
 	public Task<ICollection<TGroup>> GetByName(string name, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 
 	public async Task<TGroup?> GetWithChildrenById(Guid id, CancellationToken cancellationToken = default)

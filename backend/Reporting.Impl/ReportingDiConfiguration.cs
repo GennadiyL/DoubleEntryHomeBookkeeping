@@ -1,0 +1,25 @@
+using Microsoft.Extensions.DependencyInjection;
+using Reporting.Contracts.Services;
+using Reporting.Impl.Operations.ReportCleanup;
+using Reporting.Impl.Services;
+
+namespace Reporting.Impl;
+
+/// <summary>
+/// Registers report handling and its internal cleanup operation.
+/// Hosts opt into the module through the service collection.
+/// Both implementations share the caller's dependency injection scope.
+/// The shared context and unit of work are supplied by host composition.
+/// Catalog persistence remains registered by the Business module.
+/// ConvertFromDefinition is the currently implemented handling operation.
+/// Remaining handling methods are implemented in separate steps.
+/// Registration performs no database reads or writes.
+/// </summary>
+public static class ReportingDiConfiguration
+{
+	public static void AddReportingModule(this IServiceCollection services)
+	{
+		services.AddScoped<IReportHandlingService, ReportHandlingService>();
+		services.AddScoped<IReportCleanupOperation, ReportCleanupOperation>();
+	}
+}

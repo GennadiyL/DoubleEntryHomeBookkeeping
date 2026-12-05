@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Business.Models.Entities.Interfaces;
 using DataAccess.Contracts.Repositories.Base;
 using DataAccess.Core.Behaviors;
@@ -12,6 +13,15 @@ internal abstract class ElementRepository<TGroup, TElement, TD> : TrackedReposit
 {
 	public ElementRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
 	{
+	}
+
+	public async Task<List<(Guid Id, Guid GroupId)>> GetGroupAssignments(CancellationToken cancellationToken = default)
+	{
+		var elements = await Entities.AsNoTracking()
+			.Where(entity => EF.Property<long?>(entity, "DeleteRevision") == null)
+			.Select(entity => new { entity.Id, GroupId = EF.Property<Guid>(entity, "GroupId") })
+			.ToListAsync(cancellationToken);
+		return elements.Select(element => (element.Id, element.GroupId)).ToList();
 	}
 
 	public Task<ICollection<TElement>> GetByName(string name, CancellationToken cancellationToken = default) => throw new NotImplementedException();

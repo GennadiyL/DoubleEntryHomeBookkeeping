@@ -1,14 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Shared.Impl.Json;
+namespace Shared.Contracts.Json;
 
 /// <summary>
-/// Defines the decimal JSON converter.
-/// Reads and writes decimal values using the shared JSON formatting policy.
-/// JsonService adds one converter instance to its serializer options.
-/// It keeps decimal wire formatting inside the project-independent JSON implementation.
-/// It is not exposed as a service contract or used for non-decimal values.
+/// Applies optional decimal rounding to JSON numeric values.
+/// The options factory creates it only when decimal conversion is requested.
+/// Precision and rounding mode are fixed for the converter instance.
+/// Write rounds decimal values before emitting a JSON number.
+/// Read preserves the decimal value represented by the JSON number.
+/// Other numeric types retain their standard serializer behavior.
+/// The implementation remains internal to Shared.Contracts.
+/// Callers configure it through JsonSerializerOptionsFactory.
 /// </summary>
 internal sealed class JsonDecimalFormatConverter : JsonConverter<decimal>
 {

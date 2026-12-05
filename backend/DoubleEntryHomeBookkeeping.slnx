@@ -67,6 +67,7 @@
   </Folder>
   <Folder Name="/Tests/ServiceTests/">
     <Project Path="ServiceTests.Business/ServiceTests.Business.csproj" />
+    <Project Path="ServiceTests.Reporting/ServiceTests.Reporting.csproj" />
   </Folder>
   <Folder Name="/Tests/UnitTests/">
     <Project Path="UnitTests.Shared/UnitTests.Shared.csproj" />

@@ -153,4 +153,38 @@ public sealed class ReportCatalogTests
 			Assert.That(saved.DeleteRevision, Is.EqualTo(0));
 		}
 	}
+
+	[Test]
+	public async Task MembershipProjections_ReturnOnlyLiveIdsAndLinksWithoutContentColumns()
+	{
+		Guid groupId = Guid.NewGuid();
+		Guid deletedGroupId = Guid.NewGuid();
+		Guid reportId = Guid.NewGuid();
+		Guid deletedReportId = Guid.NewGuid();
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			unit.ReportGroupRepo.Add(new ReportGroup { Id = groupId, ParentId = RootsIds.ReportGroupId, Name = "Live" });
+			unit.ReportGroupRepo.Add(new ReportGroup { Id = deletedGroupId, ParentId = RootsIds.ReportGroupId, Name = "Deleted", DeleteRevision = 0 });
+			unit.ReportRepo.Add(new Report { Id = reportId, GroupId = groupId, Name = "Live", Json = "instructions" });
+			unit.ReportRepo.Add(new Report { Id = deletedReportId, GroupId = groupId, Name = "Deleted", Json = "instructions", DeleteRevision = 0 });
+			await unit.SaveChanges();
+		}
+		await using (SqliteCommand command = _lifetime.CreateCommand())
+		{
+			command.CommandText = "ALTER TABLE Report DROP COLUMN Json; ALTER TABLE Report DROP COLUMN Description; ALTER TABLE ReportGroup DROP COLUMN Description;";
+			await command.ExecuteNonQueryAsync();
+		}
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			var groups = await unit.ReportGroupRepo.GetHierarchy();
+			var elements = await unit.ReportRepo.GetGroupAssignments();
+			Assert.That(groups, Does.Contain((RootsIds.ReportGroupId, RootsIds.ReportGroupId)));
+			Assert.That(groups, Does.Contain((groupId, RootsIds.ReportGroupId)));
+			Assert.That(groups.Any(item => item.Id == deletedGroupId), Is.False);
+			Assert.That(elements, Does.Contain((reportId, groupId)));
+			Assert.That(elements.Any(item => item.Id == deletedReportId), Is.False);
+		}
+	}
 }
