@@ -1,28 +1,26 @@
 # Reporting TRD and module review
 
-- Review date: 2026-12-05; reviewer: Codex.
-- Scope: Reporting only, including its Business catalog services, shared group behavior used by Reports, Reporting contracts/operations/validation/DI, DAL projections and existing tests. Other modules are reviewed only as dependencies.
-- Sources: [BRD](../../BRD.md), Draft 0.221; [TRD](../../TRD.md), Draft 0.253, especially Current Reporting UI handoff; code commit 0e71488.
-- The user explicitly authorized both module review and necessary BRD/TRD updates for a new UI chat. That instruction overrides the review skill's default read-only document rule. No production code was changed. Existing whole-system October checklists remain historical and are not overwritten.
-- Individual Reporting decisions and implementation requests are authorized in the conversation. Exact-version approval of these entire revised documents is not claimed.
-
+- Review date: 2026-12-08; reviewer: Codex.
+- Scope: consistency of active Reporting requirements and their inherited catalog/accounting/access rules, following the explicit BRD/TRD reconciliation request. Unrelated features and production code are not re-reviewed.
+- Sources: [BRD](../../BRD.md), Draft 0.240; [TRD](../../TRD.md), Draft 0.275, especially Reporting UI handoff and its target-contract decisions.
+- Authorization: the user explicitly requested requirements corrections and cross-document review in this turn; this overrides the review skill's read-only correction restriction. Corrections preceded this re-review. No code change or new document approval is inferred.
+- Provenance: BRD 0.32 approval and TRD 0.236 Master/Synchronization approval retain only their historical scope. The current Reporting revisions remain Draft. December 5 code/test evidence does not validate the later UI/contract changes.
 ## Summary
 
-Verdict: Fail for complete acceptance. Mandatory coverage: 18/18 evaluated; 16/17 applicable passed; one not applicable. Findings: one formal Blocker (TRD-F-001, whole-document approval provenance), zero Important implementation defects (REP-REV-001 closed by user clarification), one Minor code-convention finding (REP-REV-002). No confirmed monetary-calculation defect was found in the reviewed paths. This is not a proof of absence of bugs.
+Verdict: Fail for the formal approval-gated handoff only. Mandatory coverage: 18/18 evaluated; 16/17 applicable passed; one not applicable. Current findings: one formal Blocker (TRD-F-001), zero Important, zero Minor. No active Reporting contract contradiction was found after reconciliation. Traceability coverage is 30/30 = 100% for the listed scope.
 
-Formal package handoff: Not ready under the exact-version Approved-artifacts gate. Practical UI handoff: the current contracts, call sequence and remaining minor convention finding are documented; the user's explicit authorization to work on UI is not revoked by a checklist status.
-
+The formal development handoff remains Not ready because exact current versions are Draft. This is separate from task authorization. The current review covers documentation, not implementation or a rerun of historical tests.
 ## Mandatory checks
 
 | Check ID | Category | Expected condition | Status | Evidence location | Finding IDs |
 | --- | --- | --- | --- | --- | --- |
-| TRD-C-001 | BRD reference | Exact approved source version | Fail | TRD Document Control 0.253 references Draft BRD 0.220, not a fully Approved revision | TRD-F-001 |
+| TRD-C-001 | BRD reference | Exact approved source version | Fail | TRD Document Control 0.275 and handoff Authority reference BRD 0.240 Draft; neither current version is Approved | TRD-F-001 |
 | TRD-C-002 | Role/capability mapping | Preserve active roles and report flows | Pass | Current Reporting UI handoff / Authority, Public entry points, UI workflows | None |
 | TRD-C-003 | Persistence | Identity, fields, lifecycle, tracking | Pass | PM-010; November 30 catalog revision; Current handoff responsibilities | None |
 | TRD-C-004 | DTO separation | Distinct editor/result/persistent shapes | Pass | Current DTO schemas; opaque Json catalog; transient calculation | None |
-| TRD-C-005 | Types | Canonical field types explicit | Pass | Current DTO schemas and enum assignments | None |
+| TRD-C-005 | Types | Canonical field types explicit | Pass | Current DTO schemas, including DTO-014 Name, enum assignments and ReportSelectionInfo target mapping | None |
 | TRD-C-006 | Nullability | Explicit nullable versus required | Pass | Current DTO schemas and result semantics | None |
-| TRD-C-007 | Validation | Required input and empty-selection behavior | Pass | BR-023 in BRD 0.221 accepts generic warnings; Current handoff Error contract | None |
+| TRD-C-007 | Validation | Required input and empty-selection behavior | Pass | BRD BR-023–026; TRD target All validation and handoff Error and empty-state contract | None |
 | TRD-C-008 | Operations | Input/output, location, transaction and retry semantics | Pass | Public entry points; UI workflows; independent reads | None |
 | TRD-C-009 | Authorization | Role and existing access/recovery source | Pass | Current handoff ROLE-001/current Local dataset; Security and Authorization | None |
 | TRD-C-010 | Errors | Triggers and observable outcomes | Pass | Current handoff Error and empty-state contract | None |
@@ -31,19 +29,22 @@ Formal package handoff: Not ready under the exact-version Approved-artifacts gat
 | TRD-C-013 | Cross-cutting | Performance/reliability limitations explicit | Pass | Verification and remaining scope; REP-FUT-001; BRD no invented SLA | None |
 | TRD-C-014 | Questions | Remaining work identified without obsolete proposals | Pass | TQ-17 current status; handoff authority supersession; REP-REV-001 | None |
 | TRD-C-015 | Traceability | Every applicable stable ID mapped | Pass | Current handoff Authority, public operation IDs and BRD-linked calculation sections; scoped traceability matrix | None |
-| TRD-C-016 | Architecture leakage | Follow user's chosen technical documentation scope | Pass | User expressly requested concrete classes/contracts/DI and TRD recording; Current DTO schemas retain canonical types | None |
+| TRD-C-016 | Architecture leakage | Follow user's chosen technical documentation scope | Pass | Explicit user-selected UI/JSON/control decisions in TRD clarification log and target contract override solution-neutrality defaults for this scope; DTO schemas retain canonical types | None |
 | TRD-C-017 | Readiness claim | Source does not overstate completeness | Pass | Current handoff Verification states the accepted generic warning and unimplemented UI | None |
-| TRD-C-018 | Approval | Exact approval evidence if Approved claimed | Not applicable | TRD 0.253 is Draft, not Approved | None |
+| TRD-C-018 | Approval | Exact approval evidence if Approved claimed | Not applicable | TRD 0.275 is Draft, not Approved | None |
 
 ## Findings
 
 | Finding ID | Severity | Evidence location | Affected IDs | Expected condition | Observed condition | Required disposition |
 | --- | --- | --- | --- | --- | --- | --- |
-| TRD-F-001 | Blocker (formal gate only) | BRD/TRD Document Control | Document approval | Exact-version Approved artifacts for formal full-package handoff | Targeted user decisions and implementation authorization exist; entire current revisions remain Draft | Do not assert full-document approval. This does not prevent the expressly authorized UI task. |
-| REP-REV-001 | Closed | BRD 0.221 BR-023; TRD 0.253; explicit user clarification 2026-12-05 | BR-023, FR-007, SC-003 | Generic empty-filter warning is sufficient | Existing implementation meets the revised naming requirement | No code change or additional test required; finding closed by requirement change |
-| REP-REV-002 | Minor / P3 | backend/Business.Impl/Services/ReportService.cs Update/SetOrder/SetFavoriteStatus/MoveToAnotherGroup/CombineElements signatures; ReportGroupService.cs base constructor call; Reporting.Contracts/Services/IReportHandlingService.cs ConvertFromDefinition declaration | docs/implementation/skills6.md | Three or more arguments/parameters each on its own line | Several existing report declarations/calls remain on one line | Correct in a scoped formatting change; no functional or UI contract impact. |
+| TRD-F-001 | Blocker | BRD Document Control 0.240; TRD Document Control 0.275 and Development Handoff Readiness | Exact-version approval | Approved artifacts for formal approval-gated handoff | Current artifacts are explicitly Draft; prior approvals have different versions/scopes | Do not claim approval or formal Ready status. No additional permission is required for the authorized reconciliation task. |
 
-## Code review coverage and test evidence
+Resolved consistency issues: DTO-014 summary omitted Name; UC/OP mappings retained stale date-save semantics; handoff source references and earlier Reporting drafts could be mistaken for active contracts. These are corrected in TRD 0.275. REP-REV-001 remains historically closed by the user's generic-warning decision.
+
+## Historical code finding (not re-reviewed)
+
+REP-REV-002 was a Minor/P3 formatting finding on December 5 concerning report service argument/parameter layout. It is not a requirements contradiction, and this documentation-only review neither closes it nor counts it as a new/current code assessment. No production code was changed.
+## Historical code review coverage and test evidence — 2026-12-05
 
 - Catalog: Add/Update/GetById/Delete, opaque Json, live groups, duplicate report names, ordering/favorites/move, protected roots, generic group merge and unsupported element combine. Lightweight tree excludes Json at SQL projection; mutations retain full instructions.
 - Definitions: numeric enums, required records, conflict validation, copying cleanup, current hierarchy, stale/redundant IDs, independent Unassigned; no cleanup on read/Run.
@@ -51,9 +52,9 @@ Formal package handoff: Not ready under the exact-version Approved-artifacts gat
 - Monetary results: historical per-entry base rounding for Turnover; cumulative balances and dated rates for Balance; rounding combined values by summing classification results; empty versus net-zero rows; original-currency opening/closing and rates only where applicable.
 - CSV: provided ordering, currency-ID alignment, blank versus zero, metadata order, decimal precision, escaping, BOM/CRLF, cancellation and stream ownership.
 - DAL: filtered scalar projections, correlated opening query, SQL eligibility/order, rates bulk query, no N+1 client round trips. Correlated subquery execution cost remains unbenchmarked.
-- Verification rerun: 87 Reporting service tests, 18 report catalog Business tests, 6 report SQLite tests passed; total 111. Existing CS4014 warnings in unrelated Template tests were observed. No full solution/UI run, production-data modification or benchmark was performed.
+- Historical verification (not rerun on 2026-12-08): 87 Reporting service tests, 18 report catalog Business tests, 6 report SQLite tests passed; total 111. Existing CS4014 warnings in unrelated Template tests were observed. No full solution/UI run, production-data modification or benchmark was performed.
 - Residual verification gaps: native UI flow and lifecycle, large-data query plans/memory, DST-specific transitions and full real-DAL calculation-to-export integration are not proven by these suites. They are limitations, not invented acceptance targets.
 
 ## Gate
 
-Both entire artifacts Approved: no. All mandatory applicable checks pass: no (TRD-C-001). Contract/implementation traceability coverage: 27/27; the three dependent rows are covered after the explicit warning requirement change. Unique package remediation items: one formal provenance item and one minor convention item; no open functional defect. Do not double-count dependent trace findings. No additional user confirmation is requested.
+Both current artifacts Approved: no. All applicable mandatory checks pass: no (TRD-C-001, formal provenance). Current requirement traceability: 30/30. Unique current package gate findings: one formal approval finding; zero functional contract conflicts. No tests were run for these documentation changes. The user-authorized work is complete without inferring approval or implementation readiness.

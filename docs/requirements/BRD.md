@@ -4,6 +4,44 @@
 
 ## Document Control
 
+- Revision 0.240, 2026-12-08 (Draft): reconcile Reporting business behavior with the user-confirmed TRD decisions through 0.274. Date persistence is best effort; capture the calculation date at calculation start; align cancellation, warnings, result layout/typography and CSV naming/partial-file rules. The user explicitly requested cross-document reconciliation. No approval or implementation completion is inferred.
+
+- Revision 0.239, 2026-12-07 (Draft): configure two report-result background colors in the portable JSON appearance settings: one shared by the top/header and bottom/footer regions, and one for the middle content region. Users may choose equal or different colors.
+
+- Revision 0.238, 2026-12-07 (Draft): CSV uses the revised Name/Range/Type/Period/Grouping/Empty rows metadata order. Omit Empty rows for Balance in both UI and CSV. Configure fixed result header/footer heights in the portable JSON appearance settings.
+
+- Revision 0.237, 2026-12-07 (Draft): results use fixed-height top headers and footer, with scrollable metadata/tables in the middle. Footer overflow uses a tooltip. Metadata is a borderless two-column table including Name and Range. All data columns scroll horizontally together; Rates shares amount-column width. CSV metadata alignment remains unresolved.
+
+- Revision 0.236, 2026-12-06 (Draft): CSV uses the same Open.Bal./Clos.Bal. labels as UI and places Turnover labels in End with Start blank when there are two date columns. The displayed total-turnover label is Total.
+
+- Revision 0.235, 2026-12-06 (Draft): display opening/closing balance UI row labels as Open.Bal. and Clos.Bal. Keep result section titles on one line and expose overflow through horizontal scrolling. CSV label placement/abbreviation remains under clarification.
+
+- Revision 0.234, 2026-12-06 (Draft): Turnover Day retains one Date column; other Turnover periods use Start/End. Supporting/total row labels occupy End with Start blank. Empty results show No matching data in the table area while metadata/header remain visible and warnings stay in the footer.
+
+- Revision 0.233, 2026-12-06 (Draft): Run performs preparation on demand. Only an estimate above 60 periods requires acknowledgment: show the warning and replace Run with Run anyway; changing either date resets acknowledgment. Blank dates use automatic boundaries without extra confirmation. Retain Turnover Start/End columns and Balance Date; the earlier Day-specific Turnover exception awaits clarification.
+
+- Revision 0.232, 2026-12-06 (Draft): Reporting errors/warnings appear at the bottom, not beside fields. Reversed explicit dates disable editor Save and runner Run. The size warning applies only to Run, not editor Save. Result date/period and amount widths come from portable JSON; every amount column, including All (Base), shares one width. Warning acknowledgment UX and the proposed single period-column layout remain under discussion.
+
+- Revision 0.231, 2026-12-06 (Draft): disable user closing of the Calculating popup through its close button or Esc. It closes automatically after calculation completes or fails.
+
+- Revision 0.230, 2026-12-06 (Draft): add optional single-line Description immediately after Name in the Report editor, and a clear button beside each From/To date control in the editor and Run popup. Clearing retains the existing automatic-date semantics. Calculating popup close-button/Esc behavior remains unanswered.
+
+- Revision 0.229, 2026-12-06 (Draft): report-filter row-text clicks focus the row without changing its checkbox; Enter accepts and closes the popup like OK. Result warnings wrap and grow the bottom panel; Close/Export remain anchored to its bottom-right corner.
+
+- Revision 0.228, 2026-12-06 (Draft): Root controls the classification tree only; All controls both the tree and Unassigned. Define report-filter checkbox/expansion interaction and group-only double-click expansion. Results have a fixed bottom panel with red warnings on the left and Close/Export on the right. These decisions supersede the earlier tree-only All and root-control replacement rules.
+
+- Revision 0.227, 2026-12-05 (Draft): accept fixed metadata above one shared fixed column header for classification and combined result tables. Their section titles and rows scroll below it without repeated headers. Rates remains at the bottom with its own scrolling header. CSV retains per-table headers.
+
+- Revision 0.226, 2026-12-05 (Draft): every report-result opening uses width/height from the portable JSON settings; manual resizing is not persisted. Filter summaries are single-line TextBoxes without tooltips; users inspect selections by opening the filter popup. A shared results header is under discussion, not yet accepted.
+
+- Revision 0.225, 2026-12-05 (Draft): confirm Multiselection for group-based selection unless the whole tree is selected; individual-name summaries require individually selected elements. All is indeterminate for a partially selected tree and clicking it selects the whole tree. Report results are resizable with initial dimensions in the portable JSON settings.
+
+- Revision 0.224, 2026-12-05 (Draft): accept Unassigned as the independent checkbox label, Selected none for no selection, and the + Unassigned summary suffix. Unassigned alone displays Unassigned. Group-selection summary details remain under clarification.
+
+- Revision 0.223, 2026-12-05 (Draft): confirm transaction/template editor dimensions are fixed by the portable JSON settings, remove current-period date shortcuts, and replace verbose Reporting filter summaries with a TextBox/button and checkbox treegrid flow. All and an independent unassigned-account checkbox sit above the treegrid. Exact summary edge cases and the latter checkbox label remain under clarification.
+
+- Revision 0.222, 2026-12-05 (Draft): the user confirms a fixed-size Report editor and a modal calculation indicator without Cancel. Remove Previous/Next date navigation: From/To are filter dates selected through date controls; Period independently selects time grouping. Other popup sizing rules and current-period shortcuts require separate clarification; no performance guarantee or full-document approval is inferred.
+
 - Revision 0.221, 2026-12-05 (Draft): the user explicitly accepts a generic empty-filter warning, such as "One of the filters selects nothing." Naming Category, Correspondent or Project is not required. This supersedes the dimension-specific wording retained in revision 0.220; calculation and selection behavior are unchanged.
 
 - Revision 0.220, 2026-12-05 (Draft): Reporting review and UI handoff consolidation, explicitly requested by the user. Apply the later catalog/handling split to the report tree: show catalog names/favorites without loading report definitions. Preserve the existing calculation rules and dimension-specific empty-filter warning requirement. No full-document approval is inferred. Current technical mapping and remaining implementation finding: [Reporting UI handoff](TRD.md#reporting-ui-handoff--current-contract-2026-12-05).
@@ -23,7 +61,7 @@
 - Controlled revision 0.213, 2026-10-08: requesting user explicitly authorized cleanup of Local default conflict priority, no Currency.Description (CurrencyRate.Description remains), AmountPrecision/RatePrecision for calculation and display, and unrestricted Draft entry count with individually valid entries and mandatory Account. Existing automatic Draft/Confirmed state derivation remains unchanged. Existing ordering and same-Local conflict exceptions are aligned from the previously recorded decisions. This is a draft revision, not full-document approval.
 
 - Artifact: `docs/requirements/BRD.md`; consolidated BRD for core bookkeeping, synchronization and first use.
-- Status: **Draft**; version **0.218**, dated **2026-10-08**. Replaces legacy Draft 0.1 and its accumulated brainstorming updates.
+- Status: **Draft**; version **0.240**, dated **2026-12-08**. Replaces legacy Draft 0.1 and its accumulated brainstorming updates.
 - Business owner/approver: requesting user in this conversation (personal name not supplied).
 - Drafting authorization: requesting user, this conversation, 2026-09-27: **“Cool. Work with BRD”**, following the proposal to consolidate core bookkeeping, synchronization and first use with unresolved Administration details marked open.
 - Source status: discovery documents remain Draft. Individual user-confirmed decisions are evidence, not formal document approval. The current instruction authorizes this consolidated draft; no discovery approval is inferred. The requested consolidated scope/location takes precedence over the skill's default per-feature layout and preliminary approval workflow.
@@ -210,24 +248,24 @@ Initial order is **Correspondent, Category, Project** and initial separator is *
 
 ### Reports
 
-Consolidated user decisions, 2026-11-16–19. BR-023–028 govern both Turnover and Balance reports. Historical alternatives are retained only in [Reporting decision history](history/reporting-decisions.md).
+Consolidated user decisions through 2026-12-07, reconciled on 2026-12-08 against TRD 0.275. BR-023–028 govern both Turnover and Balance reports. Historical alternatives are retained only in [Reporting decision history](history/reporting-decisions.md).
 
 | ID | Rule | Source | Related IDs |
 | --- | --- | --- | --- |
 | BR-023 | Match Accounts using Category, Project and Correspondent selections: OR within each dimension, AND between dimensions. Include Unassigned only when selected. New filters start unchecked; an empty dimension produces No matching data with a generic warning such as "One of the filters selects nothing", not an unrestricted query. The warning need not identify the dimension. Save with empty selections is allowed. Only Confirmed, non-deleted transactions contribute. Historical reports use current Account classifications. | C; user confirmations through 2026-11-19 | BC-007; FR-007 |
-| BR-024 | Selection inherits the nearest explicit ancestor state, default unchecked; explicit elements/subgroups override it. Checking/unchecking a group resets its subtree choices. Show partial selection with a minus mark. Each picker has independent Unassigned and Root nodes; Root controls only the tree. No separate Select all/Clear all buttons. | C; user confirmations | BC-007/008; FR-007/008 |
+| BR-024 | Selection inherits the nearest explicit ancestor state, default unchecked; explicit elements/subgroups override it. Checking/unchecking a group resets its subtree choices. Show partial selection with a minus mark. Each filter popup has All and Unassigned checkboxes above the treegrid and retains a Root checkbox in the tree. Root selects or clears all tree groups/elements without changing Unassigned. All selects or clears both the entire tree and Unassigned. Unassigned can also be toggled separately. All is indeterminate when the combined tree/Unassigned selection is partial; clicking indeterminate All selects everything. No separate Select all/Clear all buttons. | C; user confirmations | BC-007/008; FR-007/008 |
 | BR-025 | Re-evaluate saved identities against the current hierarchy without rewriting them on read, Run or hierarchy changes. Ignore missing identities until editor Save; a returning identity resumes its stored choice. Every editor Save, including rename-only edits, rebuilds all three selections, removes missing IDs and redundant overrides, and preserves valid selected empty groups. Cleanup retains group inheritance, not a snapshot of members. Removing an override means future moves follow inherited selection. Report references do not prevent otherwise valid deletion. | User confirmations 2026-11-16/19 | BC-008; FR-008 |
-| BR-026 | Type is Turnover or Balance; Grouping is Category, Correspondent or Project; Period is Day, Week, Month or Year. Defaults: Turnover, Category, Month, current calendar month dates. Optional saved From/To resolve as specified below. Calendar dates use device-local timezone; weeks are Monday–Sunday. Clip first/last periods to the effective range. Estimate large reports using date difference divided by 1/7/30/365, and warn above 60 before saving dates or calculating results. This is not a hard limit and ignores actual rows and hiding. | User confirmations 2026-11-18/19 | BC-007; FR-007 |
+| BR-026 | Type is Turnover or Balance; Grouping is Category, Correspondent or Project; Period is Day, Week, Month or Year. Defaults: Turnover, Category, Month, current calendar month dates. Optional saved From/To resolve as specified below. Calendar dates use device-local timezone; weeks are Monday–Sunday. Clip first/last periods to the effective range. Estimate large reports using date difference divided by 1/7/30/365, and warn above 60 during Run before attempting to save changed dates or calculating results; editor Save never requires this confirmation. This is not a hard limit and ignores actual rows and hiding. | User confirmations 2026-11-18/19 | BC-007; FR-007 |
 | BR-027 | Classification elements form separate tables; there are no classification group subtotals. Use the same currency columns everywhere, from matching Accounts plus base currency, in catalog order. Signed net movements only. Turnover sums historical entry Amount/BaseAmount; Balance values currency balances at each reporting date. Detailed calculation and empty-row rules below are binding. No transaction drill-through or automatic FX revaluation entries. | User confirmations 2026-11-18/19 | BC-007; FR-007 |
-| BR-028 | Organize saved definitions in ReportGroup using shared catalog/group/favorite/order rules. Save settings, not calculated results. Name defaults to yyyy-MM-dd HH:mm:ss, is nonblank after trimming and may duplicate. Editor Save/Cancel and date-only Run are distinct. New reports must be saved before Run. Show read-only results and export CSV; deleting a definition after confirmation never deletes bookkeeping data. | C; user confirmations through 2026-11-19 | BC-007/008; FR-007/008 |
+| BR-028 | Organize saved definitions in ReportGroup using shared catalog/group/favorite/order rules. Save settings, not calculated results. Name defaults to yyyy-MM-dd HH:mm:ss, is nonblank after trimming and may duplicate. Editor Save/Cancel and date-only Run are distinct. New reports must be saved before Run. Remembering Run dates is best effort and must not prevent an otherwise valid calculation. Show read-only results and export CSV; deleting a definition after confirmation never deletes bookkeeping data. | C; user confirmations through 2026-11-19 | BC-007/008; FR-007/008 |
 
 #### Effective dates and period limits (BR-026)
 
-- Saved dates remain optional and inclusive. Resolve blank From to the first device-local date containing an eligible entry for any matching Account, shared across all tables; opening balances are then zero. Resolve blank To to today in device-local time. Do not persist these automatic dates: resolve them on each Run.
-- If no matching eligible history exists, return No matching data without generating periods. An unresolved automatic From is shown as — in results and empty in CSV. If automatic From exceeds To, return No matching data without a size warning. Explicit From > To is a validation error disabling Run/Enter.
+- Saved dates remain optional and inclusive. Resolve blank From to the first device-local date containing an eligible entry for any matching Account, shared across all tables; opening balances are then zero. Resolve blank To to today in device-local time. Do not persist these automatic dates: resolve them for each calculation. Capture device-local today once at calculation start. A day change after preparation does not trigger a new confirmation or force the calculation to use the preparation date.
+- If no matching eligible history exists, return No matching data without generating periods. An unresolved automatic From is shown as — in UI results and as - in CSV Range, for example from - to 2026-12-31. If automatic From exceeds To, return No matching data without a size warning. Explicit From > To is a validation error disabling Run/Enter.
 - Opening balances precede effective From. Closing/end-date balances include the entire date: use the next local midnight as an exclusive boundary. Earlier history remains relevant to balances even when it is outside the report range.
 - For July 15–December 15 monthly reports: opening valuation date is July 14; period ends are July 31, August 31, September 30, October 31, November 30 and December 15. Rates use those actual valuation dates, not an unclipped future period end.
-- Estimated periods = (effective To − effective From).Days / divisor, with Day=1, Week=7, Month=30, Year=365. Above ReportMaxPeriods=60, ask whether to continue. Declining leaves the date popup open and saved dates unchanged. This approximation never replaces calendar grouping.
+- Estimated periods = (effective To − effective From).Days / divisor, with Day=1, Week=7, Month=30, Year=365. During Run only, above ReportMaxPeriods=60, require explicit acknowledgment before continuing. Editor Save does not request this confirmation. The first Run performs preparation; if the estimate exceeds the threshold, keep the popup open, show the warning at the bottom and replace Run with Run anyway. That button explicitly authorizes proceeding. Changing either entered date resets the button to Run and invalidates the previous acknowledgment state; do not prepare automatically after each date change. Until acknowledgment, saved dates remain unchanged. Cancel closes without saving. This approximation never replaces calendar grouping.
 
 #### Currency balances and table inclusion (BR-027)
 
@@ -240,7 +278,7 @@ Consolidated user decisions, 2026-11-16–19. BR-023–028 govern both Turnover 
 
 - Each period/currency cell sums eligible entry Amounts for that classification and clipped period. All (Base) sums the same entries' historical rounded BaseAmounts; no Currency rates lookup or period-end revaluation is used.
 - Layout: Opening Balance; period rows; Total Turnover; Closing Balance. Opening/Closing use original-currency balances only, with blank All (Base) cells. Total Turnover sums period movements in each currency and All (Base), excluding supporting balances. Per currency, Closing Balance = Opening Balance + Total Turnover.
-- Week/Month/Year rows have Start and End; Day has one Date. Show actual clipped boundaries for partial periods.
+- Turnover Week/Month/Year uses separate Start and End columns, not a combined Period range column. Turnover Day uses one Date column. Show actual clipped boundaries for partial periods. In the two-column UI and CSV layouts, Open.Bal., Total and Clos.Bal. labels appear in End on their respective rows; Start remains blank and the cells are not merged. In the single-column layout, labels occupy Date. Balance uses one Date column under its rules below.
 - Hide empty periods defaults off and is saved in the definition. Off shows all periods. On omits rows with no matching entries in that classification; net zero with entries is not empty. A classification with an opening balance and no movement retains Opening Balance, zero Total Turnover and Closing Balance. The combined table omits a period only when no included classification has matching entries for it.
 - Follow individual tables with All Categories, All Correspondents or All Projects. There is no Rates table.
 
@@ -253,10 +291,16 @@ Consolidated user decisions, 2026-11-16–19. BR-023–028 govern both Turnover 
 
 #### Results and export (BR-028)
 
-- Show metadata in exactly this order: Type, Grouping, Period, From, To, and Hide empty periods (Yes/No, Turnover only). Use effective concrete dates, except unresolved From as defined above. Do not add the saved report Name or filter summaries to this metadata.
-- Show classification tables, then the combined table, then applicable Rates. All tables are visible sequentially with shared vertical scrolling and horizontal scrolling as needed; no tabs or expand/collapse. Use signed amounts with a minus sign, configured precision and bold totals. Results are read-only with Save CSV/Close.
-- CSV contains the same metadata and table sequence. Each table has a title and its own column headers; separate tables by an empty row. Empty export retains metadata and column headers, without data or a No matching data row. Technical text is English; stored business text is not translated.
-- Default filename is {Type}_{Grouping}_{Period}_{yyyy-MM-dd_HH-mm-ss}.csv using device-local export time. A standard Save dialog allows filename/location changes. CSV encoding, escaping and invariant value formats remain technical requirements in TRD.
+- Results have exactly three regions. Configure the fixed heights of the top header and bottom footer in the portable JSON appearance settings. The same JSON settings provide two editable background colors: one shared by the top and bottom regions, and a separate color for the middle region. Users may set them equal for a uniform background or different to visually distinguish the fixed regions from the scrolling content. Apply them through the existing appearance-settings load-on-startup behavior. The fixed-height top contains one shared column header for classification and combined tables. The middle scrolls and contains metadata followed by classification tables, the combined table and applicable Rates. The fixed-height bottom remains visible, with errors/warnings in red on the left and Close/Export anchored at the bottom right. Long messages do not increase its height; full text is available in a tooltip.
+- At the start of the middle region, show metadata as a two-column table without a header or visible borders: label left, value right, one item per row. Order: Name, Range, Type, Period, Grouping, Empty rows. Name is the saved report name captured with the calculated result; subsequent UI/CSV display uses that captured name. Range contains effective From and To together (from ... to ...), with unresolved From shown as an em dash. Show Empty rows only for Turnover: visible when Hide empty periods is off, hidden when it is on. Omit this metadata row for Balance in both UI and CSV; Balance never hides periods. Do not add filter summaries. Metadata scrolls with the middle region.
+- Classification and combined sections have a single-line title followed by rows without repeated column headers. Rates remains last with its own header, scrolling vertically with the table. All tables are sequential; no tabs or expand/collapse. Long section titles use horizontal scrolling without wrapping. All data columns, including dates, scroll horizontally together; there are no frozen data columns. Keep the top header horizontally aligned with table columns; top/footer regions stay visible during vertical scrolling. Use signed amounts, configured precision and bold totals. Results are read-only; Export performs CSV export.
+- In UI and CSV, display opening balance, total turnover and closing balance row labels as Open.Bal., Total and Clos.Bal., respectively. This changes presentation only, not row meaning or calculations. In two-date-column Turnover CSV tables, put these labels in End and leave Start empty; in single-date-column tables put labels in Date.
+- For an empty result, display No matching data in the table area. Retain metadata in the scrollable middle region and the shared column header at the top; show warnings separately in the bottom panel.
+- Report tables always align left and retain configured column widths; do not center or stretch them to fill a larger window. Metadata stays within table width; a clipped single-line metadata value has its full text in a tooltip. Data tables have thin horizontal/vertical cell borders in a JSON-configured color; metadata has no borders. Dates/text align left, numbers right, and headers follow their data type; text is vertically centered. Numeric overflow uses ellipsis and a full-value tooltip without changing width or font size.
+- Configure report rowHeight and fontSize in portable JSON. Use a hardcoded sans-serif font; titles/column headers and totals are bold at the same font size. Honor rowHeight exactly, including internal borders/padding, without automatic fitting. A section title and each inter-section gap use one rowHeight; Rates headers use rowHeight. Metadata labels use the date-column width and values use the remaining table width. Detailed keys, initial values and section virtualization are defined in TRD; these affect presentation, never calculations or exports.
+- Reporting errors and warnings use bottom areas throughout its editor, runner and results. Configure date/period column width and one common width for all amount and rate columns, including All (Base), in the portable JSON appearance settings. Use horizontal scrolling when needed. Turnover Week/Month/Year retains separate Start and End columns; Turnover Day and Balance have one Date column. Do not combine Start/End into a Period range column.
+- CSV uses the same metadata labels and order as UI: Name, Range, Type, Period, Grouping, Empty rows (visible/hidden, Turnover only). Each metadata item is a two-column label/value row without a header. Range is from yyyy-MM-dd to yyyy-MM-dd, with a literal - for unresolved From. Neither calculation warnings nor UI save/export warnings are CSV data. CSV retains the classification/combined/Rates sequence. Each table has a title and its own column headers; separate tables by an empty row. Empty export retains metadata and column headers, without data or a No matching data row. Technical text is English; stored business text is not translated.
+- Default filename is {Type}_{Grouping}_{Period}_{yyyyMMdd_HHmmss}.csv using device-local export time. A standard Save dialog allows filename/location changes. Existing files are never overwritten: append _1, _2, etc. before .csv on a collision. Write directly to the chosen permanent file. If writing fails, retain the partial file and show the error with its actual full filepath; no automatic deletion or retry. Keep results available for manual retry without recalculation. While export runs, disable repeat Export and closing through Close, × or Esc. CSV encoding and escaping remain technical requirements in TRD.
 - Invalid saved instructions show an error and leave the definition unchanged. If calculation fails after successful date saving, preserve those dates and return to the list with an error. Export failure keeps results available and allows retry without recalculation.
 
 ### Synchronization, recovery
@@ -316,10 +360,10 @@ Confirmed by the requesting user in this chat, 2026-10-06; applies to the Window
 - Open each popup centered over its immediate parent. Do not add automatic popup resizing or repositioning to accommodate a smaller monitor; the user closes popups before maximizing or adjusting the main window.
 - Only the main window has a minimize button; popups have none. The user must close all modal popups before operating the main window, including minimizing, maximizing or resizing it. Do not introduce a minimize/restore-whole-stack command.
 - The main window has one normal Windows taskbar icon, allowing the user to return after minimizing it. Popups have no separate taskbar icons. The previously confirmed main-window-only minimize button and modal parent-blocking rules remain unchanged.
-- Tree pickers, transaction/template editors and report-result popups are resizable. Simple forms, such as group-name editors, have a fixed size. Existing minimum usable dimensions remain applicable.
-- Persist resizable popup dimensions locally per popup type, and separately per catalog/mode for tree pickers. Restore those dimensions when reopened, centering over the current parent rather than restoring the previous popup position.
+- Transaction/template editors have fixed dimensions supplied by the portable JSON appearance settings, as reaffirmed by the user on 2026-12-05 and verified in the current implementation. Report editors are also fixed-size. The earlier resizable transaction/template editor requirement is superseded. Tree-selection popups also use fixed dimensions from the portable JSON settings, verified in UiSession.cs. Report-result popups are resizable; their initial width and height are supplied by the portable JSON appearance settings. Simple forms, such as group-name editors, have a fixed size.
+- Fixed-size editors and tree-selection popups use configured dimensions rather than persisted user-resized dimensions. Every report-result popup opening uses width/height from the portable JSON settings. Manual resizing applies only to the current opening and is not persisted. Popup positioning follows the shared placement rule.
 - Appearance and column preferences use the portable user-edited settings file described in the 2026-10-10 decision below. Window geometry remains separate local runtime state. Business Local/System configuration is unchanged.
-- Appearance and column changes are made in the settings file and loaded at startup. Persist resizable popup dimensions on closing and main-window geometry on exit separately.
+- Appearance and column changes are made in the settings file and loaded at startup. Do not persist manually resized report-result dimensions. Persist main-window geometry on exit separately.
 - Missing or invalid appearance settings show a clear startup error and prevent opening the workspace; no automatic fallback or file changes.
 - No application theme feature is required. The proposed automatic Windows light/dark switching is not an approved application requirement. This answer does not specify a fixed light/dark appearance or custom palette.
 
@@ -376,11 +420,13 @@ Confirmed by the requesting user in this chat, 2026-10-05; related capabilities 
 Confirmed source: Reporting decisions through 2026-11-19, amended by the later user-approved lightweight catalog/handling split; BR-023–028, BC-007/008, FR-007/008.
 
 - Reports form a ReportGroup tree. Show report/group Name and the shared favorite indicator, as in the other catalogs. Definition settings (Type, Grouping, Period, From, To) belong to the editor/Run/results, not the lightweight tree. The later user-approved catalog/handling split supersedes the earlier extra tree columns. Retain shared group actions, root protection, favorites, movement, merge and drag/drop. Double-click a group edits it; double-click a report runs it. Commands: New, Edit, Delete, Run.
-- Modal editor header: Name, Group picker, Favorite. Below: Type, Grouping, Period, dates, Hide empty periods for Turnover and three classification filters. Defaults follow BR-026. Save/Cancel only; save new reports before Run. Changing Type retains all settings; hide and ignore Hide empty periods for Balance but preserve its value for switching back.
-- Each filter has a read-only multiline summary and a separate full checkbox-tree picker. Summarize effective selections by immediate parent group name: `Group (Element1 | Element2)`. Omit groups without selected direct elements; show subgroup elements under their immediate parents and selected Unassigned separately. Rebuild summaries from the current hierarchy on open and from editor choices after picker OK. Do not persist until Save.
-- Pickers have independent Unassigned/Root nodes, inherited/partial states, and Search/Next/Previous without changing selections. No Favorites-only toggle or catalog mutation. OK updates editor choices; Cancel keeps previous choices. Every editor Save performs BR-025 cleanup across all filters, including rename-only saves.
-- Run opens a modal From/To popup initialized with saved nullable dates. Current week/month/year shortcuts fill complete calendar periods; previous/next shifts populated dates, leaves blank dates blank and is disabled when both are blank. Clamp month/year shifts to the destination month's last valid day. Type, Grouping, Period and Hide empty periods are changed only in the editor.
-- Validate/resolve boundaries and show any size confirmation before date persistence. On accepted Run/Enter, save only the entered nullable From/To, close the popup, calculate and show results under BR-027/028. Declined warning keeps the popup open without writes; Cancel changes nothing. Run never cleans selection IDs or saves other editor fields.
+- The Report editor is a fixed-size modal popup. Header: Name, optional single-line Description immediately after Name, Group picker, Favorite. Below: Type, Grouping, Period, dates, Hide empty periods for Turnover and three classification filters. Each From/To date control has a × button that clears that date to null; blank From resolves to the first eligible history date for matching Accounts and blank To resolves to device-local today under BR-026. Period uses a combo and determines time grouping independently of those dates. Defaults follow BR-026. Save/Cancel only; save new reports before Run. Show validation errors and warnings in a bottom area, not beside fields. If both explicit dates are entered and From > To, show the error there and disable Save. Changing Type retains all settings; hide and ignore Hide empty periods for Balance but preserve its value for switching back.
+- Each Category, Correspondent and Project filter has a read-only TextBox and a button opening a treegrid popup, following the existing Account classification-selection flow. Every group and element has a checkbox. Above the treegrid, show All and Unassigned checkboxes. Keep Root with a checkbox in the tree. Root selects or clears all tree groups/elements without changing Unassigned. All selects or clears every tree group/element and Unassigned together. Unassigned includes Accounts without a value in that classification and can also be toggled separately. When the combined tree/Unassigned selection is partial, All is indeterminate (minus mark); clicking it selects both the whole tree and Unassigned. Preserve BR-024 inheritance and partial states.
+- After accepting the popup selection, show a compact single-line read-only TextBox summary without a tooltip instead of the former multiline group/member listing. Users open the filter popup to inspect the selection. The confirmed summary categories are Selected all when all groups/elements are selected, Selected Cat1, Cat2, Cat3 for up to three explicitly selected elements, and Multiselection otherwise. When neither tree items nor Unassigned are selected, display Selected none. When only Unassigned is selected, display Unassigned. Otherwise append + Unassigned to the tree summary when that checkbox is selected: Selected all + Unassigned, Selected Cat1, Cat2 + Unassigned, or Multiselection + Unassigned. Unless Selected all applies, any group-based selection displays Multiselection, even when the group contains only one to three elements. The Selected name list is reserved for one to three individually selected elements without group-based selection. Rebuild the summary from current selections; do not persist until editor Save.
+- Filter popups retain Search/Next/Previous without changing selections. No Favorites-only toggle or catalog mutation. OK updates editor choices; Cancel keeps previous choices. Every editor Save performs BR-025 cleanup across all filters, including rename-only saves. Root retains its tree-only checkbox; All and Unassigned are above the treegrid. In these report-filter popups, clicking a checkbox or pressing Space toggles its selection. Clicking the group triangle or using Left/Right Arrow controls expansion under the shared tree-navigation rules. Double-clicking a group expands/collapses it without accepting the popup or changing checkbox selection; an element double-click has no assigned action. These rules override the ordinary picker double-click-to-select-and-close behavior. Clicking row text only focuses the row and does not change its checkbox. Enter accepts the current selection and closes the popup, exactly like OK; this overrides the shared Enter-matches-double-click rule for report-filter popups.
+- Run opens a small modal popup containing From/To date controls and Cancel/Run buttons, initialized with saved nullable dates. Show all runner errors and warnings in a bottom area. Explicit From > To disables Run. On Run, prepare the entered range. If no size confirmation is required, proceed through a best-effort attempt to remember changed dates and then calculate results even if that attempt fails. Preparation is asynchronous. While it runs, date controls and Run are disabled; Cancel, × and Esc request cancellation and close only after that operation stops. On preparation failure, keep dates and runner open, show the error below and allow manual retry; do not save or calculate. Only the estimate above 60 periods requires confirmation through Run anyway as defined in BR-026. Blank From/To are valid automatic boundaries, not errors or reasons for confirmation. Empty classification filters remain governed by BR-023 and do not become unrestricted selections. Each control has a × button that clears its value to null, retaining the existing automatic-date semantics under BR-026. There are no Previous/Next date-shift commands or Current week/month/year shortcut buttons. Type, Grouping, Period and Hide empty periods are changed only in the editor.
+- After Run/Run anyway is accepted, close the runner and show one responsive modal Calculating indicator for the asynchronous date-save attempt and calculation. It has no Cancel button; × and Esc do not close it. Close it automatically when the flow finishes, then show results or the existing error flow. Block input-changing actions, synchronization and dataset replacement at UI level from the open runner through completion; no new Business-layer lock is required. No calculation-duration guarantee is implied.
+- Validate/prepare and obtain any required size confirmation before writes. Attempt to remember only changed entered nullable From/To; unchanged dates skip that write. This is best effort: failure does not stop calculation with the entered dates. If calculation succeeds, display Report dates could not be saved in the result footer. Keep this UI warning separate from calculation warnings; results show calculation warnings plus that message, not duplicate preparation warnings. Run never cleans selection IDs or saves other editor fields. Cancellation/declined confirmation before writes changes nothing. A date change resets Run anyway to Run; a day change alone does not.
 - Delete asks for confirmation and removes only the definition. Result/export presentation and errors are governed by BR-028 above.
 
 ### Report failure handling
@@ -388,8 +434,8 @@ Confirmed source: Reporting decisions through 2026-11-19, amended by the later u
 Confirmed by the requesting user, 2026-10-08; BR-028, BC-007/008 and FR-007/008.
 
 - If a saved report definition contains invalid JSON, show an error and leave the saved definition unchanged. Never silently substitute empty settings.
-- If calculation fails after the selected date range was successfully saved, keep those saved dates, show an error and return to the report list. Calculation failure does not roll back the completed date-range save.
-- If CSV export fails, keep the report-results popup open, show an error and allow the user to retry saving the same generated results.
+- If calculation fails after the selected date range was successfully saved, keep those saved dates, show an error and return to the report list. If both saving dates and calculation fail, show the calculation error together with the date-save failure message, then return to Reports without opening results. Calculation failure does not roll back the completed date-range save.
+- If CSV export fails, keep the report-results popup open, show the error with the actual filepath and allow manual retry of the same calculated result. Retain any partial file; do not overwrite existing files on retry.
 
 ### Currencies — layout
 
@@ -546,7 +592,7 @@ Confirmed by the requesting user in this chat, 2026-10-04.
 
 Confirmed by the requesting user in this chat, 2026-10-04; related capabilities BC-003–BC-006 and requirements FR-003–FR-006.
 
-- Show field validation errors beside the affected field.
+- Show field validation errors beside the affected field in the catalog editors covered by this section. Reporting editor/runner are an explicit exception: all their errors/warnings appear in the bottom area under Reports — main screen.
 - Show general save errors in a banner inside the editor dialog.
 - Preserve entered data and keep the dialog open after a failed save so the user can correct or retry it. Existing validation and transaction rollback rules remain binding.
 
@@ -732,7 +778,7 @@ All business capabilities are first-release scope; relative priority not separat
 
 - Source/role: user-confirmed Reporting decisions through 2026-11-19; ROLE-001. Existing Business account-balance operations are unchanged.
 - Trigger/preconditions: run a saved Turnover or Balance definition in an accessible Local dataset.
-- Main flow: choose dates, resolve automatic boundaries, confirm an estimated report above 60 periods, save only dates, select matching Accounts, calculate classification/combined tables by BR-027, display results and optionally export CSV.
+- Main flow: choose dates, resolve automatic boundaries, confirm an estimated report above 60 periods using Run anyway, attempt to remember changed dates without making that a calculation prerequisite, select matching Accounts, calculate classification/combined tables by BR-027, display results and optionally export CSV.
 - Alternate/error flows: explicit reversed dates block Run; unresolved/too-late automatic From or no included tables gives No matching data. Empty filters produce a generic warning; identifying the dimension is not required. Declining size confirmation makes no writes. Balance history can precede From. Calculation/export failures follow BR-028.
 - Outcome: read-only historical movements or date-valued balances without changing bookkeeping data.
 - Linked requirements: BR-010/017/019/021/023–028; FR-007; SC-002/003.
@@ -743,7 +789,7 @@ All business capabilities are first-release scope; relative priority not separat
 - Source: C Saved selection/definitions.
 - Trigger: organize report groups, or save/reopen, rename, edit, move, favorite or delete a saved report.
 - Preconditions: local access; saved type, classification grouping, period, selections and optional dates.
-- Main flow: (1) Offer editable default name in `yyyy-MM-dd HH:mm:ss` format. (2) Save choices with the selected ReportGroup and favorite status. (3) Reopen against current hierarchy. (4) Ignore missing references and apply inheritance/overrides; before calculation, choose a date range in the modal pre-run dialog initialized from the saved range and apply BR-026 validation/size confirmation before writing. Clicking Run or pressing Enter updates only the saved date range, closes the date popup, calculates results on demand from current bookkeeping data and opens the fully read-only results popup. (5) Allow renaming and editing saved instructions, or deleting the saved definition without deleting bookkeeping data.
+- Main flow: (1) Offer editable default name in `yyyy-MM-dd HH:mm:ss` format. (2) Save choices with the selected ReportGroup and favorite status. (3) Reopen against current hierarchy. (4) Ignore missing references and apply inheritance/overrides; before calculation, choose a date range in the modal pre-run dialog initialized from the saved range and apply BR-026 validation/size confirmation before writing. After accepted Run/Enter (or Run anyway when required), close the date popup, attempt to update only changed saved dates, and calculate on demand using entered dates even if saving failed. Open the read-only result with a UI save warning when needed; unchanged dates require no write. (5) Allow renaming and editing saved instructions, or deleting the saved definition without deleting bookkeeping data.
 - Alternate/error flows: duplicate names allowed; missing entities do not block execution. Preserve choices until resave. Reject empty or whitespace-only report names; duplicates allowed. Moves preserve saved explicit choices, including redundant overrides; only resaving recalculates stored IDs. A returning identity resumes its saved choice only while that choice remains stored; every editor Save cleans all filters, including missing IDs and redundant overrides. Q-06 is resolved.
 - Outcome: reusable report retaining selection intent as membership changes, updated definition, or deleted definition; bookkeeping data remains untouched by report deletion.
 - Linked requirements: BR-024, BR-025, BR-028; FR-008; SC-003.
@@ -839,7 +885,7 @@ Resolved rows preserve decisions and must not be re-asked. Q-01 is the remaining
 
 | ID | Question | Decision owner | Impact on draft/approval | Affected IDs |
 | --- | --- | --- | --- | --- |
-| Q-01 | Pending exact-version approval: accept BRD 0.32 and its proposed SC-001–SC-004 acceptance criteria, and identify the approver. No additional performance/capacity target was supplied; none is silently added. | Requesting user | Approval decision pending; not a missing functional requirement | SC-001–SC-004; all BCs |
+| Q-01 | Pending exact-version approval of current BRD 0.240 and its proposed SC-001–SC-004 acceptance criteria; historical approval of 0.32 does not approve later changes. No additional performance/capacity target was supplied; none is silently added. | Requesting user | Approval decision pending; not a missing functional requirement | SC-001–SC-004; all BCs |
 | Q-02 | Resolved 2026-09-28: Description is optional and visible; previous mandatory-description rejection is superseded. | Requesting user, 2026-09-27 | Closed | BR-009; FR-003, FR-004 |
 | Q-03 | Resolved: per-LocalDb `DefaultAccountName`; six field orders; one non-whitespace separator, with empty or whitespace-only textbox input defaulting to / on focus loss or Save. Initial order: Correspondent, Category, Project. Initial separator: `/`. Existing account names do not change automatically after classification renames. | Requesting user, 2026-09-27 | Closed; original order/separator decisions and the currency-checkbox default are settled | BR-012; FR-004 |
 | Q-04 | Resolved: use supplied CultureInfo/RegionInfo approach; keep one entry per ISO currency code using the first returned Name and Symbol. Superseded 2026-10-09: only Name is editable (1–6 characters), initially Code; EnglishName and Symbol remain read-only. | Requesting user, 2026-09-27 | Closed | BR-013; FR-004 |
@@ -980,6 +1026,184 @@ Legacy IDs remain permanent aliases or explicitly superseded references; never r
 | BRD-TXN-007 | Superseded BR-019: drafts excluded from calculations but may synchronize/create templates |
 
 ## Clarification Log
+### 2026-12-08 — Reconciliation with current Reporting TRD
+
+- Request: align BRD with the latest TRD decisions and remove cross-document contradictions.
+- Sources: user confirmations in this conversation through 2026-12-07, TRD revisions 0.254–0.274, and the explicit reconciliation request on 2026-12-08.
+- Applied in place: best-effort date persistence and failure outcomes; asynchronous preparation/cancellation; calculation-start date; one save/calculation progress popup; warning ownership; CSV compact timestamp, suffixes, retained partial files and missing From; report typography, geometry and overflow. No new business alternatives were selected.
+- Affected IDs: BR-023–028; BC-007/008; FR-007/008; inherited UI/error rules only where Reporting overrides them. Current BRD is 0.240 Draft; prior approvals are unchanged.
+
+This log preserves decision history, including superseded questions and answers. It is not a second active requirement definition. Current Reports/Results, BC-007/008 and FR-007/008 take precedence for Reporting.
+### 2026-12-07 — Configurable result-region backgrounds
+
+- Request: add JSON-configured background colors for the upper/lower regions and the middle region, allowing users to choose matching or contrasting colors.
+- Accepted requirement: expose two background settings in the portable appearance JSON: a shared top/bottom background and a separate middle background. Equal and different values are both valid; existing startup application of appearance settings applies.
+- Affected items: BR-028 Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-07. No default colors selected; no TRD or implementation change.
+### 2026-12-07 — CSV metadata, Balance visibility and configured region heights
+
+- Question 1: "CSV metadata теж змінюємо на Name, Range, Type, Period, Grouping, Empty rows у такому порядку?"
+- Accepted answer: yes; UI and CSV share the new metadata labels and order.
+- Question 2: "Balance: рядок Empty rows приховуємо? Для нього hiding не застосовується."
+- Accepted answer: yes; omit Empty rows for Balance in UI and CSV.
+- Question 3: "Висоти header/footer задаємо в JSON, як dimensions інших UI elements?"
+- Accepted answer: yes; configure both fixed region heights in the portable JSON appearance settings.
+- Affected items: BR-028 Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-07. No TRD or implementation change.
+### 2026-12-07 — Three-region results and scrollable metadata
+
+- Question 1: "Rates: width для rate columns така сама, як для amount columns, чи окрема в JSON?"
+- Accepted answer: "так", interpreted as accepting the first option, shared rate/amount width. This interpretation was stated to the user.
+- Question 2: "Horizontal scrolling: date columns прокручуються разом з amounts чи залишаються fixed зліва?"
+- Accepted answer: everything scrolls horizontally; no frozen date columns.
+- Question 3: "Metadata: показуємо компактно в один рядок із переносом при звуженні results window? Вона залишається над header, а область tables відповідно зменшується."
+- Accepted answer: replace that proposal with three regions. Fixed-height top contains headers; fixed-height footer has buttons right and errors/warnings left, with full overflow text in a tooltip. The middle scrolls and contains metadata and tables without headers except Rates. Metadata is a borderless, headerless two-column table with rows Name, Range (from ... to ...), Type, Period, Grouping, Empty rows (visible/hidden).
+- Affected items: BR-028; BC-007; FR-007. Supersedes fixed metadata, a growing footer and omission of Name in UI metadata. CSV metadata alignment and Balance Empty rows presentation remain unresolved.
+- Source: requesting user, this conversation, 2026-12-07. No TRD or implementation change.
+### 2026-12-06 — CSV row labels and Total caption
+
+- Question 1: "У CSV теж залишаємо Start порожньою, а label записуємо в End, як у цьому прикладі?"
+- Accepted answer: yes; two-date-column CSV tables place supporting/total row labels in End and leave Start blank.
+- Question 2: "У CSV також використовуємо Open.Bal. / Clos.Bal., чи залишаємо повні назви?"
+- Accepted answer: yes to the abbreviations; use Open.Bal. and Clos.Bal. in CSV as in UI.
+- Question 3: "Total Turnover у UI скорочуємо до Turnover, щоб він теж уміщувався в date column?"
+- Accepted answer: use Total instead. The display caption changes; the total-turnover calculation is unchanged.
+- Affected items: BR-027/028; Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-06 — Abbreviated balance labels and single-line section titles
+
+- Question 1: "Довгі row labels: якщо Opening Balance не вміщується в date column, переносимо текст і збільшуємо row height, без обрізання?"
+- Accepted answer: use Open.Bal. and Clos.Bal. abbreviations instead of wrapping the full opening/closing balance labels.
+- Question 2: "Довгі section titles: Category/Correspondent/Project name теж переносимо на кілька рядків, щоб було видно повністю?"
+- Accepted answer: no; keep names on one line and allow horizontal scrolling for overflow.
+- The user requested an explanation of the third question about CSV label placement; no CSV change is accepted in this turn.
+- Affected items: BR-027/028; Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-06 — Day column, Turnover row labels and empty result placement
+
+- Question 1: "Turnover з Period = Day: теж показуємо дві columns Start/End з однаковою date? Раніше для Day була погоджена одна Date."
+- Accepted answer: Day has one Date column; retain that exception.
+- Question 2: "Opening Balance / Total Turnover / Closing Balance: у Turnover їхні labels займають об’єднану область двох date columns, без dates?"
+- Accepted answer: do not merge cells; place the label in the second column on that row and leave the first column empty. This applies to the two-date-column layout.
+- Question 3: "Порожній result: No matching data показуємо в області tables, а нижню панель залишаємо для warnings? Metadata та column header залишаються видимими."
+- Accepted answer: yes; keep metadata/header and put the empty-state message in the table area, with warnings in the footer.
+- Affected items: BR-027/028; Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-06 — Run anyway confirmation and separate date columns
+
+- Question 1: "Приймаємо цей flow?" Context: Run performs Prepare; an excessive period estimate leaves the runner open with a bottom warning and replaces Run with Run anyway; date changes reset it to Run.
+- Accepted answer: yes; replace the button with Run anyway. Preparation is on demand, not on every date change.
+- Question 2: "Для порожнього filter показуємо warning у results без додаткового confirmation?"
+- Accepted answer: the user describes blank date boundaries (from the beginning through today) as normal and states that confirmation is required only above 60 periods. This does not change BR-023 empty classification-selection semantics.
+- Question 3: "Для Week/Month/Year об’єднуємо Start і End в одну column Period із date range?"
+- Accepted answer: no; Turnover has two columns, Start and End, while Balance has one Date column. The existing Turnover Day exception needs a focused follow-up.
+- Affected items: BR-023/026/027/028; Reports — main screen; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-06 — Bottom validation messages, Run-only size warning and amount widths
+
+- Question 1: "Validation dates у editor. Якщо обидві dates задані й From > To, показуємо error біля dates та вимикаємо Save, як уже погоджено для Run?"
+- Accepted answer: disable Save, but place errors and warnings at the bottom in both editor and runner, consistent with the UI; do not put errors beside fields. Runner From > To disables Run.
+- Question 2: "Warning понад 60 periods. Показуємо лише під час Run. Звичайний Save у Report editor зберігає settings без цього confirmation, бо calculation не запускається. Підходить?"
+- Accepted answer: yes; only Run requests the size acknowledgment.
+- Question 3: "Column widths у results. Задаємо в JSON окремі widths для date columns, currency amounts і All (Base); усі currency columns мають однакову width. Якщо не вміщуються — horizontal scrolling. Підходить?"
+- Accepted answer: configure the first date/period column width and a common width for all amounts, including All (Base). The mention of one period column requires clarification against the existing Start/End layout.
+- Additional input: runner contains only From/To and Cancel/Run plus bottom messages. A valid warning-free Run shows results. The user questions a second Run click after a warning and asks for alternatives; no replacement acknowledgment UX is accepted yet.
+- Affected items: BR-026/028; Reports — main screen; Results and export; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-06. Bottom-message changes are recorded for Reporting; no unrelated UI implementation or TRD change.
+### 2026-12-06 — Calculating popup close behavior
+
+- Question: "У Calculating popup вимикаємо закриття через × та Esc, щоб він закривався лише після завершення або error?"
+- Accepted answer: yes; disable closing through × and Esc, and close the popup automatically after calculation completes or fails.
+- Affected items: Reports — main screen; BR-028; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-06. Resolves the unanswered third question recorded in revision 0.230. No TRD or implementation change.
+### 2026-12-06 — Report Description and date clearing
+
+- Question 1: "Description у Report editor. Воно вже передбачене загальними rules, але пропущене в layout. Додаємо однорядковий optional TextBox після Name, як у Template editor?"
+- Accepted answer: yes; show optional single-line Description immediately after Name.
+- Question 2: "Очищення dates. From і To можуть бути порожніми. Додаємо кнопку × біля кожного date control? Порожнє From означає початок доступної history, порожнє To — today."
+- Accepted answer: yes; each date control has a clear button, with unchanged BR-026 automatic-date resolution.
+- Affected items: Reports — main screen; BR-009/026/028; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-06. The third question about disabling Calculating popup close-button/Esc received no answer and remains unresolved. No TRD or implementation change.
+### 2026-12-06 — Filter focus, Enter and wrapping result warnings
+
+- Question 1: "Click на назві row лише ставить focus, а selection перемикається кліком саме на checkbox або Space?"
+- Accepted answer: yes; a row-text click focuses the row without toggling its checkbox; checkbox click or Space toggles selection.
+- Question 2: "Enter у filter popup приймає вибір і закриває popup, як OK?"
+- Accepted answer: yes; Enter performs OK, overriding the generic Enter-matches-double-click rule in this popup mode.
+- Question 3: "Довгі warnings переносимо на кілька рядків, збільшуючи висоту нижньої панелі; buttons залишаються справа?"
+- Accepted answer: yes; warnings wrap and increase the footer height, while buttons stay anchored to the bottom-right corner.
+- Affected items: Reports — main screen; BR-024/028; Results and export; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-06 — Root versus All, filter interaction and results footer
+
+- Question 1: "Root у filter popup. Окремий All уже керує всім tree. Пропоную Root залишити для структури, але без checkbox, щоб не дублювати All. Підходить?"
+- Accepted answer: rejected. Root selects/clears the tree except Unassigned; All selects/clears everything, including Unassigned. This supersedes earlier tree-only All behavior and removal of the Root checkbox.
+- Question 2: "Double-click у filter popup. Пропоную: на group — expand/collapse, на element — перемикання checkbox. Popup залишається відкритим; вибір приймається кнопкою OK. Підходить?"
+- Accepted answer: click and Space toggle checkboxes; the triangle and Left/Right Arrow control expansion. Double-click expands/collapses groups only and is ignored for elements. Row-text click scope and Enter behavior await clarification.
+- Question 3: "Warnings у results. Пропоную показувати їх під metadata, над спільним header, без додаткового modal popup. Наприклад: One of the filters selects nothing. Підходить?"
+- Accepted answer: metadata remains at the top; add a bottom panel with red warnings on the left and Close/Export buttons on the right.
+- Affected items: BR-024/028; Reports — main screen; Results and export; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-06. No TRD or implementation change.
+### 2026-12-05 — Fixed metadata and shared result column header
+
+- Question 1: "Приймаємо один fixed header для всіх основних tables, включно з combined table?"
+- Accepted answer: yes; use one shared fixed column header. Classification and combined sections below it contain titles and rows without repeated headers; columns align with the shared header during horizontal scrolling.
+- Question 2: "Rates залишаємо внизу з власним header, який прокручується разом із нею?"
+- Accepted answer: yes; Rates remains last and its own header scrolls with the table.
+- Question 3: "Metadata (Type, Grouping, Period, From, To) розміщуємо над fixed header, теж без vertical scrolling?"
+- Accepted answer: yes; metadata stays fixed above the shared header. The existing metadata order and Turnover-only Hide empty periods field remain unchanged.
+- Affected items: BR-028 Results and export; BC-007; FR-007.
+- Source: requesting user, this conversation, 2026-12-05. This UI layout does not change CSV's per-table headers. No TRD or implementation change.
+### 2026-12-05 — Result dimensions on reopening and single-line filter summaries
+
+- Question 1: "Розміри results: кожне відкриття бере width/height із JSON, без запам’ятовування ручного resizing?"
+- Accepted answer: yes; use JSON dimensions on every opening and do not retain manual resizing.
+- Question 2: "Довгий filter summary: TextBox залишається однорядковим, повний текст показуємо через tooltip?"
+- Accepted answer: keep a single-line TextBox, but provide no tooltip; the user opens the popup to inspect selections.
+- Affected items: Windows application and window state; Reports — main screen; BR-028; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-05. The shared-header proposal remains exploratory and is not recorded as an accepted requirement. No TRD or implementation change.
+### 2026-12-05 — Group summaries, indeterminate All and resizable results
+
+- Question 1: "Якщо вибрана група, що містить лише дві Category, показуємо Multiselection? Selected Cat1, Cat2 — лише коли Category вибрані окремо."
+- Accepted answer: yes; group-based selection uses Multiselection unless Selected all applies. Name lists require individually selected elements.
+- Question 2: "Якщо вибрана лише частина tree, checkbox All показує minus; натискання вибирає все. Підходить?"
+- Accepted answer: yes; All is indeterminate for a partial tree selection and clicking it selects all tree groups/elements. Unassigned remains independent.
+- Question 3: "Report results робимо resizable, а початкові width/height задаємо в JSON?"
+- Accepted answer: yes; report results are resizable with initial width/height in the portable JSON appearance settings. Retention of resized dimensions is not established by this answer.
+- Affected items: Windows application and window state; Reports — main screen; BR-024/028; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-05. No TRD or implementation change.
+### 2026-12-05 — Reporting filter summary labels
+
+- Question 1: "Для другого checkbox приймаємо назву Unassigned?"
+- Accepted answer: yes; label the independent unassigned-account checkbox Unassigned.
+- Question 2: "Коли нічого не вибрано, показуємо Selected none?"
+- Accepted answer: yes; show Selected none when neither the tree nor Unassigned is selected.
+- Question 3: "Пропоную Unassigned відображати окремим suffix: Selected all + Unassigned, Selected Cat1, Cat2 + Unassigned, Multiselection + Unassigned; якщо вибрано лише його — Unassigned. Підходить?"
+- Accepted answer: yes; append + Unassigned to the nonempty tree summary, or show Unassigned alone when only that checkbox is selected.
+- Affected items: BR-024; Reports — main screen; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, 2026-12-05. No TRD or implementation change.
+
+### 2026-12-05 — Fixed editor dimensions and compact Reporting filter selection
+
+- Question 1: "Розміри інших popup. BRD зараз визначає pickers і transaction/template editors як resizable. Замінюємо це загальним правилом: усі popup fixed-size, крім report results?"
+- Accepted answer: transaction/template editors are fixed-size with dimensions in JSON; verify the implementation. No blanket resizing exception for results was accepted. Verification: Assets/uisettings.json supplies 1120 by 800 for both editors; UiSession.Transactions.cs passes these dimensions to EditorWindow, whose fixed-size branch disables resizing.
+- Question 2: "Date shortcuts. Раніше погоджені кнопки Current week/month/year теж прибираємо, залишаємо лише From/To date controls?"
+- Accepted answer: yes; remove those shortcuts.
+- Question 3: "Filter summaries. У fixed-size editor довгі списки вибраних Category/Correspondent/Project показуємо в multiline read-only textbox із vertical scrolling?"
+- Accepted answer: no; each filter uses a TextBox/button opening the familiar classification treegrid with checkboxes for every group/element, plus separate All and unassigned-account checkboxes above it. Use compact summaries; exact labels and boundary cases remain under discussion.
+- Affected items: Windows application and window state; Reports — main screen; BR-024/026/028; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation, and read-only verification of the cited UI sources. No implementation or TRD change.
+
+### 2026-12-05 — Reporting editor size, calculation indicator and date controls
+
+- Question 1: "Report editor: чи робимо його resizable зі збереженням розмірів?"
+- Accepted answer: the Report editor has fixed dimensions. The user also describes other non-main windows as fixed; that broader statement conflicts with existing picker/editor sizing rules and awaits scope clarification. Report-result resizing was tentative, not a new decision.
+- Question 2: "Calculation: показуємо modal «Calculating…» з кнопкою Cancel чи без неї?"
+- Accepted answer: show a modal calculation indicator without Cancel; calculation is expected to be brief, without a specified time limit.
+- Question 3: "Run dates: Previous/Next зсуває dates на один збережений Period — Day, Week, Month або Year?"
+- Accepted answer: no Previous/Next date navigation. From/To are filter dates chosen through date controls; Day/Week/Month/Year is independent time grouping chosen through a combo. Current-period shortcut retention is unresolved.
+- Affected items: Reports — main screen; BR-026/028; BC-007/008; FR-007/008.
+- Source: requesting user, this conversation. Only this BRD is revised; TRD alignment is downstream work.
 
 ### 2026-10-08 — Business-only increment and account-reference guards
 
