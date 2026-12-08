@@ -1,5 +1,16 @@
 {
   "version": 1,
+  "reportEditor": { "width": 640, "height": 720 },
+  "reportRunner": { "width": 480, "height": 240 },
+  "reportResult": {
+    "width": 1120, "height": 800,
+    "headerHeight": 32, "footerHeight": 64,
+    "rowHeight": 28, "fontSize": 14,
+    "columns": { "date": 140, "amount": 140 },
+    "metadataBackgroundColor": "#E0E0E0",
+    "contentBackgroundColor": "#F5F5F5",
+    "borderColor": "#606060"
+  },
   "synchronizationProgressPopup": {
     "width": 520,
     "height": 240

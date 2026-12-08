@@ -245,8 +245,8 @@ resharper_csharp_place_property_attribute_on_same_line = true
 
 resharper_csharp_place_abstract_accessorholder_on_single_line = true
 resharper_csharp_place_simple_accessorholder_on_single_line = true
-resharper_csharp_place_simple_blocks_on_single_line = true
-resharper_csharp_place_simple_declaration_blocks_on_single_line = true
+resharper_csharp_place_simple_blocks_on_single_line = false
+resharper_csharp_place_simple_declaration_blocks_on_single_line = false
 resharper_place_abstract_accessorholder_on_single_line = true
 resharper_place_simple_accessorholder_on_single_line = true
 
@@ -300,7 +300,7 @@ csharp_space_between_empty_square_brackets = false
 csharp_space_between_square_brackets = false
 # Wrap options
 csharp_preserve_single_line_statements = false
-csharp_preserve_single_line_blocks = true
+csharp_preserve_single_line_blocks = false
 # Namespace options
 csharp_style_namespace_declarations = file_scoped:warning
 

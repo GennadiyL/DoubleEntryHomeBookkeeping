@@ -59,11 +59,12 @@ public sealed class ReportHandlingPrepareServiceTests
 		_definition = new ReportDefinitionInfo
 		{
 			MetadataInfo = new ReportMetadataInfo { Type = ReportType.Turnover, Grouping = ReportGrouping.Category, Period = ReportPeriod.Day },
-			Category = new ReportSelectionInfo { All = true },
+			Category = new ReportSelectionInfo(),
 			Correspondent = new ReportSelectionInfo { All = true, IncludeUnassigned = true },
 			Project = new ReportSelectionInfo { All = true, IncludeUnassigned = true }
 		};
 		_report = new Report { Id = Guid.NewGuid(), Name = "Report" };
+		_definition.Category.IncludedGroupIds.Add(_root);
 		_unit.ReportRepo.GetById(_report.Id, Arg.Any<CancellationToken>()).Returns(_report);
 		_input = new ReportRunInput { ReportId = _report.Id, From = DateOnly.ParseExact("2026-01-01", "yyyy-MM-dd"), To = DateOnly.ParseExact("2026-03-03", "yyyy-MM-dd") };
 		List<(Guid, Guid)> groups = [(_child, _root), (_root, _root)];
@@ -147,6 +148,7 @@ public sealed class ReportHandlingPrepareServiceTests
 	public async Task EmptySelection_SkipsTransactionLookup()
 	{
 		_definition.Category.All = false;
+		_definition.Category.IncludedGroupIds.Clear();
 		_definition.Category.IncludedGroupIds.Add(Guid.NewGuid());
 		SaveDefinition();
 		var result = await _service.Prepare(_input);
@@ -160,6 +162,8 @@ public sealed class ReportHandlingPrepareServiceTests
 	{
 		_definition.Category.ExcludedGroupIds.Add(_child);
 		_definition.Category.IncludedElementIds.Add(_element);
+		_definition.Correspondent.All = false;
+		_definition.Correspondent.IncludedGroupIds.Add(_root);
 		_definition.Correspondent.ExcludedElementIds.Add(_element);
 		SaveDefinition();
 		await _service.Prepare(_input);

@@ -48,6 +48,7 @@ public sealed class ReportHandlingSaveCsvServiceTests
 		_unit.ClearReceivedCalls();
 		_result = new ReportCalculationInfo
 		{
+			Name = "Monthly report",
 			MetadataInfo = new ReportMetadataInfo
 			{
 				Type = ReportType.Turnover, Grouping = ReportGrouping.Category, Period = ReportPeriod.Month,
@@ -108,10 +109,10 @@ public sealed class ReportHandlingSaveCsvServiceTests
 		{
 			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("uk-UA");
 			string csv = await Export();
-			Assert.That(csv, Does.StartWith("Type,Turnover\r\nGrouping,Category\r\nPeriod,Month\r\nFrom,2026-07-15\r\nTo,2026-07-31\r\nHide empty periods,Yes\r\n\r\n"));
-			Assert.That(csv, Does.Contain("Food\r\nStart,End,UAH,USD,All (Base)\r\nOpening Balance,,0.00,-2.50,\r\n"));
+			Assert.That(csv, Does.StartWith("Name,Monthly report\r\nRange,from 2026-07-15 to 2026-07-31\r\nType,Turnover\r\nPeriod,Month\r\nGrouping,Category\r\nEmpty rows,hidden\r\n\r\n"));
+			Assert.That(csv, Does.Contain("Food\r\nStart,End,UAH,USD,All (Base)\r\n,Open.Bal.,0.00,-2.50,\r\n"));
 			Assert.That(csv, Does.Contain("2026-07-15,2026-07-31,0.00,-2.50,-100.25\r\n"));
-			Assert.That(csv, Does.Contain("Total Turnover,,0.00,-2.50,-100.25\r\nClosing Balance,,0.00,-2.50,\r\n\r\nAll categories"));
+			Assert.That(csv, Does.Contain(",Total,0.00,-2.50,-100.25\r\n,Clos.Bal.,0.00,-2.50,\r\n\r\nAll categories"));
 			Assert.That(csv, Does.Not.Contain("warning"));
 		}
 		finally
@@ -151,8 +152,8 @@ public sealed class ReportHandlingSaveCsvServiceTests
 		rate.Rates.Add(new ReportRateInfo { CurrencyId = _usd, Rate = 40.25m });
 		_result.Rates.Add(rate);
 		string csv = await Export();
-		Assert.That(csv, Does.Not.Contain("Hide empty periods"));
-		Assert.That(csv, Does.Contain("Opening Balance,0.000,-2.500,-100.000"));
+		Assert.That(csv, Does.Not.Contain("Empty rows"));
+		Assert.That(csv, Does.Contain("Open.Bal.,0.000,-2.500,-100.000"));
 		Assert.That(csv, Does.Contain("\r\n\r\nRates\r\nDate,USD\r\n2026-07-31,40.25\r\n"));
 	}
 
@@ -161,7 +162,7 @@ public sealed class ReportHandlingSaveCsvServiceTests
 	{
 		_result.MetadataInfo.From = null;
 		string csv = await Export();
-		Assert.That(csv, Does.Contain("From,\r\n"));
+		Assert.That(csv, Does.Contain("Range,from - to 2026-07-31\r\n"));
 		Assert.That(csv, Does.EndWith("\r\n\r\nStart,End,UAH,USD,All (Base)\r\n"));
 		Assert.That(csv, Does.Not.Contain("No matching data"));
 		Assert.That(csv, Does.Not.Contain("Rates"));

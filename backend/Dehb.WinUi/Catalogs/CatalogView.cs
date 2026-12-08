@@ -50,7 +50,7 @@ internal sealed partial class CatalogView : UserControl
 		layout.Children.Add(Tree);
 		Content = layout;
 		ViewShortcuts.Attach(this, Tree.FocusRows, Tree);
-		GridCommands.Attach(Tree, () => _commands.Children.OfType<Button>(), activateSelection: picker, canStar: () => Ready && !_readOnly, scope: this);
+		GridCommands.Attach(Tree, () => _commands.Children.OfType<Button>(), activateSelection: picker || catalog == "Reports", canStar: () => Ready && !_readOnly, scope: this);
 		Tree.NameHeader = catalog;
 		Tree.SetSearchIcons(
 			new Uri("ms-appx:///Assets/Icons/previous-enabled.svg"),
@@ -65,6 +65,14 @@ internal sealed partial class CatalogView : UserControl
 
 		Tree.AllowDragDrop = !readOnly;
 		Tree.AllowMerge = !picker;
+		Tree.DropValidating += (_, args) =>
+		{
+			if (catalog == "Reports" && args.Request.Operation == TreeGridDropOperation.Merge && !args.Request.Source.IsGroup)
+			{
+				args.Cancel = true;
+				args.Reason = "Report elements cannot be merged.";
+			}
+		};
 		Tree.RowActivated += async (_, node) =>
 		{
 			if (picker)
@@ -72,6 +80,18 @@ internal sealed partial class CatalogView : UserControl
 				if (Ready && node.IsGroup == groupsOnly)
 				{
 					Accepted?.Invoke(node);
+				}
+			}
+			else if (catalog == "Reports" && !node.IsGroup)
+			{
+				try
+				{
+					await _session.RunReport(_owner, Id(node));
+					Reload(Id(node), false);
+				}
+				catch (Exception exception)
+				{
+					_error.Text = exception.Message;
 				}
 			}
 			else
@@ -317,6 +337,26 @@ internal sealed partial class CatalogView : UserControl
 		Button edit = Ui.AsyncButton("Edit", () => Edit(Tree.SelectedNode), _error);
 		edit.IsEnabled = selected is not null && selected.Data is not GroupInfo { IsRoot: true };
 		_commands.Children.Add(edit);
+		if (_source.Name == "Reports" && !_groupsOnly)
+		{
+			Button run = Ui.AsyncButton("Run", async () =>
+			{
+				if (selected is null || selected.IsGroup)
+				{
+					return;
+				}
+				try
+				{
+					await _session.RunReport(_owner, Id(selected));
+				}
+				finally
+				{
+					Reload(Id(selected), false);
+				}
+			}, _error);
+			run.IsEnabled = selected is { IsGroup: false };
+			_commands.Children.Add(run);
+		}
 		Button delete = Ui.AsyncButton("Delete", async () =>
 		{
 			if (selected is null || !await Ui.Confirm(_owner, $"Delete '{selected.Name}'?"))
@@ -379,7 +419,7 @@ internal sealed partial class CatalogView : UserControl
 
 				Reload(merge ? destination : Id(selected), true);
 			}, _error);
-			move.IsEnabled = edit.IsEnabled && !(merge && _source.Name == "Templates" && selected?.IsGroup == false);
+			move.IsEnabled = edit.IsEnabled && !(merge && _source.Name is "Templates" or "Reports" && selected?.IsGroup == false);
 			_commands.Children.Add(move);
 		}
 
@@ -401,7 +441,7 @@ internal sealed partial class CatalogView : UserControl
 
 	private void ConfigureToolbar()
 	{
-		if (_source.Name is not ("Accounts" or "Correspondents" or "Categories" or "Projects" or "Templates"))
+		if (_source.Name is not ("Accounts" or "Correspondents" or "Categories" or "Projects" or "Templates" or "Reports"))
 		{
 			return;
 		}
@@ -415,6 +455,7 @@ internal sealed partial class CatalogView : UserControl
 				"Add group" => "add-group",
 				"Add" => "add",
 				"Edit" => "edit",
+				"Run" => "reports",
 				"Delete" => "delete",
 				"Move" => "move",
 				"Merge" or "Combine into selected" => "merge",

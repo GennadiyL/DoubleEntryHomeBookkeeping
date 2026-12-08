@@ -4,6 +4,8 @@ using Business.Contracts.Services;
 using Business.Contracts.Services.Trees;
 using Business.Models.Entities;
 using Business.Models.Entities.Interfaces;
+using Business.Models.Entities.Reporting;
+using Business.Contracts.Services.Reports;
 
 namespace Dehb.WinUi.Catalogs;
 
@@ -25,6 +27,7 @@ internal sealed class CatalogSource
 		"Correspondents" => Create<CorrespondentGroup, Correspondent, ICorrespondentGroupService, ICorrespondentService>(host, name),
 		"Projects" => Create<ProjectGroup, Project, IProjectGroupService, IProjectService>(host, name),
 		"Templates" => Create<TemplateGroup, Template, ITemplateGroupService, ITemplateService>(host, name),
+		"Reports" => Create<ReportGroup, Report, IReportGroupService, IReportService>(host, name),
 		_ => throw new ArgumentException("Unknown catalog.")
 	};
 	private static CatalogSource Create<TG, TE, TGs, TEs>(BusinessHost host, string name)
@@ -36,7 +39,14 @@ internal sealed class CatalogSource
 		return new CatalogSource
 		{
 			Name = name,
-			Read = () => host.Call<TGs, TreeInfo>(s => s.GetTree()),
+			Read = () => name == "Reports" ? host.Call<IReportGroupService, TreeInfo>(async s =>
+			{
+				ReportTreeInfo reports = await s.GetReportsTree();
+				TreeInfo tree = new();
+				tree.Groups.AddRange(reports.Groups);
+				tree.Elements.AddRange(reports.Elements);
+				return tree;
+			}) : host.Call<TGs, TreeInfo>(s => s.GetTree()),
 			SaveGroup = (id, p) => id is null ? host.Call<TGs, Guid>(s => s.Add(p)) : host.Call<TGs, Guid>(async s => { await s.Update(id.Value, p); return id.Value; }),
 			SaveElement = (id, p) => host.Call<TEs, Guid>(async s =>
 			{
@@ -61,6 +71,10 @@ internal sealed class CatalogSource
 				else if (name == "Templates")
 				{
 					host.Call<ITemplateService>(s => s.Delete(id));
+				}
+				else if (name == "Reports")
+				{
+					host.Call<IReportService>(s => s.Delete(id));
 				}
 				else
 				{

@@ -44,6 +44,9 @@ public sealed partial class TreeGrid : UserControl
 		nameof(ItemsSource), typeof(ObservableCollection<TreeGridNode>), typeof(TreeGrid), new PropertyMetadata(null, OnItemsSourceChanged));
 	public static readonly DependencyProperty ShowCheckboxesProperty = DependencyProperty.Register(
 		nameof(ShowCheckboxes), typeof(bool), typeof(TreeGrid), new PropertyMetadata(false, OnLayoutPropertyChanged));
+	public static readonly DependencyProperty ShowStarsProperty = DependencyProperty.Register(
+		nameof(ShowStars), typeof(bool), typeof(TreeGrid), new PropertyMetadata(true, OnLayoutPropertyChanged));
+	public bool ShowStars { get => (bool)GetValue(ShowStarsProperty); set => SetValue(ShowStarsProperty, value); }
 	public static readonly DependencyProperty SelectedNodeProperty = DependencyProperty.Register(
 		nameof(SelectedNode), typeof(TreeGridNode), typeof(TreeGrid), new PropertyMetadata(null, OnSelectedNodeChanged));
 	public static readonly DependencyProperty NameHeaderProperty = DependencyProperty.Register(
@@ -572,8 +575,8 @@ public sealed partial class TreeGrid : UserControl
 		{
 			grid.ColumnDefinitions.Add(new ColumnDefinition
 			{
-				Width = _fixedColumnWidths is null ? GridLength.Auto : new GridLength(_fixedColumnWidths[i]),
-				MinWidth = _fixedColumnWidths?[i] ?? 0
+				Width = !ShowStars && i == Columns.Count + 1 ? new GridLength(0) : _fixedColumnWidths is null ? GridLength.Auto : new GridLength(_fixedColumnWidths[i]),
+				MinWidth = !ShowStars && i == Columns.Count + 1 ? 0 : _fixedColumnWidths?[i] ?? 0
 			});
 		}
 	}
@@ -652,7 +655,11 @@ public sealed partial class TreeGrid : UserControl
 		{
 			AddHeader(Columns[i].Header, i + 1, HorizontalAlignment.Center, FontSize);
 		}
-		AddHeader("★", Columns.Count + 1, HorizontalAlignment.Center, 24);
+		if (ShowStars)
+		{
+			AddHeader("★", Columns.Count + 1, HorizontalAlignment.Center, 24);
+		}
+		ToolbarGrid.Visibility = ShowStars ? Visibility.Visible : Visibility.Collapsed;
 		HeaderGrid.Margin = ToolbarGrid.Margin = SearchPanel.Margin = new Thickness(0, 0, 20, 0);
 		Style rowStyle = new(typeof(ListViewItem)) { BasedOn = _fixedRowStyle };
 		rowStyle.Setters.Add(new Setter(FrameworkElement.HeightProperty, RowHeight));

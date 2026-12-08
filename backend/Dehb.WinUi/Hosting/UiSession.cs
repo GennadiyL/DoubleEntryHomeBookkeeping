@@ -79,6 +79,10 @@ internal sealed partial class UiSession : IDisposable
 	}
 	public async Task<Guid?> EditCatalog(Window owner, string catalog, Guid? id, bool group, Guid? parent)
 	{
+		if (!group && catalog == "Reports")
+		{
+			return await EditReport(owner, id, parent);
+		}
 		if (!group && catalog == "Templates")
 		{
 			return await EditTemplate(owner, id, parent, null);

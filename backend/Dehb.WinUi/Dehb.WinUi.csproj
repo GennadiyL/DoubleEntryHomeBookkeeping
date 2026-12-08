@@ -65,6 +65,7 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Business.Impl\Business.Impl.csproj" />
+        <ProjectReference Include="..\Reporting.Impl\Reporting.Impl.csproj" />
         <ProjectReference Include="..\Master.Impl\Master.Impl.csproj" />
         <ProjectReference Include="..\Synchronization.Impl\Synchronization.Impl.csproj" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />

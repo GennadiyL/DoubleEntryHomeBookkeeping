@@ -86,6 +86,17 @@ public static class UiSettingsLoader
 		ValidateSize(settings.TemplateEditor.AmountWidth, "templateEditor.amountWidth");
 		ValidateSize(settings.TemplateEditor.CurrencyWidth, "templateEditor.currencyWidth");
 		ValidatePopup(settings.HelpPopup, "helpPopup");
+		ValidatePopup(settings.ReportEditor, "reportEditor");
+		ValidatePopup(settings.ReportRunner, "reportRunner");
+		ValidatePopup(settings.ReportResult, "reportResult");
+		ValidateSize(settings.ReportResult.HeaderHeight, "reportResult.headerHeight");
+		ValidateSize(settings.ReportResult.FooterHeight, "reportResult.footerHeight");
+		ValidateSize(settings.ReportResult.RowHeight, "reportResult.rowHeight");
+		ValidateSize(settings.ReportResult.FontSize, "reportResult.fontSize");
+		ValidateColumns(new UiGridSettings { Columns = settings.ReportResult.Columns }, "reportResult", ["date", "amount"]);
+		ValidateColor(settings.ReportResult.MetadataBackgroundColor, "reportResult.metadataBackgroundColor");
+		ValidateColor(settings.ReportResult.ContentBackgroundColor, "reportResult.contentBackgroundColor");
+		ValidateColor(settings.ReportResult.BorderColor, "reportResult.borderColor");
 		ValidatePopup(settings.SynchronizationProgressPopup, "synchronizationProgressPopup");
 		ValidatePopup(settings.SynchronizationResultPopup, "synchronizationResultPopup");
 		ValidatePopup(settings.AccountEditor, "accountEditor");

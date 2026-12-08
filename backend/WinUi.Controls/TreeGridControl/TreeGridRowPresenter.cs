@@ -223,6 +223,7 @@ public sealed partial class TreeGridRowPresenter : UserControl
 		_check.IsChecked = _node.IsChecked;
 		AutomationProperties.SetName(_check, "Check " + _node.Name);
 		_star.IsEnabled = _node.CanEditStar;
+		_star.Visibility = _owner.ShowStars ? Visibility.Visible : Visibility.Collapsed;
 		_star.Content = _node.IsStarred ? "★" : "☆";
 		AutomationProperties.SetName(_star, (_node.IsStarred ? "Remove star " : "Add star ") + _node.Name);
 		ToolTipService.SetToolTip(_star, _node.IsStarred ? "Remove star (Ctrl+S)" : "Add star (Ctrl+S)");

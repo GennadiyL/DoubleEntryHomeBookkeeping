@@ -149,7 +149,9 @@ public sealed class ReportHandlingCalculateServiceTests
 	private async Task<ReportCalculationInfo> Calculate()
 	{
 		_report.Json = JsonSerializer.Serialize(_definition);
-		return await _service.Calculate(_input);
+		ReportCalculationInfo result = await _service.Calculate(_input);
+		Assert.That(result.Name, Is.EqualTo(_report.Name));
+		return result;
 	}
 
 	[Test]

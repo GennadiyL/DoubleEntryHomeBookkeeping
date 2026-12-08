@@ -79,7 +79,11 @@ public sealed partial class MainWindow : IDisposable
 			StackPanel navigation = new() { Spacing = 5 };
 			AddSidebarHeading(navigation, "Daily work", false);
 			AddSidebarItem(navigation, "Ledger", true, () => { Show("Ledger"); return Task.CompletedTask; });
-			AddSidebarItem(navigation, "Reports", false, () => Task.CompletedTask);
+			AddSidebarItem(navigation, "Reports", true, () =>
+			{
+				Show("Reports");
+				return Task.CompletedTask;
+			});
 			AddSidebarHeading(navigation, "Catalogs", true);
 			foreach (string catalog in new[] { "Accounts", "Correspondents", "Categories", "Projects", "Templates", "Currencies" })
 			{

@@ -44,6 +44,10 @@ internal sealed class ReportDefinitionValidator : IReportDefinitionValidator
 			{
 				throw new InvalidReportDefinitionException("A classification identity cannot be both included and excluded.");
 			}
+			if (selection.All && (!selection.IncludeUnassigned || selection.ExcludedGroupIds.Count != 0 || selection.ExcludedElementIds.Count != 0))
+			{
+				throw new InvalidReportDefinitionException("All must include Unassigned and cannot contain exclusions.");
+			}
 		}
 	}
 

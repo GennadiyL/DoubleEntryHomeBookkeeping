@@ -63,3 +63,4 @@ nunit-*.xml
 /docs/sources/
 /docs/build/
 /docs/testing/
+/docs/reporting/

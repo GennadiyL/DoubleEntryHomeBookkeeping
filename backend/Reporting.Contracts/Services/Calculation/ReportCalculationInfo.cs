@@ -5,6 +5,7 @@ namespace Reporting.Contracts.Services.Calculation;
 
 /// <summary>
 /// Contains the complete transient result of a report calculation.
+/// Name captures the saved report label for display and export, including empty results.
 /// MetadataInfo records the effective settings and date boundaries used.
 /// Currencies defines the common ordered columns for every result table.
 /// Tables contains classification tables followed by the combined table.
@@ -15,6 +16,7 @@ namespace Reporting.Contracts.Services.Calculation;
 /// </summary>
 public record ReportCalculationInfo
 {
+	public required string Name { get; set; }
 	public required ReportMetadataInfo MetadataInfo { get; set; }
 	public ReportSettingsInfo SettingsInfo { get; set; } = new();
 	public List<ReportCurrencyInfo> Currencies { get; } = new();

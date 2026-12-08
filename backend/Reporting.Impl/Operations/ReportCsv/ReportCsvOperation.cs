@@ -55,14 +55,14 @@ internal sealed class ReportCsvOperation : IReportCsvOperation
 					await writer.WriteLineAsync(line.AsMemory(), cancellationToken);
 				}
 
+				await WriteRow(["Name", calculation.Name]);
+				await WriteRow(["Range", $"from {(metadata.From.HasValue ? Date(metadata.From) : "-")} to {Date(metadata.To)}"]);
 				await WriteRow(["Type", metadata.Type.ToString()]);
-				await WriteRow(["Grouping", metadata.Grouping.ToString()]);
 				await WriteRow(["Period", metadata.Period.ToString()]);
-				await WriteRow(["From", Date(metadata.From)]);
-				await WriteRow(["To", Date(metadata.To)]);
+				await WriteRow(["Grouping", metadata.Grouping.ToString()]);
 				if (turnover)
 				{
-					await WriteRow(["Hide empty periods", metadata.HideEmptyPeriods == true ? "Yes" : "No"]);
+					await WriteRow(["Empty rows", metadata.HideEmptyPeriods == true ? "hidden" : "visible"]);
 				}
 				await WriteRow([]);
 				if (calculation.Tables.Count == 0)
@@ -77,16 +77,17 @@ internal sealed class ReportCsvOperation : IReportCsvOperation
 					{
 						string label = row.Type switch
 						{
-							ReportRowType.OpeningBalance => "Opening Balance",
-							ReportRowType.TotalTurnover => "Total Turnover",
-							ReportRowType.ClosingBalance => "Closing Balance",
+							ReportRowType.OpeningBalance => "Open.Bal.",
+							ReportRowType.TotalTurnover => "Total",
+							ReportRowType.ClosingBalance => "Clos.Bal.",
 							ReportRowType.Period => Date(range ? row.Start : row.End),
 							_ => throw new InvalidReportDefinitionException("The report result contains an unknown row type.")
 						};
 						List<string> cells = [label];
 						if (range)
 						{
-							cells.Add(row.Type == ReportRowType.Period ? Date(row.End) : string.Empty);
+							cells[0] = row.Type == ReportRowType.Period ? label : string.Empty;
+							cells.Add(row.Type == ReportRowType.Period ? Date(row.End) : label);
 						}
 						Dictionary<Guid, decimal> amounts = row.Amounts.ToDictionary(amount => amount.CurrencyId, amount => amount.Amount);
 						foreach (ReportCurrencyInfo currency in calculation.Currencies)

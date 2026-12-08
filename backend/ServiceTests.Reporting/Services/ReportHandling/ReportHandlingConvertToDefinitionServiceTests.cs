@@ -71,7 +71,7 @@ public sealed class ReportHandlingConvertToDefinitionServiceTests
 					5),
 				HideEmptyPeriods = true
 			},
-			Category = new ReportSelectionInfo { All = true, IncludeUnassigned = true },
+			Category = new ReportSelectionInfo { All = false, IncludeUnassigned = true },
 			Correspondent = new ReportSelectionInfo(), Project = new ReportSelectionInfo()
 		};
 		foreach (ReportSelectionInfo selection in new[] { input.Category, input.Correspondent, input.Project })
@@ -85,7 +85,7 @@ public sealed class ReportHandlingConvertToDefinitionServiceTests
 		string json = await _service.ConvertFromDefinition(input, false);
 		ReportDefinitionInfo output = await _service.ConvertToDefinition(json);
 		Assert.That(output.MetadataInfo, Is.EqualTo(input.MetadataInfo));
-		Assert.That(output.Category.All, Is.True);
+		Assert.That(output.Category.All, Is.False);
 		Assert.That(output.Category.IncludeUnassigned, Is.True);
 		Assert.That(await _service.ConvertFromDefinition(output, false), Is.EqualTo(json));
 	}

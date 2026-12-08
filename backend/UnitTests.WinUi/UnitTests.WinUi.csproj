@@ -14,5 +14,8 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
         <ProjectReference Include="..\Adapter.WinUi\Adapter.WinUi.csproj" />
         <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
+        <ProjectReference Include="..\Reporting.Contracts\Reporting.Contracts.csproj" />
+        <ProjectReference Include="..\Business.Contracts\Business.Contracts.csproj" />
+        <Compile Include="..\Dehb.WinUi\Reporting\ReportSelectionModel.cs" Link="Reporting\ReportSelectionModel.cs" />
     </ItemGroup>
 </Project>

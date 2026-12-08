@@ -8,7 +8,7 @@ namespace Reporting.Contracts.Services.Definition;
 /// Reads preserve missing identities; selection evaluation ignores missing references.
 /// Every editor save cleans missing identities and redundant overrides.
 /// Existing empty selected groups remain valid rules for future members.
-/// All supplies inherited selection above the root; explicit overrides take precedence.
+/// All selects the complete tree and Unassigned; exclusions are invalid with All.
 /// </summary>
 public record ReportSelectionInfo
 {

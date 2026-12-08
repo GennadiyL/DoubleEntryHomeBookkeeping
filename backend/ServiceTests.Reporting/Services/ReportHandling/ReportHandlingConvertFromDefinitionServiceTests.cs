@@ -120,16 +120,15 @@ public sealed class ReportHandlingConvertFromDefinitionServiceTests
 	}
 
 	[Test]
-	public async Task Cleanup_AllAllowsExclusionsAndReinclusion()
+	public async Task Cleanup_RootAllowsExclusionsAndReinclusion()
 	{
-		_definition.Category.All = true;
 		_definition.Category.IncludedGroupIds.AddRange([_root, _leaf]);
 		_definition.Category.ExcludedGroupIds.Add(_child);
 		_definition.Category.ExcludedElementIds.Add(_element);
 		ReportSelectionInfo result = Read(await _service.ConvertFromDefinition(_definition, true)).Category;
-		Assert.That(result.All, Is.True);
+		Assert.That(result.All, Is.False);
 		Assert.That(result.IncludeUnassigned, Is.False);
-		Assert.That(result.IncludedGroupIds, Is.EqualTo(new[] { _leaf }));
+		Assert.That(result.IncludedGroupIds, Is.EqualTo(new[] { _root, _leaf }));
 		Assert.That(result.ExcludedGroupIds, Is.EqualTo(new[] { _child }));
 		Assert.That(result.ExcludedElementIds, Is.EqualTo(new[] { _element }));
 	}
@@ -141,12 +140,35 @@ public sealed class ReportHandlingConvertFromDefinitionServiceTests
 		_definition.Category.IncludedGroupIds.Add(_leaf);
 		_definition.Correspondent.ExcludedGroupIds.Add(_child);
 		_definition.Project.All = true;
+		_definition.Project.IncludeUnassigned = true;
 		_definition.Project.IncludedGroupIds.Add(_root);
 		ReportDefinitionInfo result = Read(await _service.ConvertFromDefinition(_definition, true));
 		Assert.That(result.Category.IncludedGroupIds, Does.Contain(_leaf));
 		Assert.That(result.Correspondent.ExcludedGroupIds, Is.Empty);
 		Assert.That(result.Project.IncludedGroupIds, Is.Empty);
 		Assert.That(result.Project.All, Is.True);
+	}
+
+	[TestCase(false)]
+	[TestCase(true)]
+	public async Task AllWithoutUnassigned_IsRejectedBeforeCleanup(bool cleanup)
+	{
+		_definition.Category.All = true;
+		Assert.ThrowsAsync<InvalidReportDefinitionException>(async () => await _service.ConvertFromDefinition(_definition, cleanup));
+		await AssertNoReadsOrWrites();
+	}
+
+	[TestCase(false, false)]
+	[TestCase(false, true)]
+	[TestCase(true, false)]
+	[TestCase(true, true)]
+	public async Task AllWithExclusions_IsRejectedBeforeCleanup(bool cleanup, bool group)
+	{
+		_definition.Category.All = true;
+		_definition.Category.IncludeUnassigned = true;
+		(group ? _definition.Category.ExcludedGroupIds : _definition.Category.ExcludedElementIds).Add(Guid.NewGuid());
+		Assert.ThrowsAsync<InvalidReportDefinitionException>(async () => await _service.ConvertFromDefinition(_definition, cleanup));
+		await AssertNoReadsOrWrites();
 	}
 
 	[TestCase(false)]

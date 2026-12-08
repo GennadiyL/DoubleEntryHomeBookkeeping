@@ -32,7 +32,7 @@ internal sealed partial class EditorWindow : Window, IDisposable
 	public Func<bool> IsDirty { get; set; } = () => false;
 	public Action? BeforeClose { get; set; }
 	public Action? CloseRequested { get; set; }
-	public EditorWindow(Window owner, PopupCoordinator coordinator, string key, string title, SizeInt32? fixedSize = null)
+	public EditorWindow(Window owner, PopupCoordinator coordinator, string key, string title, SizeInt32? fixedSize = null, bool resizable = false)
 	{
 		if (coordinator.IsActive(key))
 		{
@@ -90,8 +90,8 @@ internal sealed partial class EditorWindow : Window, IDisposable
 		AppWindow.IsShownInSwitchers = false;
 		if (fixedSize.HasValue && AppWindow.Presenter is OverlappedPresenter presenter)
 		{
-			presenter.IsResizable = false;
-			presenter.IsMaximizable = false;
+			presenter.IsResizable = resizable;
+			presenter.IsMaximizable = resizable;
 			presenter.IsMinimizable = false;
 		}
 		if (!fixedSize.HasValue)

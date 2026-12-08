@@ -72,6 +72,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		}
 		ReportCalculationInfo result = new()
 		{
+			Name = report.Name,
 			MetadataInfo = definition.MetadataInfo with { From = command.From, To = to },
 			SettingsInfo = new ReportSettingsInfo { AmountPrecision = config.AmountPrecision, RatePrecision = config.RatePrecision }
 		};

@@ -12,6 +12,7 @@ using Shared.Impl;
 using Shared.Contracts;
 using Master.Impl;
 using Synchronization.Impl;
+using Reporting.Impl;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.Synchronizations;
 
@@ -42,6 +43,7 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddLocalDataAccessSqLiteModule(configuration);
 		services.AddMasterModule();
 		services.AddSynchronizationModule();
+		services.AddReportingModule();
 		services.AddLocalMasterAdapter();
 		services.AddMessagingInProcessBusModule();
 		_services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
@@ -58,6 +60,14 @@ internal sealed partial class BusinessHost : IDisposable
 		}
 		finally { SynchronizationContext.SetSynchronizationContext(previous); }
 	}
+
+	public ISharedContext SharedContext => _sharedContext;
+
+	public Task<T> CallAsync<TS, T>(Func<TS, Task<T>> operation) where TS : notnull => Task.Run(async () =>
+	{
+		await using AsyncServiceScope scope = _services.CreateAsyncScope();
+		return await operation(scope.ServiceProvider.GetRequiredService<TS>()).ConfigureAwait(false);
+	});
 
 	public void Call<TS>(Func<TS, Task> operation) where TS : notnull => Call<TS, bool>(async service =>
 	{
