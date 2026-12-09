@@ -4,6 +4,7 @@ using Master.Contracts.Services.Synchronizations;
 using Master.Impl.Operations.MasterStorage;
 using Exchange.Models.Synchronizations;
 using Exchange.Models.Enums;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using NSubstitute;
@@ -82,7 +83,7 @@ public sealed class MasterStorageOperationTests
 		Assert.That(await _store.Scalar("SELECT COUNT(*) FROM LocalSyncBatch WHERE SyncKey = 'replacement'"), Is.EqualTo(1));
 		await using Microsoft.Data.Sqlite.SqliteConnection snapshotConnection = new($"Data Source={Path.Combine(_store.DatasetDirectory, StorageValues.SnapshotFileName(1))};Pooling=False");
 		await snapshotConnection.OpenAsync();
-		await using var command = snapshotConnection.CreateCommand();
+		await using SqliteCommand command = snapshotConnection.CreateCommand();
 		command.CommandText = "SELECT COUNT(*) FROM LocalSyncBatch WHERE SyncKey = 'replacement'";
 		Assert.That((long)(await command.ExecuteScalarAsync())!, Is.EqualTo(1));
 	}

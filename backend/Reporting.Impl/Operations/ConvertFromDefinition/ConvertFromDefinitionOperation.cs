@@ -94,7 +94,7 @@ internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOpe
 			.ToLookup(group => group.ParentId);
 		Queue<(Guid Id, bool Inherited)> pending = new(groups.Where(group => group.Id == group.ParentId)
 			.Select(group => (group.Id, selection.All)));
-		while (pending.TryDequeue(out var group))
+		while (pending.TryDequeue(out (Guid Id, bool Inherited) group))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			bool selected = included.Contains(group.Id) || (!excluded.Contains(group.Id) && group.Inherited);
@@ -106,7 +106,7 @@ internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOpe
 			{
 				(selected ? keepIncluded : keepExcluded).Add(group.Id);
 			}
-			foreach (var child in children[group.Id])
+			foreach ((Guid Id, Guid ParentId) child in children[group.Id])
 			{
 				pending.Enqueue((child.Id, selected));
 			}
@@ -121,7 +121,7 @@ internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOpe
 		excluded = new(selection.ExcludedElementIds);
 		keepIncluded.Clear();
 		keepExcluded.Clear();
-		foreach (var element in elements)
+		foreach ((Guid Id, Guid GroupId) element in elements)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			if (!states.TryGetValue(element.GroupId, out bool inherited))

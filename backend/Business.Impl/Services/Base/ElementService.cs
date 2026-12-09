@@ -59,9 +59,17 @@ public abstract class ElementService<TGroup, TElement> :
 	}
 	public async Task<Guid> Add(ElementParam param, CancellationToken cancellationToken = default)
 	{
-		if (param is null || string.IsNullOrWhiteSpace(param.Name) || param.GroupId == Guid.Empty)
+		if (param is null)
 		{
 			throw new InvalidElementException("An element name and group identifier are required.");
+		}
+		if (string.IsNullOrWhiteSpace(param.Name))
+		{
+			throw new InvalidElementException("An element name is required.");
+		}
+		if (param.GroupId == Guid.Empty)
+		{
+			throw new InvalidElementException("A group identifier is required.");
 		}
 
 		TGroup? group = await _groupRepository.GetWithContentsById(param.GroupId, cancellationToken);

@@ -1,3 +1,5 @@
+using Business.Contracts.Services.Reports;
+using Business.Contracts.Services.Trees;
 using Business.Models.Constants;
 using Business.Models.Entities.Reporting;
 using Business.Models.Exceptions;
@@ -32,12 +34,12 @@ public sealed class ReportsGetReportsTreeServiceTests : ReportsServiceTestsBase
 		});
 		if (generic)
 		{
-			var result = await Groups.GetTree();
+			TreeInfo result = await Groups.GetTree();
 			Assert.That(result.Elements.Single().Name, Is.EqualTo("Projected"));
 		}
 		else
 		{
-			var result = await Groups.GetReportsTree();
+			ReportTreeInfo result = await Groups.GetReportsTree();
 			Assert.That(result.Elements.Single().Name, Is.EqualTo("Projected"));
 		}
 		await Repo.DidNotReceiveWithAnyArgs().GetAll();

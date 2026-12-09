@@ -1,4 +1,5 @@
 using Business.Models.Constants;
+using Business.Models.Entities.Config;
 using NSubstitute;
 using Shared.Contracts.Config;
 using Business.Models.Entities.Synchronizations;
@@ -48,7 +49,7 @@ internal sealed class MasterTestStore : IDisposable
 		using ServiceProvider provider = CreateProvider();
 		using IServiceScope scope = provider.CreateScope();
 		IMasterUnitOfWork unit = OpenMaster(scope.ServiceProvider);
-		var config = (await unit.SystemConfigRepo.GetAll()).Single();
+		SystemConfig config = (await unit.SystemConfigRepo.GetAll()).Single();
 		config.MasterDatasetKey = "master";
 		config.CurrentRevision = revision;
 		unit.SystemConfigRepo.Update(config);

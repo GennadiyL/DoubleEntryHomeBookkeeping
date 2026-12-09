@@ -194,6 +194,7 @@ internal sealed class ReportResultView
 		Grid headerContent = new()
 		{
 			Width = _extent,
+			Margin = new Thickness(8, 0, 0, 0),
 			HorizontalAlignment = HorizontalAlignment.Left
 		};
 		headerContent.Children.Add(Row(Headers(), true, _settings.HeaderHeight, false, false, true));
@@ -269,6 +270,7 @@ internal sealed class ReportResultView
 		ScrollViewer content = new()
 		{
 			Content = repeater,
+			Margin = new Thickness(8, 0, 0, 0),
 			HorizontalScrollMode = ScrollMode.Enabled,
 			HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
 			VerticalScrollMode = ScrollMode.Enabled,

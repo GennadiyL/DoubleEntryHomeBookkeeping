@@ -3,6 +3,7 @@ using System.Text;
 using Business.Models.Enums;
 using Reporting.Contracts.Exceptions;
 using Reporting.Contracts.Services.Calculation;
+using Reporting.Contracts.Services.Definition;
 
 namespace Reporting.Impl.Operations.ReportCsv;
 
@@ -22,8 +23,8 @@ internal sealed class ReportCsvOperation : IReportCsvOperation
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		ArgumentNullException.ThrowIfNull(calculation);
-		var metadata = calculation.MetadataInfo;
-		var settings = calculation.SettingsInfo;
+		ReportMetadataInfo? metadata = calculation.MetadataInfo;
+		ReportSettingsInfo? settings = calculation.SettingsInfo;
 		if (settings is null || metadata is null || metadata.Type == ReportType.Undefined || !Enum.IsDefined(metadata.Type) ||
 			metadata.Grouping == ReportGrouping.Undefined || !Enum.IsDefined(metadata.Grouping) ||
 			metadata.Period == ReportPeriod.Undefined || !Enum.IsDefined(metadata.Period) || metadata.To is null ||

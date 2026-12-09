@@ -9,6 +9,7 @@ using NUnit.Framework;
 using Reporting.Contracts.Exceptions;
 using Reporting.Contracts.Services;
 using Reporting.Contracts.Services.Definition;
+using Reporting.Contracts.Services.Preparation;
 using Reporting.Contracts.Services.Reports;
 using Reporting.Impl;
 using Shared.Contracts;
@@ -103,7 +104,7 @@ public sealed class ReportHandlingPrepareServiceTests
 		_definition.MetadataInfo.Period = period;
 		_definition.MetadataInfo.HideEmptyPeriods = true;
 		SaveDefinition();
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.EstimatedPeriods, Is.EqualTo(61m / divisor));
 		Assert.That(result.RequiresConfirmation, Is.EqualTo(divisor == 1));
 		Assert.That(result.NoMatchingData, Is.False);
@@ -114,7 +115,7 @@ public sealed class ReportHandlingPrepareServiceTests
 	{
 		_input.To = _input.From!.Value.AddDays(60);
 		SaveDefinition();
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.RequiresConfirmation, Is.False);
 		Assert.That(result.EstimatedPeriods, Is.EqualTo(60));
 	}
@@ -125,7 +126,7 @@ public sealed class ReportHandlingPrepareServiceTests
 		_input.From = _input.To = null;
 		SaveDefinition();
 		string original = _report.Json;
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.EffectiveFrom, Is.EqualTo(DateOnly.FromDateTime(_first.ToLocalTime())));
 		Assert.That(result.EffectiveTo, Is.EqualTo(DateOnly.ParseExact("2026-12-05", "yyyy-MM-dd")));
 		Assert.That(_report.Json, Is.EqualTo(original));
@@ -137,7 +138,7 @@ public sealed class ReportHandlingPrepareServiceTests
 		_input.From = null;
 		_unit.TransactionEntryRepo.GetFirstConfirmedDate(Arg.Any<ICollection<Guid>>(), Arg.Any<CancellationToken>()).Returns((DateTime?)null);
 		SaveDefinition();
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.NoMatchingData, Is.True);
 		Assert.That(result.EffectiveFrom, Is.Null);
 		Assert.That(result.EstimatedPeriods, Is.Zero);
@@ -151,7 +152,7 @@ public sealed class ReportHandlingPrepareServiceTests
 		_definition.Category.IncludedGroupIds.Clear();
 		_definition.Category.IncludedGroupIds.Add(Guid.NewGuid());
 		SaveDefinition();
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.NoMatchingData, Is.True);
 		Assert.That(result.Warnings, Is.Not.Empty);
 		await _unit.TransactionEntryRepo.DidNotReceiveWithAnyArgs().GetFirstConfirmedDate(default!);
@@ -199,7 +200,7 @@ public sealed class ReportHandlingPrepareServiceTests
 		_input.From = null;
 		_unit.TransactionEntryRepo.GetFirstConfirmedDate(Arg.Any<ICollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(_first.AddYears(20));
 		SaveDefinition();
-		var result = await _service.Prepare(_input);
+		ReportPreparationInfo result = await _service.Prepare(_input);
 		Assert.That(result.NoMatchingData, Is.True);
 		Assert.That(result.EstimatedPeriods, Is.Zero);
 		Assert.That(result.RequiresConfirmation, Is.False);

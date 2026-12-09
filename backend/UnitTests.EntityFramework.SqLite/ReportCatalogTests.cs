@@ -3,9 +3,11 @@ using Business.Contracts.Services.Trees;
 using Business.Contracts.Services;
 using Business.Impl;
 using Business.Models.Constants;
+using Business.Models.Entities;
 using Business.Models.Entities.Reporting;
 using Business.Models.Enums;
 using DataAccess.Contracts;
+using DataAccess.Contracts.Dtos.Reporting;
 using DataAccess.EntityFramework;
 using DataAccess.EntityFramework.SqLite;
 using Microsoft.Data.Sqlite;
@@ -178,8 +180,8 @@ public sealed class ReportCatalogTests
 		using (IServiceScope scope = _provider.CreateScope())
 		{
 			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
-			var groups = await unit.ReportGroupRepo.GetHierarchy();
-			var elements = await unit.ReportRepo.GetGroupAssignments();
+			List<(Guid Id, Guid ParentId)> groups = await unit.ReportGroupRepo.GetHierarchy();
+			List<(Guid Id, Guid GroupId)> elements = await unit.ReportRepo.GetGroupAssignments();
 			Assert.That(groups, Does.Contain((RootsIds.ReportGroupId, RootsIds.ReportGroupId)));
 			Assert.That(groups, Does.Contain((groupId, RootsIds.ReportGroupId)));
 			Assert.That(groups.Any(item => item.Id == deletedGroupId), Is.False);
@@ -242,7 +244,7 @@ public sealed class ReportCatalogTests
 				new List<Guid?> { categoryId },
 				new List<Guid?> { Guid.NewGuid() },
 				new List<Guid?> { null }), Is.Empty);
-			var account = (await unit.AccountRepo.GetById(accountId))!;
+			Account account = (await unit.AccountRepo.GetById(accountId))!;
 			account.DeleteRevision = 0;
 			unit.AccountRepo.Update(account);
 			await unit.SaveChanges();
@@ -293,28 +295,28 @@ public sealed class ReportCatalogTests
 		{
 			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
 			List<Guid> ids = [accountId, emptyAccountId];
-			var accounts = await unit.AccountRepo.GetForReport(
+			List<ReportAccountInfo> accounts = await unit.AccountRepo.GetForReport(
 				null,
 				new List<Guid?> { null },
 				null);
 			Assert.That(accounts.Single(account => account.AccountId == accountId).CurrencyId, Is.EqualTo(currencyId));
-			var opening = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date.AddDays(2));
+			List<ReportAccountBalanceInfo> opening = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date.AddDays(2));
 			Assert.That(opening.Single(account => account.AccountId == accountId).Amount, Is.EqualTo(4));
 			Assert.That(opening.Single(account => account.AccountId == emptyAccountId).Amount, Is.Zero);
-			var before = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date);
+			List<ReportAccountBalanceInfo> before = await unit.TransactionEntryRepo.GetOpeningForReport(ids, date);
 			Assert.That(before.All(account => account.Amount == 0), Is.True);
-			var entries = await unit.TransactionEntryRepo.GetEntriesForReport(
+			List<ReportEntryInfo> entries = await unit.TransactionEntryRepo.GetEntriesForReport(
 				ids,
 				date,
 				date.AddDays(2));
 			Assert.That(entries.Select(entry => entry.CumulativeAmount), Is.EqualTo(new decimal[] { 1, 2, 3, 4 }));
 			Assert.That(entries.All(entry => entry.Amount == 1 && entry.Rate == 2), Is.True);
-			var excluded = await unit.TransactionEntryRepo.GetEntriesForReport(
+			List<ReportEntryInfo> excluded = await unit.TransactionEntryRepo.GetEntriesForReport(
 				ids,
 				date.AddDays(-1),
 				date);
 			Assert.That(excluded, Is.Empty);
-			var rates = await unit.CurrencyRateRepo.GetForReport(new List<Guid> { currencyId }, DateOnly.FromDateTime(date));
+			ICollection<CurrencyRate> rates = await unit.CurrencyRateRepo.GetForReport(new List<Guid> { currencyId }, DateOnly.FromDateTime(date));
 			Assert.That(rates, Is.Not.Empty);
 			Assert.That(rates.All(rate => rate.CurrencyId == currencyId && rate.DeleteRevision == null && rate.Date <= DateOnly.FromDateTime(date)), Is.True);
 		}

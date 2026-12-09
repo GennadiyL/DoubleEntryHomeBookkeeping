@@ -152,7 +152,16 @@ public sealed partial class TreeGridRowPresenter : UserControl
 		_expander.Click += (_, _) => _node.IsExpanded = !_node.IsExpanded;
 		_expander.DoubleTapped += StopDoubleTap;
 		_nameArea.Children.Add(_expander);
-		_check = new CheckBox { MinWidth = 0, MinHeight = 0, Height = Math.Min(24, _owner.RowHeight), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0), IsThreeState = true };
+		_check = new CompactCheckBox
+		{
+			MinWidth = 0,
+			MinHeight = 0,
+			Height = _owner.RowHeight,
+			Padding = new Thickness(0),
+			VerticalAlignment = VerticalAlignment.Center,
+			Margin = new Thickness(4, 0, 8, 0),
+			IsThreeState = true
+		};
 		_check.Click += (_, _) =>
 		{
 			_owner.ToggleCheck(_node);

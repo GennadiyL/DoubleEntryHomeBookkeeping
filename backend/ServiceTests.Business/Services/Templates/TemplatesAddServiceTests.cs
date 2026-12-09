@@ -63,7 +63,8 @@ public sealed class TemplatesAddServiceTests : TemplatesServiceTestsBase
 	public void Add_RejectsBlankName(string? name)
 	{
 		Param.Name = name!;
-		Assert.ThrowsAsync<InvalidElementException>(async () => await Service.Add(Param));
+		InvalidElementException? exception = Assert.ThrowsAsync<InvalidElementException>(async () => await Service.Add(Param));
+		Assert.That(exception!.Message, Is.EqualTo("An element name is required."));
 		AssertNoWrites();
 	}
 

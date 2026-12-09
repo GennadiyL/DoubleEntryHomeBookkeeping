@@ -116,7 +116,7 @@ public sealed class ReportHandlingConvertToDefinitionServiceTests
 	[Test]
 	public void MalformedJson_PreservesSerializerCause()
 	{
-		var exception = Assert.ThrowsAsync<InvalidReportDefinitionException>(async () => await _service.ConvertToDefinition("{"));
+		InvalidReportDefinitionException? exception = Assert.ThrowsAsync<InvalidReportDefinitionException>(async () => await _service.ConvertToDefinition("{"));
 		Assert.That(exception!.InnerException, Is.InstanceOf<JsonException>());
 	}
 

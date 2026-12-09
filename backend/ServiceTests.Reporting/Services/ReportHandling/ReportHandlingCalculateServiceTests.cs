@@ -157,9 +157,9 @@ public sealed class ReportHandlingCalculateServiceTests
 	[Test]
 	public async Task Turnover_UsesHistoricalBaseAmountsAndSupportingCurrencyBalances()
 	{
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables.Count, Is.EqualTo(2));
-		var rows = result.Tables[0].Rows;
+		List<ReportRowInfo> rows = result.Tables[0].Rows;
 		ReportRowType[] expectedTypes = [ReportRowType.OpeningBalance, ReportRowType.Period, ReportRowType.Period, ReportRowType.TotalTurnover, ReportRowType.ClosingBalance];
 		Assert.That(rows.Select(row => row.Type), Is.EqualTo(expectedTypes));
 		Assert.That(rows.Select(row => row.Amounts[0].Amount), Is.EqualTo(new decimal[] { 70, 147, 0, 147, 217 }));
@@ -179,8 +179,8 @@ public sealed class ReportHandlingCalculateServiceTests
 	{
 		_definition.MetadataInfo.Type = ReportType.Balance;
 		_definition.MetadataInfo.HideEmptyPeriods = true;
-		var result = await Calculate();
-		var rows = result.Tables[0].Rows;
+		ReportCalculationInfo result = await Calculate();
+		List<ReportRowInfo> rows = result.Tables[0].Rows;
 		Assert.That(rows.Select(row => row.Amounts[0].Amount), Is.EqualTo(new decimal[] { 70, 217, 217 }));
 		Assert.That(rows.Select(row => row.BaseAmount), Is.EqualTo(new decimal?[] { 2800, 9331, 9765 }));
 		Assert.That(rows.All(row => row.Start == null), Is.True);
@@ -194,7 +194,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_definition.MetadataInfo.HideEmptyPeriods = true;
 		_entries.Add(new() { AccountId = _secondAccount, DateTime = Utc("2026-10-05"), Amount = 10, Rate = 1, CumulativeAmount = 10 });
 		_entries.Add(new() { AccountId = _secondAccount, DateTime = Utc("2026-10-05"), Amount = -10, Rate = 1, CumulativeAmount = 0 });
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables.Count, Is.EqualTo(3));
 		Assert.That(result.Tables[0].ClassificationId, Is.EqualTo(_secondCategory));
 		Assert.That(result.Tables[0].Rows.Count, Is.EqualTo(4));
@@ -208,7 +208,7 @@ public sealed class ReportHandlingCalculateServiceTests
 	{
 		_entries.Clear();
 		_definition.MetadataInfo.HideEmptyPeriods = true;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables[0].Rows.Select(row => row.Type), Is.EqualTo(new[] { ReportRowType.OpeningBalance, ReportRowType.TotalTurnover, ReportRowType.ClosingBalance }));
 		Assert.That(result.Tables[0].Rows[^1].Amounts[0].Amount, Is.EqualTo(70));
 	}
@@ -226,7 +226,7 @@ public sealed class ReportHandlingCalculateServiceTests
 			{
 				new() { CurrencyId = _usd, Currency = null!, Date = Date("1970-01-01"), Rate = 0.5m }
 			});
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables.Count, Is.EqualTo(3));
 		Assert.That(result.Tables[^1].Rows[0].Amounts[0].Amount, Is.EqualTo(0.02m));
 		Assert.That(result.Tables[^1].Rows[0].BaseAmount, Is.Zero);
@@ -239,7 +239,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_entries[0].Rate = _entries[1].Rate = 0.5m;
 		_entries[0].CumulativeAmount = 70.01m;
 		_entries[1].CumulativeAmount = 70.02m;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables[0].Rows[1].BaseAmount, Is.Zero);
 		Assert.That(result.Tables[0].Rows[^1].Amounts[0].Amount, Is.EqualTo(70.02m));
 	}
@@ -260,8 +260,8 @@ public sealed class ReportHandlingCalculateServiceTests
 		_definition.MetadataInfo.Period = period;
 		_input.From = Date(from);
 		_input.To = Date(to);
-		var result = await Calculate();
-		var rows = result.Tables[0].Rows.Where(row => row.Type == ReportRowType.Period).ToList();
+		ReportCalculationInfo result = await Calculate();
+		List<ReportRowInfo> rows = result.Tables[0].Rows.Where(row => row.Type == ReportRowType.Period).ToList();
 		Assert.That(rows.Count, Is.EqualTo(count));
 		Assert.That(rows[0].Start, Is.EqualTo(Date(from)));
 		Assert.That(rows[0].End, Is.EqualTo(Date(firstEnd)));
@@ -278,7 +278,7 @@ public sealed class ReportHandlingCalculateServiceTests
 	{
 		_input.From = _input.To = null;
 		_opening[0].Amount = 0;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.MetadataInfo.From, Is.EqualTo(Date("2026-08-20")));
 		Assert.That(result.MetadataInfo.To, Is.EqualTo(Date("2026-10-31")));
 		Assert.That(_definition.MetadataInfo.From, Is.Null);
@@ -289,7 +289,7 @@ public sealed class ReportHandlingCalculateServiceTests
 	{
 		_input.From = null;
 		_unit.TransactionEntryRepo.GetFirstConfirmedDate(Arg.Any<ICollection<Guid>>(), Arg.Any<CancellationToken>()).Returns((DateTime?)null);
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.MetadataInfo.From, Is.Null);
 		Assert.That(result.Tables, Is.Empty);
 		Assert.That(result.Rates, Is.Empty);
@@ -302,7 +302,7 @@ public sealed class ReportHandlingCalculateServiceTests
 	{
 		_entries.Clear();
 		_opening[0].Amount = 0;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables, Is.Empty);
 		Assert.That(result.Rates, Is.Empty);
 	}
@@ -315,7 +315,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_accounts[0].CurrencyId = _accounts[1].CurrencyId = _baseCurrency;
 		_opening[1].Amount = 5;
 		_definition.MetadataInfo.Type = ReportType.Balance;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Currencies.Single().IsBase, Is.True);
 		Assert.That(result.Tables[0].Label, Is.EqualTo("Unassigned"));
 		Assert.That(result.Tables[^1].Rows[0].BaseAmount, Is.EqualTo(75));
@@ -345,7 +345,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_input.To = Date("2026-10-15");
 		_entries.RemoveAt(0);
 		_opening[0].Amount = 170;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Rates.Select(row => row.Date), Is.EqualTo(new[] { Date("2026-09-14"), Date("2026-09-30"), Date("2026-10-15") }));
 		Assert.That(result.Rates.Select(row => row.Rates.Single().Rate), Is.EqualTo(new decimal[] { 40, 43, 43 }));
 		Assert.That(result.Tables[0].Rows.Select(row => row.BaseAmount), Is.EqualTo(new decimal?[] { 6800, 9331, 9331 }));
@@ -363,7 +363,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_unit.ProjectGroupRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new List<ProjectGroup> { new() { Id = _root, ParentId = _root, Name = "Root" } });
 		_unit.CorrespondentRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new List<Correspondent> { new() { Id = _category, GroupId = _root, Name = "Current correspondent" } });
 		_unit.ProjectRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new List<Project> { new() { Id = _category, GroupId = _root, Name = "Current project" } });
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables.Count, Is.EqualTo(2));
 		Assert.That(result.Tables[0].Rows[0].Amounts[0].Amount, Is.EqualTo(75));
 		Assert.That(result.Tables[0].Label, Is.EqualTo(grouping == ReportGrouping.Project ? "Current project" : "Current correspondent"));
@@ -379,7 +379,7 @@ public sealed class ReportHandlingCalculateServiceTests
 		_opening[0].Amount = 1;
 		_opening[1].Amount = -40;
 		_definition.MetadataInfo.Type = ReportType.Balance;
-		var result = await Calculate();
+		ReportCalculationInfo result = await Calculate();
 		Assert.That(result.Tables.Count, Is.EqualTo(2));
 		Assert.That(result.Tables[0].Rows[0].BaseAmount, Is.Zero);
 		Assert.That(result.Tables[0].Rows[0].Amounts.Select(amount => amount.Amount), Is.EqualTo(new decimal[] { 1, -40 }));

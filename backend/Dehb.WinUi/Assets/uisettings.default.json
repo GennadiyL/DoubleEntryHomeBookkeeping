@@ -5,7 +5,7 @@
   "reportResult": {
     "width": 1120, "height": 800,
     "headerHeight": 32, "footerHeight": 64,
-    "rowHeight": 28, "fontSize": 14,
+    "rowHeight": 24, "fontSize": 14,
     "columns": { "date": 140, "amount": 140 },
     "metadataBackgroundColor": "#E0E0E0",
     "contentBackgroundColor": "#F5F5F5",

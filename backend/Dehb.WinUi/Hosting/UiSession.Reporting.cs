@@ -62,8 +62,8 @@ internal sealed partial class UiSession
 		ComboBox type = ReportCombo(definition.MetadataInfo.Type);
 		ComboBox grouping = ReportCombo(definition.MetadataInfo.Grouping);
 		ComboBox period = ReportCombo(definition.MetadataInfo.Period);
-		ReportDateField from = new(definition.MetadataInfo.From, window.Error);
-		ReportDateField to = new(definition.MetadataInfo.To, window.Error);
+		ReportDateField from = new(definition.MetadataInfo.From, window.Error, () => Host.SharedContext.DateTimeService.Today);
+		ReportDateField to = new(definition.MetadataInfo.To, window.Error, () => Host.SharedContext.DateTimeService.Today);
 		CheckBox hide = new()
 		{
 			Content = "Hide empty periods",
@@ -203,8 +203,8 @@ internal sealed partial class UiSession
 			runner.Error.MaxLines = 2;
 			runner.Error.TextTrimming = TextTrimming.CharacterEllipsis;
 			runner.Error.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => ToolTipService.SetToolTip(runner.Error, runner.Error.Text));
-			ReportDateField from = new(definition.MetadataInfo.From, runner.Error);
-			ReportDateField to = new(definition.MetadataInfo.To, runner.Error);
+			ReportDateField from = new(definition.MetadataInfo.From, runner.Error, () => Host.SharedContext.DateTimeService.Today);
+			ReportDateField to = new(definition.MetadataInfo.To, runner.Error, () => Host.SharedContext.DateTimeService.Today);
 			runner.Fields.Spacing = 8;
 			runner.Fields.Children.Add(ReportField("From", from));
 			runner.Fields.Children.Add(ReportField("To", to));

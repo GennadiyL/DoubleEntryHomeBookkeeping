@@ -24,10 +24,10 @@ internal sealed class ReportSelectionOperation : IReportSelectionOperation
 		HashSet<Guid> included = new(selection.IncludedGroupIds);
 		HashSet<Guid> excluded = new(selection.ExcludedGroupIds);
 		Dictionary<Guid, bool> states = new();
-		var children = groups.Where(group => group.Id != group.ParentId).ToLookup(group => group.ParentId);
+		ILookup<Guid, (Guid Id, Guid ParentId)> children = groups.Where(group => group.Id != group.ParentId).ToLookup(group => group.ParentId);
 		Queue<(Guid Id, bool Inherited)> pending = new(groups.Where(group => group.Id == group.ParentId)
 			.Select(group => (group.Id, selection.All)));
-		while (pending.TryDequeue(out var group))
+		while (pending.TryDequeue(out (Guid Id, bool Inherited) group))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			bool selected = included.Contains(group.Id) || (!excluded.Contains(group.Id) && group.Inherited);
@@ -35,7 +35,7 @@ internal sealed class ReportSelectionOperation : IReportSelectionOperation
 			{
 				throw new InvalidReportDefinitionException("The classification hierarchy contains duplicate group identities.");
 			}
-			foreach (var child in children[group.Id])
+			foreach ((Guid Id, Guid ParentId) child in children[group.Id])
 			{
 				pending.Enqueue((child.Id, selected));
 			}
@@ -47,7 +47,7 @@ internal sealed class ReportSelectionOperation : IReportSelectionOperation
 		included = new(selection.IncludedElementIds);
 		excluded = new(selection.ExcludedElementIds);
 		List<Guid?> result = new();
-		foreach (var element in elements)
+		foreach ((Guid Id, Guid GroupId) element in elements)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			if (!states.TryGetValue(element.GroupId, out bool inherited))

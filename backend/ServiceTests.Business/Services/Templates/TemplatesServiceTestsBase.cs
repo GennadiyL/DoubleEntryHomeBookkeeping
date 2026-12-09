@@ -41,7 +41,7 @@ public abstract class TemplatesServiceTestsBase
 	protected List<TemplateEntry> Entries { get; private set; } = null!;
 	protected DateTime Now { get; } = new(2026, 10, 2, 23, 30, 0, DateTimeKind.Utc);
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 
 	[SetUp]
 	public void SetUp()
@@ -62,7 +62,7 @@ public abstract class TemplatesServiceTestsBase
 		services.AddScoped<IDateTimeService>(_ => clock);
 		services.AddScoped<IAppUnitOfWork>(_ => UnitOfWork);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		Service = _scope.ServiceProvider.GetRequiredService<ITemplateService>();
 		Group = new TemplateGroup { Id = Guid.NewGuid(), Name = "Group" };
 		GroupRepository.GetWithContentsById(Group.Id, Arg.Any<CancellationToken>()).Returns(Group);
@@ -85,10 +85,10 @@ public abstract class TemplatesServiceTestsBase
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope.Dispose();
-		_provider.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	protected Template AddSibling(string name, int order)

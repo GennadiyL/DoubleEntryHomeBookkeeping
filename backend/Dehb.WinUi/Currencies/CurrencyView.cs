@@ -71,6 +71,7 @@ internal sealed partial class CurrencyView : UserControl
 		Grid.SetColumn(ratePanel, 1);
 		grid.Children.Add(ratePanel);
 		Content = grid;
+		EditorToolTips.Attach(_owner, grid, () => IsLoaded && IsEnabled);
 		bool ratesFocusedLast = false;
 		_rates.GotFocus += (_, _) => ratesFocusedLast = true;
 		_currencies.GotFocus += (_, _) => ratesFocusedLast = false;
@@ -153,7 +154,7 @@ internal sealed partial class CurrencyView : UserControl
 			button.HorizontalContentAlignment = HorizontalAlignment.Center;
 			button.VerticalContentAlignment = VerticalAlignment.Center;
 			button.Content = icon;
-			ToolTipService.SetToolTip(button, GridCommands.Hint(label));
+			EditorToolTips.SetHint(button, GridCommands.Hint(label));
 			AutomationProperties.SetName(button, label);
 			button.RegisterPropertyChangedCallback(IsEnabledProperty, (_, _) => icon.Source = button.IsEnabled ? enabled : disabled);
 		}

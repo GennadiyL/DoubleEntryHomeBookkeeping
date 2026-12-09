@@ -1,4 +1,6 @@
 using Business.Models.Entities;
+using Business.Models.Entities.Config;
+using Business.Models.Entities.Reporting;
 using Business.Models.Enums;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
@@ -54,18 +56,18 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		{
 			throw new InvalidReportDefinitionException("The report start date must not follow its end date.");
 		}
-		var report = await _unit.ReportRepo.GetById(command.ReportId, cancellationToken);
+		Report? report = await _unit.ReportRepo.GetById(command.ReportId, cancellationToken);
 		if (report is null || report.DeleteRevision.HasValue)
 		{
 			throw new ElementNotFoundException("The report does not exist or is deleted.");
 		}
 		ReportDefinitionInfo definition = await _convert.ConvertToDefinition(report.Json, cancellationToken);
-		var configs = await _unit.SystemConfigRepo.GetAll(cancellationToken);
+		ICollection<SystemConfig> configs = await _unit.SystemConfigRepo.GetAll(cancellationToken);
 		if (configs.Count != 1)
 		{
 			throw new InvalidOperationException("The System configuration singleton is missing or invalid.");
 		}
-		var config = configs.Single();
+		SystemConfig config = configs.Single();
 		if (config.BaseCurrencyId == Guid.Empty || config.AmountPrecision is < 0 or > 4 || config.RatePrecision is < 0 or > 4)
 		{
 			throw new InvalidOperationException("The report currency or precision configuration is invalid.");
@@ -99,7 +101,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 				cancellationToken);
 		HashSet<Guid> currencyIds = accounts.Select(account => account.CurrencyId).ToHashSet();
 		currencyIds.Add(config.BaseCurrencyId);
-		var currencies = await _unit.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unit.CurrencyRepo.GetAll(cancellationToken);
 		foreach (Currency currency in currencies.Where(currency => currency.DeleteRevision == null && currencyIds.Contains(currency.Id))
 			.OrderBy(currency => currency.Order).ThenBy(currency => currency.Id))
 		{
@@ -121,23 +123,23 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		DateOnly from = result.MetadataInfo.From!.Value;
 		DateTime start = Midnight(from);
 		DateTime? before = to == DateOnly.MaxValue ? null : Midnight(to.AddDays(1));
-		var opening = await _unit.TransactionEntryRepo.GetOpeningForReport(
+		List<ReportAccountBalanceInfo> opening = await _unit.TransactionEntryRepo.GetOpeningForReport(
 			accountIds,
 			start,
 			cancellationToken);
-		var entries = await _unit.TransactionEntryRepo.GetEntriesForReport(
+		List<ReportEntryInfo> entries = await _unit.TransactionEntryRepo.GetEntriesForReport(
 			accountIds,
 			start,
 			before,
 			cancellationToken);
-		var periods = CreatePeriods(
+		List<(DateOnly Start, DateOnly End)> periods = CreatePeriods(
 			from,
 			to,
 			result.MetadataInfo.Period,
 			cancellationToken);
 		DateOnly openingDate = from == DateOnly.MinValue ? from : from.AddDays(-1);
 		Dictionary<(Guid CurrencyId, DateOnly Date), decimal> rates = new();
-		var byAccount = accounts.ToDictionary(account => account.AccountId);
+		Dictionary<Guid, ReportAccountInfo> byAccount = accounts.ToDictionary(account => account.AccountId);
 		Guid Key(ReportAccountInfo account) => (result.MetadataInfo.Grouping switch
 		{
 			ReportGrouping.Category => account.CategoryId,
@@ -145,10 +147,10 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 			ReportGrouping.Project => account.ProjectId,
 			_ => throw new InvalidReportDefinitionException("The report grouping is invalid.")
 		}) ?? Guid.Empty;
-		var entryGroups = entries.ToLookup(entry => Key(byAccount[entry.AccountId]));
-		var openingByAccount = opening.ToDictionary(balance => balance.AccountId, balance => balance.Amount);
-		var included = accounts.GroupBy(Key).Where(group => entryGroups[group.Key].Any() ||
-			group.GroupBy(account => account.CurrencyId).Any(currency => currency.Sum(account => openingByAccount.GetValueOrDefault(account.AccountId)) != 0m)).ToList();
+		ILookup<Guid, ReportEntryInfo> entryGroups = entries.ToLookup(entry => Key(byAccount[entry.AccountId]));
+		Dictionary<Guid, decimal> openingByAccount = opening.ToDictionary(balance => balance.AccountId, balance => balance.Amount);
+		List<IGrouping<Guid, ReportAccountInfo>> included = accounts.GroupBy(Key).Where(group => entryGroups[group.Key].Any() ||
+		                                                                                         group.GroupBy(account => account.CurrencyId).Any(currency => currency.Sum(account => openingByAccount.GetValueOrDefault(account.AccountId)) != 0m)).ToList();
 		if (included.Count == 0)
 		{
 			result.Warnings.Add("No matching data.");
@@ -161,9 +163,9 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 				new[] { openingDate }.Concat(periods.Select(period => period.End)).ToList(),
 				cancellationToken);
 		}
-		var labels = await GetLabels(result.MetadataInfo.Grouping, cancellationToken);
-		var order = labels.Select((label, index) => (label.Id, index)).ToDictionary(item => item.Id, item => item.index);
-		foreach (var group in included.OrderBy(group => group.Key == Guid.Empty ? -1 : order.GetValueOrDefault(group.Key, int.MaxValue)))
+		List<(Guid Id, string Name)> labels = await GetLabels(result.MetadataInfo.Grouping, cancellationToken);
+		Dictionary<Guid, int> order = labels.Select((label, index) => (label.Id, index)).ToDictionary(item => item.Id, item => item.index);
+		foreach (IGrouping<Guid, ReportAccountInfo> group in included.OrderBy(group => group.Key == Guid.Empty ? -1 : order.GetValueOrDefault(group.Key, int.MaxValue)))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			string label = group.Key == Guid.Empty ? "Unassigned" : labels.FirstOrDefault(label => label.Id == group.Key).Name
@@ -225,11 +227,11 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		CancellationToken cancellationToken)
 	{
 		List<Guid> ids = result.Currencies.Where(currency => !currency.IsBase).Select(currency => currency.CurrencyId).ToList();
-		var source = ids.Count == 0 ? new List<CurrencyRate>() : await _unit.CurrencyRateRepo.GetForReport(
+		ICollection<CurrencyRate> source = ids.Count == 0 ? new List<CurrencyRate>() : await _unit.CurrencyRateRepo.GetForReport(
 			ids,
 			dates[^1],
 			cancellationToken);
-		var byCurrency = source.GroupBy(rate => rate.CurrencyId)
+		Dictionary<Guid, CurrencyRate[]> byCurrency = source.GroupBy(rate => rate.CurrencyId)
 			.ToDictionary(group => group.Key, group => group.OrderBy(rate => rate.Date).ToArray());
 		Dictionary<Guid, int> positions = ids.ToDictionary(id => id, _ => -1);
 		Dictionary<(Guid, DateOnly), decimal> resultRates = new();
@@ -237,7 +239,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			ReportRateRowInfo row = new() { Date = date };
-			foreach (var currency in result.Currencies)
+			foreach (ReportCurrencyInfo currency in result.Currencies)
 			{
 				decimal rate = 1m;
 				if (!currency.IsBase)
@@ -282,10 +284,10 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		Dictionary<(Guid CurrencyId, DateOnly Date), decimal> rates,
 		CancellationToken cancellationToken)
 	{
-		var accountCurrencies = accounts.ToDictionary(account => account.AccountId, account => account.CurrencyId);
-		var balances = accounts.ToDictionary(account => account.AccountId, account => opening.GetValueOrDefault(account.AccountId));
+		Dictionary<Guid, Guid> accountCurrencies = accounts.ToDictionary(account => account.AccountId, account => account.CurrencyId);
+		Dictionary<Guid, decimal> balances = accounts.ToDictionary(account => account.AccountId, account => opening.GetValueOrDefault(account.AccountId));
 		Dictionary<Guid, decimal> amounts = result.Currencies.ToDictionary(currency => currency.CurrencyId, _ => 0m);
-		foreach (var account in accounts)
+		foreach (ReportAccountInfo account in accounts)
 		{
 			amounts[account.CurrencyId] += balances[account.AccountId];
 		}
@@ -304,7 +306,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		Dictionary<Guid, decimal> total = result.Currencies.ToDictionary(currency => currency.CurrencyId, _ => 0m);
 		decimal totalBase = 0m;
 		int next = 0;
-		foreach (var period in periods)
+		foreach ((DateOnly Start, DateOnly End) period in periods)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			DateTime? before = period.End == DateOnly.MaxValue ? null : Midnight(period.End.AddDays(1));
@@ -314,7 +316,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 			while (next < entries.Count && (!before.HasValue || entries[next].DateTime < before.Value))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				var entry = entries[next++];
+				ReportEntryInfo entry = entries[next++];
 				Guid currency = accountCurrencies[entry.AccountId];
 				amounts[currency] += entry.CumulativeAmount - balances[entry.AccountId];
 				balances[entry.AccountId] = entry.CumulativeAmount;
@@ -327,7 +329,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 						MidpointRounding.ToEven);
 				}
 			}
-			foreach (var currency in result.Currencies)
+			foreach (ReportCurrencyInfo currency in result.Currencies)
 			{
 				total[currency.CurrencyId] += movement[currency.CurrencyId];
 			}
@@ -366,7 +368,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 	private ReportRowInfo CreateRow(ReportCalculationInfo result, Dictionary<Guid, decimal> amounts)
 	{
 		ReportRowInfo row = new();
-		foreach (var currency in result.Currencies)
+		foreach (ReportCurrencyInfo currency in result.Currencies)
 		{
 			row.Amounts.Add(new ReportAmountInfo { CurrencyId = currency.CurrencyId, Amount = amounts[currency.CurrencyId] });
 		}
@@ -397,15 +399,15 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 				_ => "All Projects"
 			}
 		};
-		foreach (var group in result.Tables.SelectMany(table => table.Rows).GroupBy(row => (row.Type, row.Start, row.End))
+		foreach (IGrouping<(ReportRowType Type, DateOnly? Start, DateOnly? End), ReportRowInfo> group in result.Tables.SelectMany(table => table.Rows).GroupBy(row => (row.Type, row.Start, row.End))
 			.OrderBy(group => group.Key.Type).ThenBy(group => group.Key.End))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			ReportRowInfo row = new() { Type = group.Key.Type, Start = group.Key.Start, End = group.Key.End };
 			row.BaseAmount = group.First().BaseAmount.HasValue ? group.Sum(item => item.BaseAmount!.Value) : null;
-			var amounts = group.SelectMany(item => item.Amounts).GroupBy(amount => amount.CurrencyId)
+			Dictionary<Guid, decimal> amounts = group.SelectMany(item => item.Amounts).GroupBy(amount => amount.CurrencyId)
 				.ToDictionary(currency => currency.Key, currency => currency.Sum(amount => amount.Amount));
-			foreach (var currency in result.Currencies)
+			foreach (ReportCurrencyInfo currency in result.Currencies)
 			{
 				row.Amounts.Add(new ReportAmountInfo { CurrencyId = currency.CurrencyId, Amount = amounts[currency.CurrencyId] });
 			}
@@ -439,8 +441,8 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 					.Select(item => (item.Id, item.GroupId, item.Order, item.Name)).ToList();
 				break;
 		}
-		var children = groups.Where(group => group.Id != group.ParentId).OrderBy(group => group.Order).ThenBy(group => group.Id).ToLookup(group => group.ParentId);
-		var members = elements.OrderBy(element => element.Order).ThenBy(element => element.Id).ToLookup(element => element.GroupId);
+		ILookup<Guid, (Guid Id, Guid ParentId, int Order)> children = groups.Where(group => group.Id != group.ParentId).OrderBy(group => group.Order).ThenBy(group => group.Id).ToLookup(group => group.ParentId);
+		ILookup<Guid, (Guid Id, Guid GroupId, int Order, string Name)> members = elements.OrderBy(element => element.Order).ThenBy(element => element.Id).ToLookup(element => element.GroupId);
 		List<(Guid, string)> result = new();
 		HashSet<Guid> visited = new();
 		void Visit(Guid id)
@@ -450,13 +452,13 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 			{
 				throw new InvalidOperationException("The classification hierarchy contains a cycle.");
 			}
-			foreach (var child in children[id])
+			foreach ((Guid Id, Guid ParentId, int Order) child in children[id])
 			{
 				Visit(child.Id);
 			}
 			result.AddRange(members[id].Select(element => (element.Id, element.Name)));
 		}
-		foreach (var root in groups.Where(group => group.Id == group.ParentId).OrderBy(group => group.Order).ThenBy(group => group.Id))
+		foreach ((Guid Id, Guid ParentId, int Order) root in groups.Where(group => group.Id == group.ParentId).OrderBy(group => group.Order).ThenBy(group => group.Id))
 		{
 			Visit(root.Id);
 		}

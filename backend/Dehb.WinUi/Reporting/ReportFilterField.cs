@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Reporting.Contracts.Services.Definition;
 using Windows.Graphics;
 using Windows.System;
+using WinUi.Controls;
 using WinUi.Controls.TreeGridControl;
 
 namespace Dehb.WinUi.Reporting;
@@ -95,14 +96,18 @@ internal sealed partial class ReportFilterField : Grid
 			nodes[element.GroupId].Children.Add(node);
 		}
 		tree.ItemsSource.Add(nodes[model.RootId]);
-		CheckBox all = new()
+		CheckBox all = new CompactCheckBox
 		{
 			Content = "All",
+			MinHeight = 0,
+			Height = Ui.RowHeight,
 			IsThreeState = true
 		};
-		CheckBox unassigned = new()
+		CheckBox unassigned = new CompactCheckBox
 		{
-			Content = "Unassigned"
+			Content = "Unassigned",
+			MinHeight = 0,
+			Height = Ui.RowHeight
 		};
 		void Update()
 		{

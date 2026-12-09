@@ -1,3 +1,4 @@
+using Business.Models.Entities.Reporting;
 using Reporting.Impl.Operations.ReportSelection;
 using Business.Models.Enums;
 using Business.Models.Exceptions;
@@ -53,7 +54,7 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 		{
 			throw new InvalidReportDefinitionException("The report start date must not follow its end date.");
 		}
-		var report = await _unitOfWork.ReportRepo.GetById(command.ReportId, cancellationToken);
+		Report? report = await _unitOfWork.ReportRepo.GetById(command.ReportId, cancellationToken);
 		if (report is null || report.DeleteRevision.HasValue)
 		{
 			throw new ElementNotFoundException("The report does not exist or is deleted.");
