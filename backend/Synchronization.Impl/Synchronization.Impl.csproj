@@ -19,5 +19,8 @@
 		<ProjectReference Include="..\Shared.Contracts\Shared.Contracts.csproj" />
 	</ItemGroup>
 
-    <ItemGroup><InternalsVisibleTo Include="UnitTests.Synchronization" /></ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="UnitTests.Synchronization" />
+        <InternalsVisibleTo Include="UnitTests.EntityFramework.SqLite" />
+    </ItemGroup>
 </Project>

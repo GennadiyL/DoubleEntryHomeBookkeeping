@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shared.Impl;
 using NUnit.Framework;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Owns isolated persistent and temporary roots for Master integration tests.

@@ -23,7 +23,7 @@ using NUnit.Framework;
 using Shared.Impl;
 using Master.Impl.Operations.MasterStorage;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Verifies Master submission orchestration against the production SQLite DAL.

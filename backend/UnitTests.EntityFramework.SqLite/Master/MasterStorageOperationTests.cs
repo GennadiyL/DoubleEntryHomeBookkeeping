@@ -10,7 +10,7 @@ using NUnit.Framework;
 using NSubstitute;
 using Shared.Contracts.Storage;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Verifies publication and cleanup through the common storage operation.

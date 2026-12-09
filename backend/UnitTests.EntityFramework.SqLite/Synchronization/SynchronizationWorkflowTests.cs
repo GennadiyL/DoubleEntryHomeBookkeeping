@@ -22,7 +22,7 @@ using Synchronization.Impl;
 using Synchronization.Impl.Adapters;
 using Exchange.Models.Synchronizations;
 
-namespace UnitTests.Synchronization;
+namespace UnitTests.EntityFramework.SqLite.Synchronization;
 
 /// <summary>
 /// Exercises the Local workflow against independent production SQLite databases.

@@ -18,7 +18,7 @@ using Shared.Contracts;
 using Shared.Contracts.Storage;
 using Shared.Impl;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Verifies acknowledgement persistence using the production SQLite database.

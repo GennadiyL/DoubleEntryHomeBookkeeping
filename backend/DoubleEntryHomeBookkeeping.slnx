@@ -66,6 +66,8 @@
     <Project Path="IntegrationTests/IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/Tests/ServiceTests/">
+    <Project Path="ServiceTests.Master/ServiceTests.Master.csproj" />
+    <Project Path="ServiceTests.Synchronization/ServiceTests.Synchronization.csproj" />
     <Project Path="ServiceTests.Business/ServiceTests.Business.csproj" />
     <Project Path="ServiceTests.Reporting/ServiceTests.Reporting.csproj" />
   </Folder>

@@ -13,5 +13,6 @@ public static class SharedMockFactory
 {
 	public static MockDateTimeService DateTimeService => new ();
 	public static MockFileService FileService => new (new MockDateTimeService());
+	public static MockStreamFileService StreamFileService => new();
 	public static MockDirectoryService DirectoryService => new (new MockDateTimeService());
 }

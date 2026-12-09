@@ -15,6 +15,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Business.Impl\Business.Impl.csproj" />
+    <ProjectReference Include="..\Master.Impl\Master.Impl.csproj" />
+    <ProjectReference Include="..\Synchronization.Impl\Synchronization.Impl.csproj" />
     <ProjectReference Include="..\DataAccess.EntityFramework.SqLite\DataAccess.EntityFramework.SqLite.csproj" />
     <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
     <ProjectReference Include="..\Tests.Common\Tests.Common.csproj" />

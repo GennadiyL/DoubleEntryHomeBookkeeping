@@ -31,7 +31,7 @@ using ConflictPriority = Exchange.Models.Enums.ConflictPriority;
 using ModificationType = Exchange.Models.Enums.ModificationType;
 using StoredModificationType = Business.Models.Enums.ModificationType;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Exercises one Master merge operation against isolated SQLite databases.

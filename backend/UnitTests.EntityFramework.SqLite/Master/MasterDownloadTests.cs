@@ -8,7 +8,7 @@ using NUnit.Framework;
 using Shared.Contracts.Storage;
 using NSubstitute;
 
-namespace UnitTests.Master;
+namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Exercises memory-backed downloads from published Master snapshots.
