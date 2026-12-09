@@ -1,13 +1,17 @@
 # Reporting BRD quality review
 
-- Review date: 2026-12-08; reviewer: Codex.
-- Scope: consistency of active Reporting requirements and their inherited catalog/accounting/access rules, following the explicit BRD/TRD reconciliation request. Unrelated features and production code are not re-reviewed.
-- Sources: [BRD](../../BRD.md), Draft 0.240; [TRD](../../TRD.md), Draft 0.275, especially Reporting UI handoff and its target-contract decisions.
-- Authorization: the user explicitly requested requirements corrections and cross-document review in this turn; this overrides the review skill's read-only correction restriction. Corrections preceded this re-review. No code change or new document approval is inferred.
-- Provenance: BRD 0.32 approval and TRD 0.236 Master/Synchronization approval retain only their historical scope. The current Reporting revisions remain Draft. December 5 code/test evidence does not validate the later UI/contract changes.
+> Disposition update — 2026-12-09: this checklist records the review of pre-correction TRD 0.275. The user subsequently authorized the specific corrections and approved Reporting scope: BRD 0.240 and revised TRD 0.276. TRD-F-001 is resolved by scoped approval; TRD-F-002 and dependent TRACE-F-004–008 are resolved at the requirements-mapping level by the explicit guarded Run/Enter contract; TRD-F-003 is resolved by updated delivery status and accepted UI refinements. Native acceptance is recorded as user-confirmed, not as a new agent-executed test. The missing runner Enter handler remains an implementation follow-up. The verdict/counts below are historical review results, not a new review or completion verdict for 0.276.
+
+- Review date: 2026-12-09; reviewer: Codex.
+- Feature location: existing Reporting slice of `docs/requirements/`; reuse `checklists/reporting/` rather than introduce a duplicate numbered feature.
+- Sources: [BRD](../../BRD.md) Draft 0.240 and [TRD](../../TRD.md) Draft 0.275. Scope: active Reporting rules, BC-007/008, and their explicitly enumerated shared dependencies.
+- Authorization: requirements review and read-only implementation-completeness inspection. No requirement, approval status, application code or tests changed.
+- Approval provenance: historical BRD 0.32 and TRD 0.236 approvals do not approve these current versions. Current Document Control and BRD Q-01 explicitly retain Draft status.
+- Later evidence: this chat's accepted UI adjustments (24 px result rows, left inset, Today buttons, compact checkbox positioning); these do not constitute exact-version approval.
+
 ## Summary
 
-Verdict: Pass. Mandatory coverage: 16/16 evaluated; 15/15 applicable passed; one not applicable. Findings: 0 Blocker, 0 Important, 0 Minor in the revised Reporting business requirements. This does not declare the implementation complete or approve the entire BRD.
+Verdict: **Pass** for the scoped business requirements. Mandatory checks evaluated: **16/16**; applicable passed: **15/15**; one Not applicable. Findings: **0 Blocker, 0 Important, 0 Minor**. This is requirements quality, not implementation acceptance.
 
 ## Mandatory checks
 
@@ -30,10 +34,12 @@ Verdict: Pass. Mandatory coverage: 16/16 evaluated; 15/15 applicable passed; one
 | BRD-C-015 | Open decisions | No hidden new business policy | Pass | Document Control Draft; fixed calculation rules; no new performance target | None |
 | BRD-C-016 | Approval | Exact-version approval supported if claimed | Not applicable | Document Control 0.240 explicitly Draft; no new Approved claim | None |
 
-## Findings and disposition
+## Findings
 
-No unresolved BRD findings in this scope. Revision 0.240 resolves mandatory-versus-best-effort Run date persistence, CSV timestamp/collision/partial-file rules, missing-From representation, cancellation/clock semantics and report appearance/overflow discrepancies. Document Control now identifies the actual current Draft version. Historical log statements are explicitly non-authoritative when superseded. The stale Name/Type/Grouping/Period/From/To tree requirement was corrected using the user's later explicit lightweight catalog decision; this is not a new inferred backend constraint. BR-023 now explicitly accepts a generic empty-filter warning, following the user clarification on 2026-12-05. REP-REV-001 is closed.
+No new business-policy conflict found in the active Reporting scope. Historical proposals are superseded by the consolidated Reports and Reports — main screen sections. BR-023–028 consistently define selection, date resolution, large-report confirmation, calculations, best-effort date persistence and export.
+
+BRD BR-026 (line 265) and BC-008 (line 792) explicitly require Run/Enter. The BRD itself is clear on this point; the missing technical mapping and implementation evidence are recorded as TRD-F-002, not a duplicate BRD defect.
 
 ## Approval and next action
 
-Current exact-version approval is not recorded. This review found no active Reporting business/technical contradiction after correction; it does not assert consistency of unrelated features or runtime implementation. No additional permission is requested: the user's explicit task authorizes this scoped review and documentation handoff. Whole-document approval remains distinct from the requested UI work. The empty-filter warning no longer leaves an open functional finding.
+Approval validity: Not applicable to the current Draft; no approval asserted. No BRD policy revision is needed for the Enter finding. The proposed SC-002/003 remain proposed, not accepted evidence of completion. Review the technical mapping and implementation gap before claiming completion. The broader product, Android UI and unrelated open questions are outside this review.

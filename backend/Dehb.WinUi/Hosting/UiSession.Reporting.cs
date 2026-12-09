@@ -9,6 +9,7 @@ using Dehb.WinUi.Dialogs;
 using Dehb.WinUi.Reporting;
 using Dehb.WinUi.UiSettingsTypes;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Reporting.Contracts.Services;
 using Reporting.Contracts.Services.Calculation;
@@ -16,6 +17,7 @@ using Reporting.Contracts.Services.Definition;
 using Reporting.Contracts.Services.Preparation;
 using Reporting.Contracts.Services.Reports;
 using Windows.Graphics;
+using Windows.System;
 
 namespace Dehb.WinUi.Hosting;
 
@@ -295,6 +297,10 @@ internal sealed partial class UiSession
 			};
 			runner.RightCommands.Children.Add(Ui.DialogButton("Cancel", runner.Close, runner.Error));
 			runner.RightCommands.Children.Add(run);
+			runner.AddShortcut(run, VirtualKey.Enter, VirtualKeyModifiers.None, "Run / Run anyway (Enter)", () =>
+			{
+				new ButtonAutomationPeer(run).Invoke();
+			});
 			Validate();
 			await runner.Show();
 		}

@@ -4,6 +4,8 @@
 
 ## Document Control
 
+- Reporting approval — 2026-12-09: **BRD 0.240 Approved for the Reporting scope** (BR-023–028, BC-007/008, FR-007/008 and the shared dependencies enumerated in checklists/reporting/traceability.md). Approver: requesting user (ROLE-002), this chat. Source: explicit instruction to correct the Reporting TRD, record native acceptance as confirmed, and approve the current version. This approval does not extend to unrelated Draft product scope. No business-rule text changed.
+
 - Revision 0.240, 2026-12-08 (Draft): reconcile Reporting business behavior with the user-confirmed TRD decisions through 0.274. Date persistence is best effort; capture the calculation date at calculation start; align cancellation, warnings, result layout/typography and CSV naming/partial-file rules. The user explicitly requested cross-document reconciliation. No approval or implementation completion is inferred.
 
 - Revision 0.239, 2026-12-07 (Draft): configure two report-result background colors in the portable JSON appearance settings: one shared by the top/header and bottom/footer regions, and one for the middle content region. Users may choose equal or different colors.
@@ -885,7 +887,7 @@ Resolved rows preserve decisions and must not be re-asked. Q-01 is the remaining
 
 | ID | Question | Decision owner | Impact on draft/approval | Affected IDs |
 | --- | --- | --- | --- | --- |
-| Q-01 | Pending exact-version approval of current BRD 0.240 and its proposed SC-001–SC-004 acceptance criteria; historical approval of 0.32 does not approve later changes. No additional performance/capacity target was supplied; none is silently added. | Requesting user | Approval decision pending; not a missing functional requirement | SC-001–SC-004; all BCs |
+| Q-01 | BRD 0.240 Reporting scope and the Reporting contribution to SC-002/003 approved on 2026-12-09; exact-version approval remains pending for unrelated scope and SC-001/004; historical approval of 0.32 does not approve later changes. No additional performance/capacity target was supplied; none is silently added. | Requesting user | Approval decision pending; not a missing functional requirement | SC-001–SC-004; all BCs |
 | Q-02 | Resolved 2026-09-28: Description is optional and visible; previous mandatory-description rejection is superseded. | Requesting user, 2026-09-27 | Closed | BR-009; FR-003, FR-004 |
 | Q-03 | Resolved: per-LocalDb `DefaultAccountName`; six field orders; one non-whitespace separator, with empty or whitespace-only textbox input defaulting to / on focus loss or Save. Initial order: Correspondent, Category, Project. Initial separator: `/`. Existing account names do not change automatically after classification renames. | Requesting user, 2026-09-27 | Closed; original order/separator decisions and the currency-checkbox default are settled | BR-012; FR-004 |
 | Q-04 | Resolved: use supplied CultureInfo/RegionInfo approach; keep one entry per ISO currency code using the first returned Name and Symbol. Superseded 2026-10-09: only Name is editable (1–6 characters), initially Code; EnglishName and Symbol remain read-only. | Requesting user, 2026-09-27 | Closed | BR-013; FR-004 |
