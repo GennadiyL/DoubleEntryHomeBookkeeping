@@ -30,7 +30,7 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 	where TGroupRepository : class, IGroupRepository<TGroup, TElement>
 {
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 	private TService _service = null!;
 	private TRepository _repository = null!;
 	private TGroupRepository _groupRepository = null!;
@@ -65,7 +65,7 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 		services.AddSharedMockModule();
 		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<TService>();
 		_group = new TGroup { Id = Guid.NewGuid(), Name = "Group" };
 		_groupRepository.GetWithContentsById(_group.Id).Returns(_group);
@@ -80,10 +80,10 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope?.Dispose();
-		_provider?.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	[TestCase(true)]

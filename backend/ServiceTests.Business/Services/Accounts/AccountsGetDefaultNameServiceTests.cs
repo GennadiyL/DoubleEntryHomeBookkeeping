@@ -28,7 +28,7 @@ namespace ServiceTests.Business.Services.Accounts;
 public sealed class AccountsGetDefaultNameServiceTests
 {
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 	private IAppUnitOfWork _unit = null!;
 	private IAccountService _service = null!;
 	private LocalConfig _config = null!;
@@ -49,15 +49,15 @@ public sealed class AccountsGetDefaultNameServiceTests
 		services.AddScoped<IAppUnitOfWork>(_ => _unit);
 		services.AddScoped<ICumulativeAmountCommand>(_ => Substitute.For<ICumulativeAmountCommand>());
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IAccountService>();
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope.Dispose();
-		_provider.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	[TestCase("UAH", "/", "//(UAH)")]

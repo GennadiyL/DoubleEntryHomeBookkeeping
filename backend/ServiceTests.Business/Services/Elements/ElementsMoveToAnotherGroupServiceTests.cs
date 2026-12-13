@@ -29,7 +29,7 @@ public sealed class ElementsMoveToAnotherGroupServiceTests<TGroup, TElement, TSe
 	where TGroupRepository : class, IGroupRepository<TGroup, TElement>
 {
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 	private TService _service = null!;
 	private TRepository _repository = null!;
 	private TGroupRepository _groupRepository = null!;
@@ -65,7 +65,7 @@ public sealed class ElementsMoveToAnotherGroupServiceTests<TGroup, TElement, TSe
 		services.AddSharedMockModule();
 		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<TService>();
 		_destination = new TGroup { Id = Guid.NewGuid(), Name = "Destination" };
 		_groupRepository.GetWithContentsById(_destination.Id).Returns(_destination);
@@ -82,10 +82,10 @@ public sealed class ElementsMoveToAnotherGroupServiceTests<TGroup, TElement, TSe
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope?.Dispose();
-		_provider?.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	[Test]

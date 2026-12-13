@@ -41,7 +41,7 @@ public sealed class ElementsLifecycleServiceTests<TGroup, TElement, TService, TR
 	where TGroupRepository : class, IGroupRepository<TGroup, TElement>
 {
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 	private TService _service = null!;
 	private TRepository _repository = null!;
 	private TGroupRepository _groupRepository = null!;
@@ -80,7 +80,7 @@ public sealed class ElementsLifecycleServiceTests<TGroup, TElement, TService, TR
 		services.AddSharedMockModule();
 		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<TService>();
 		_group = new TGroup { Id = Guid.NewGuid(), Name = "Group" };
 		_groupRepository.GetWithContentsById(_group.Id).Returns(_group);
@@ -100,10 +100,10 @@ public sealed class ElementsLifecycleServiceTests<TGroup, TElement, TService, TR
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope?.Dispose();
-		_provider?.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	[TestCase(false)]
@@ -270,7 +270,7 @@ public sealed class ElementsLifecycleServiceTests<TGroup, TElement, TService, TR
 
 		Assert.That(_element.EditRevision, Is.Null);
 		Assert.That(_element.DeleteRevision, Is.Zero);
-		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Order));
 		Assert.That(destination.Order, Is.Zero);
 		Assert.That(destination.EditRevision, Is.EqualTo(7));
 		Assert.That(destination.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));

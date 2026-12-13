@@ -23,7 +23,7 @@ namespace ServiceTests.Business.Services.Accounts;
 public sealed class AccountsCombineElementsServiceTests
 {
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 	private IAccountService _service = null!;
 	private IAccountRepository _repository = null!;
 	private IAccountGroupRepository _groupRepository = null!;
@@ -56,7 +56,7 @@ public sealed class AccountsCombineElementsServiceTests
 		services.AddSharedMockModule();
 		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IAccountService>();
 		_group = new AccountGroup { Id = Guid.NewGuid(), Name = "Group" };
 		_groupRepository.GetWithContentsById(_group.Id).Returns(_group);
@@ -88,10 +88,10 @@ public sealed class AccountsCombineElementsServiceTests
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope?.Dispose();
-		_provider?.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	[TestCase(false)]
