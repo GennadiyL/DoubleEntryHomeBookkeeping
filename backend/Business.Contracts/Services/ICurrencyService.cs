@@ -5,7 +5,7 @@ using Business.Contracts.Base.Services;
 namespace Business.Contracts.Services;
 
 /// <summary>
-/// Provides saved currency maintenance and the offline available-currency catalog.
+/// Provides saved currency maintenance using identities from ICurrencyCatalogService.
 /// Creation stores the currency and its initial fallback rate together.
 /// ISO code is immutable and unique; base currency and referenced currencies are protected.
 /// Favorites synchronize as content, while manual order uses separate order flags.
@@ -25,7 +25,7 @@ public interface ICurrencyService :
 	/// Restoration clears deletion, marks Content, appends the currency and updates or restores its initial rate.
 	/// Currency, initial rate and tracking commit together; the permanent currency identity is returned.
 	/// </summary>
-	public Task<Guid> Add(string code, decimal initialRate, CancellationToken cancellationToken = default);
+	public Task<Guid> Add(Guid currencyId, decimal initialRate, CancellationToken cancellationToken = default);
 	/// <summary>
 	/// Saves a trimmed Name of one to six characters, preserving Code, Symbol and EnglishName.
 	/// Unknown or deleted targets throw not-found without saving changes.
@@ -41,12 +41,6 @@ public interface ICurrencyService :
 	/// The complete action commits atomically; physical cleanup follows delta preparation rules.
 	/// </summary>
 	public Task Delete(Guid currencyId, CancellationToken cancellationToken = default);
-
-	/// <summary>
-	/// Returns the offline culture-based currency catalog for the currency creation selector.
-	/// Skips neutral or invalid cultures and keeps the first name and symbol for each ISO code.
-	/// </summary>
-	public Task<List<AvailableCurrencyInfo>> GetAvailableCurrencies(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Returns all saved currencies, including the base currency, ordered by Order for browsing and selection.

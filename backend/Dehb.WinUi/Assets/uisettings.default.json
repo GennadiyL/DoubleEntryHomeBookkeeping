@@ -1,5 +1,7 @@
 {
   "version": 1,
+  "setupMasterList": { "width": 560, "height": 440 },
+  "setupMasterCreate": { "width": 480, "height": 320 },
   "reportEditor": { "width": 640, "height": 720 },
   "reportRunner": { "width": 480, "height": 240 },
   "reportResult": {

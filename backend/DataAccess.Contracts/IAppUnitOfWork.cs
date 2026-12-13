@@ -5,6 +5,12 @@ namespace DataAccess.Contracts;
 
 public interface IAppUnitOfWork : IUnitOfWork, IAsyncDisposable
 {
+	/// <summary>
+	/// Reads the stored schema version before loading version-dependent configuration.
+	/// The caller checks compatibility. This read never creates or migrates a database.
+	/// </summary>
+	public Task<int> GetSchemaVersion(CancellationToken cancellationToken = default);
+
 	public IAccountRepository AccountRepo { get; }
 
 	public IAccountGroupRepository AccountGroupRepo { get; }

@@ -13,6 +13,8 @@ namespace Dehb.WinUi.UiSettingsTypes;
 public sealed class UiSettings
 {
 	public required int Version { get; init; }
+	public required UiEditorPopupSettings SetupMasterList { get; init; }
+	public required UiEditorPopupSettings SetupMasterCreate { get; init; }
 	public required UiEditorPopupSettings ReportEditor { get; init; }
 	public required UiEditorPopupSettings ReportRunner { get; init; }
 	public required UiReportResultSettings ReportResult { get; init; }
