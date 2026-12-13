@@ -1,10 +1,10 @@
 using Business.Models.Constants;
 using Shared.Contracts.Config;
 using DataAccess.Contracts;
+using DataAccess.EntityFramework.SqLite.Interceptors;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace DataAccess.EntityFramework.SqLite;
 
@@ -152,12 +152,13 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			Pooling = false,
 			ForeignKeys = true
 		}.ToString();
-		DbContextOptions<AppDbContext> options =
-			new DbContextOptionsBuilder<AppDbContext>()
-				.UseSqlite(connectionString)
-				.ReplaceService<IModelCustomizer, SqLiteAppModelCustomizer>()
-				.Options;
-		AppDbContext context = new(options);
+		DbContextOptionsBuilder<SqLiteAppDbContext> options = new();
+		if (role == typeof(ILocalUnitOfWork))
+		{
+			options.AddInterceptors(CorruptDatabaseInterceptor.Instance);
+		}
+		options.UseSqlite(connectionString);
+		SqLiteAppDbContext context = new(options.Options);
 		try
 		{
 			TUnit unit = create(context, _serviceProvider);

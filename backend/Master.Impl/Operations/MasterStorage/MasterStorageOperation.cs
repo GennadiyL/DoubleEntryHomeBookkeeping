@@ -1,3 +1,6 @@
+using Exchange.Models.Setups;
+using Business.Models.Constants;
+using Microsoft.Extensions.Configuration;
 using DataAccess.Contracts.Commands;
 using Shared.Contracts;
 using Shared.Contracts.Storage;
@@ -16,6 +19,7 @@ namespace Master.Impl.Operations.MasterStorage;
 /// </summary>
 internal sealed class MasterStorageOperation : IMasterStorageOperation
 {
+	private readonly IConfiguration? _configuration;
 	private readonly ISharedContext _sharedContext;
 	private readonly IStorageProcessorFactory _storageProcessorFactory;
 	private readonly ICleanDataFilesCommand _cleanDataFiles;
@@ -23,11 +27,69 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 	public MasterStorageOperation(
 		ISharedContext sharedContext,
 		IStorageProcessorFactory storageProcessorFactory,
-		ICleanDataFilesCommand cleanDataFiles)
+		ICleanDataFilesCommand cleanDataFiles,
+		IConfiguration? configuration = null)
 	{
+		_configuration = configuration;
 		_cleanDataFiles = cleanDataFiles;
 		_sharedContext = sharedContext;
 		_storageProcessorFactory = storageProcessorFactory;
+	}
+
+	public async Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		if (_configuration?["fileStorage:Root"] is string root && !string.IsNullOrWhiteSpace(root))
+		{
+			_sharedContext.DirectoryService.CreateDirectory(Path.GetFullPath(root, AppContext.BaseDirectory));
+		}
+		string prefix = StorageValues.MasterDirectoryPrefix;
+		string suffix = "/" + StorageValues.MasterFileName;
+		IReadOnlyList<string> names = await _storageProcessorFactory.CreateProcessor().List(prefix + "*" + suffix, cancellationToken);
+		List<MasterInfo> result = [];
+		foreach (string name in names)
+		{
+			if (name.Length == prefix.Length + 36 + suffix.Length &&
+				name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(suffix, StringComparison.Ordinal) &&
+				Guid.TryParseExact(name.AsSpan(prefix.Length, 36), "D", out Guid id) && id != Guid.Empty)
+			{
+				result.Add(new MasterInfo { Id = id });
+			}
+		}
+		return result.OrderBy(item => item.Id).ToArray();
+	}
+
+	public Task<bool> Exists(string key, IStorageLock access, CancellationToken cancellationToken) =>
+		_storageProcessorFactory.CreateProcessor().Exists(MasterStorageNames.MasterRelativePath(key), access, cancellationToken);
+
+	public async Task PublishNew(string key, string sourceFilePath, IStorageLock access, CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		string root = _configuration?["fileStorage:Root"] ?? throw new InvalidOperationException("Missing fileStorage:Root.");
+		string directory = Path.Combine(Path.GetFullPath(root, AppContext.BaseDirectory), MasterStorageNames.Directory(key));
+		if (_sharedContext.DirectoryService.Exists(directory))
+		{
+			throw new IOException($"Master directory already exists: {directory}");
+		}
+		await using FileStream source = OpenSource(sourceFilePath);
+		_sharedContext.DirectoryService.CreateDirectory(directory);
+		try
+		{
+			await _storageProcessorFactory.CreateProcessor().Write(
+				MasterStorageNames.MasterRelativePath(key), source, false, access, CancellationToken.None);
+		}
+		catch (Exception failure)
+		{
+			try
+			{
+				_sharedContext.DirectoryService.Delete(directory);
+			}
+			catch (Exception cleanup)
+			{
+				throw new AggregateException($"Could not clean up incomplete Master directory {directory}.", failure, cleanup);
+			}
+			throw;
+		}
 	}
 
 	public async Task DownloadMaster(

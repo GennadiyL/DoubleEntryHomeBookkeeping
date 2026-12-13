@@ -19,10 +19,7 @@
       <None Update="Assets">
         <CopyToOutputDirectory>Never</CopyToOutputDirectory>
       </None>
-      <None Update="Assets\dehb.db">
-        <TargetPath>Assets\local.db</TargetPath>
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      </None>
+      <None Update="Assets\dehb.db" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     </ItemGroup>
 
 </Project>

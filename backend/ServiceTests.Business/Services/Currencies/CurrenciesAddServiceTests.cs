@@ -31,13 +31,13 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 		Unit.CurrencyRepo.When(repo => repo.Add(Arg.Any<Currency>())).Do(call => saved = call.Arg<Currency>());
 		Unit.CurrencyRateRepo.When(repo => repo.Add(Arg.Any<CurrencyRate>())).Do(call => initial = call.Arg<CurrencyRate>());
 
-		Guid id = await Service.Add(" eur ", 1.23445m);
+		Guid id = await Service.Add(CatalogId("EUR"), 1.23445m);
 
 		Assert.That(saved, Is.Not.Null);
 		Assert.That(saved!.Id, Is.EqualTo(id).And.EqualTo(CatalogId("EUR")));
 		Assert.That((saved.Code, saved.Name, saved.Order, saved.IsFavorite), Is.EqualTo(("EUR", "EUR", 2, false)));
 		Assert.That((saved.EditRevision, saved.DeleteRevision, saved.ModificationType), Is.EqualTo(((long?)null, (long?)null, ModificationType.None)));
-		AvailableCurrencyInfo profile = (await Service.GetAvailableCurrencies()).Single(item => item.Code == "EUR");
+		CurrencyProfile profile = (await Catalog.GetAll()).Single(item => item.Code == "EUR");
 		Assert.That((saved.EnglishName, saved.Symbol), Is.EqualTo((profile.EnglishName, profile.Symbol)));
 		Assert.That(initial, Is.Not.Null);
 		Assert.That(initial!.Id, Is.Not.EqualTo(Guid.Empty).And.Not.EqualTo(id));
@@ -58,7 +58,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	public async Task Add_UsesConfiguredRatePrecision(int precision)
 	{
 		Config.RatePrecision = precision;
-		await Service.Add(" eur ", 1.23456m);
+		await Service.Add(CatalogId("EUR"), 1.23456m);
 		Unit.CurrencyRateRepo.Received(1).Add(Arg.Is<CurrencyRate>(rate =>
 			rate.Rate == Math.Round(1.23456m, precision, MidpointRounding.ToEven)));
 	}
@@ -70,21 +70,21 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	[TestCase("79228162514264337593543950335")]
 	public void Add_RejectsInvalidRateBeforeWrites(string value)
 	{
-		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(" eur ", decimal.Parse(value, CultureInfo.InvariantCulture)));
+		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(CatalogId("EUR"), decimal.Parse(value, CultureInfo.InvariantCulture)));
 		AssertNoWrites();
 	}
 
 	[Test]
 	public async Task Add_AcceptsMaximumStorageRate()
 	{
-		await Service.Add(" eur ", AppValues.MaxDecimal);
+		await Service.Add(CatalogId("EUR"), AppValues.MaxDecimal);
 		Unit.CurrencyRateRepo.Received(1).Add(Arg.Is<CurrencyRate>(rate => rate.Rate == AppValues.MaxDecimal));
 	}
 
 	[Test]
 	public void Add_RejectsDuplicateActiveCode()
 	{
-		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(" gBp ", 1m));
+		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(CatalogId("GBP"), 1m));
 		AssertNoWrites();
 	}
 
@@ -114,7 +114,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 		Unit.CurrencyRateRepo.GetAllByCurrencyId(Currency.Id, Arg.Any<CancellationToken>()).Returns(new List<CurrencyRate> { initial, dated });
 		Unit.CurrencyRateRepo.GetByCurrencyAndDate(Currency.Id, AppValues.InitialDate, Arg.Any<CancellationToken>()).Returns(initial);
 
-		Guid id = await Service.Add(" gBp ", 1.25m);
+		Guid id = await Service.Add(CatalogId("GBP"), 1.25m);
 
 		Assert.That(id, Is.EqualTo(Currency.Id).And.EqualTo(CatalogId("GBP")));
 		Assert.That((Currency.Name, Currency.IsFavorite, Currency.Order, Currency.DeleteRevision, Currency.EditRevision),
@@ -142,7 +142,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 			Rate = 1.25m, EditRevision = 4
 		};
 		Unit.CurrencyRateRepo.GetByCurrencyAndDate(Currency.Id, AppValues.InitialDate, Arg.Any<CancellationToken>()).Returns(initial);
-		await Service.Add("GBP", 1.25m);
+		await Service.Add(CatalogId("GBP"), 1.25m);
 		Assert.That(Currency.DeleteRevision, Is.Null);
 		Unit.CurrencyRateRepo.DidNotReceiveWithAnyArgs().Update(default!);
 		Unit.CurrencyRateRepo.DidNotReceiveWithAnyArgs().Add(default!);
@@ -153,7 +153,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	{
 		Guid originalId = Currency.Id;
 		Currencies.Remove(Currency);
-		Guid recreatedId = await Service.Add("GBP", 1.25m);
+		Guid recreatedId = await Service.Add(CatalogId("GBP"), 1.25m);
 		Assert.That(recreatedId, Is.EqualTo(originalId));
 		Unit.CurrencyRepo.Received(1).Add(Arg.Is<Currency>(currency => currency.Id == originalId && currency.EditRevision == null));
 	}
@@ -162,19 +162,16 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	public void Add_InvalidRestorationRateLeavesDeletedRowsUntouched()
 	{
 		Currency.DeleteRevision = 9;
-		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add("GBP", 0m));
+		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(CatalogId("GBP"), 0m));
 		Assert.That(Currency.DeleteRevision, Is.EqualTo(9));
 		AssertNoWrites();
 	}
 
-	[TestCase(null)]
-	[TestCase("")]
-	[TestCase(" ")]
-	[TestCase("INVALID")]
-	public void Add_RejectsUnavailableCode(string? code)
+	[Test]
+	public void Add_RejectsUnavailableIdentity()
 	{
-
-		Assert.ThrowsAsync<InvalidCurrencyCodeException>(async () => await Service.Add(code!, 1m));
+		Assert.ThrowsAsync<ArgumentException>(() => Service.Add(Guid.Empty, 1m));
+		Assert.ThrowsAsync<CurrencyNotFoundException>(() => Service.Add(Guid.NewGuid(), 1m));
 		AssertNoWrites();
 	}
 
@@ -183,7 +180,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	{
 		Currencies.Clear();
 		AddCurrency("JPY", int.MaxValue).DeleteRevision = 0;
-		await Service.Add(" eur ", 1m);
+		await Service.Add(CatalogId("EUR"), 1m);
 		Unit.CurrencyRepo.Received(1).Add(Arg.Is<Currency>(currency => currency.Order == 0));
 	}
 
@@ -191,7 +188,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	public void Add_RejectsOrderOverflow()
 	{
 		Currency.Order = int.MaxValue;
-		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(" eur ", 1m));
+		Assert.ThrowsAsync<InvalidCurrencyException>(async () => await Service.Add(CatalogId("EUR"), 1m));
 		AssertNoWrites();
 	}
 
@@ -199,7 +196,7 @@ public sealed class CurrenciesAddServiceTests : CurrenciesServiceTestsBase
 	public async Task Add_ForwardsCancellation()
 	{
 		using CancellationTokenSource source = new();
-		await Service.Add(" eur ", 1m, source.Token);
+		await Service.Add(CatalogId("EUR"), 1m, source.Token);
 		await Unit.CurrencyRepo.Received(1).GetAll(source.Token);
 		await Unit.SystemConfigRepo.Received(1).GetAll(source.Token);
 		await Unit.Received(1).SaveChanges(source.Token);

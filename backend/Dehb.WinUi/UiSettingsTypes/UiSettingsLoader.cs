@@ -86,6 +86,8 @@ public static class UiSettingsLoader
 		ValidateSize(settings.TemplateEditor.AmountWidth, "templateEditor.amountWidth");
 		ValidateSize(settings.TemplateEditor.CurrencyWidth, "templateEditor.currencyWidth");
 		ValidatePopup(settings.HelpPopup, "helpPopup");
+		ValidatePopup(settings.SetupMasterList, "setupMasterList");
+		ValidatePopup(settings.SetupMasterCreate, "setupMasterCreate");
 		ValidatePopup(settings.ReportEditor, "reportEditor");
 		ValidatePopup(settings.ReportRunner, "reportRunner");
 		ValidatePopup(settings.ReportResult, "reportResult");

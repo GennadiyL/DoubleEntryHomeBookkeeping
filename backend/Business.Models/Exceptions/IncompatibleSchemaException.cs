@@ -16,8 +16,12 @@ public sealed class IncompatibleSchemaException : BaseException
 	public int ExpectedVersion { get; }
 	public int ActualVersion { get; }
 
-	public IncompatibleSchemaException(int expectedVersion, int actualVersion)
-		: base($"Unsupported database schema version {actualVersion}. Expected version {expectedVersion}.")
+	public IncompatibleSchemaException(int expectedVersion, int actualVersion) : this(expectedVersion, actualVersion, null)
+	{
+	}
+
+	public IncompatibleSchemaException(int expectedVersion, int actualVersion, Exception? innerException)
+		: base($"Unsupported database schema version {actualVersion}. Expected version {expectedVersion}.", innerException)
 	{
 		ExpectedVersion = expectedVersion;
 		ActualVersion = actualVersion;

@@ -3,15 +3,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DataAccess.EntityFramework;
 
-public class AppDbContext : DbContext
+public abstract class AppDbContext : DbContext
 {
-	public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
-	{
-	}
-
 	protected AppDbContext(DbContextOptions options) : base(options)
 	{
 	}
+
+	public abstract IQueryable<int> SchemaVersion { get; }
 
 	internal DbSet<Account> Accounts { get; set; } = null!;
 	internal DbSet<AccountGroup> AccountGroups { get; set; } = null!;

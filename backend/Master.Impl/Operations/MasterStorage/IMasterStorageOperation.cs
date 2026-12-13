@@ -1,9 +1,14 @@
+using Exchange.Models.Setups;
 using Shared.Contracts.Storage;
 
 namespace Master.Impl.Operations.MasterStorage;
 
 internal interface IMasterStorageOperation
 {
+	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken);
+	public Task<bool> Exists(string key, IStorageLock access, CancellationToken cancellationToken);
+	public Task PublishNew(string key, string sourceFilePath, IStorageLock access, CancellationToken cancellationToken);
+
 	/// <summary>
 	/// Copies the published Master into the supplied temporary file, creating its parent directory.
 	/// </summary>

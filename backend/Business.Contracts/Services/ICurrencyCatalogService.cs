@@ -16,11 +16,11 @@ public interface ICurrencyCatalogService
 	/// <summary>
 	/// Lists the available currencies for base currency selection and currency creation.
 	/// </summary>
-	public IReadOnlyList<CurrencyProfile> GetAll();
+	public Task<IReadOnlyList<CurrencyProfile>> GetAll(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Resolves a permanent catalog identity for Master initialization or currency creation.
 	/// An empty identity raises ArgumentException and an unknown identity raises CurrencyNotFoundException.
 	/// </summary>
-	public CurrencyProfile GetById(Guid id);
+	public Task<CurrencyProfile> GetById(Guid id, CancellationToken cancellationToken = default);
 }

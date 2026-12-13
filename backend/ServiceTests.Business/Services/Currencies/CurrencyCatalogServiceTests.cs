@@ -10,7 +10,7 @@ using NUnit.Framework;
 namespace ServiceTests.Business.Services.Currencies;
 
 /// <summary>
-/// Verifies currency GetAvailableCurrencies through the public service contract.
+/// Verifies currency selection through the public catalog contract.
 /// Resolves the real service and shared operations using production DI.
 /// Substitutes repositories to isolate the current catalog state.
 /// Checks relevant ordering, visibility and synchronization behavior.
@@ -20,14 +20,14 @@ namespace ServiceTests.Business.Services.Currencies;
 /// Currency selection works without network access.
 /// </summary>
 [TestFixture(Category = "Local")]
-public sealed class CurrenciesGetAvailableCurrenciesServiceTests : CurrenciesServiceTestsBase
+public sealed class CurrencyCatalogServiceTests : CurrenciesServiceTestsBase
 {
 
 	[Test]
-	public async Task GetAvailableCurrencies_ReturnsOfflineDistinctProfiles()
+	public async Task GetAll_ReturnsOfflineDistinctProfiles()
 	{
 		Unit.ClearReceivedCalls();
-		List<AvailableCurrencyInfo> infos = await Service.GetAvailableCurrencies();
+		IReadOnlyList<CurrencyProfile> infos = await Catalog.GetAll();
 		Assert.That(infos.Select(info => info.Code), Is.Unique);
 		Assert.That(infos.Single(info => info.Code == "USD").EnglishName, Is.Not.Empty);
 		Assert.That(infos.Single(info => info.Code == "EUR").Symbol, Is.Not.Empty);
@@ -36,11 +36,9 @@ public sealed class CurrenciesGetAvailableCurrenciesServiceTests : CurrenciesSer
 	}
 
 	[Test]
-	public void GetAvailableCurrencies_HonorsCancellation()
+	public async Task GetById_ResolvesPermanentIdentity()
 	{
-		using CancellationTokenSource source = new();
-		source.Cancel();
-		Assert.CatchAsync<OperationCanceledException>(async () => await Service.GetAvailableCurrencies(source.Token));
+		Assert.That((await Catalog.GetById(CatalogId("EUR"))).Code, Is.EqualTo("EUR"));
 		AssertNoWrites();
 	}
 }

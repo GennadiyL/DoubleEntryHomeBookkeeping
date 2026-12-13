@@ -22,9 +22,9 @@ internal sealed partial class UiSession : IDisposable
 	public PopupCoordinator Coordinator { get; } = new();
 	public SystemConfig Settings { get; private set; }
 	public void ReloadSettings() => Settings = Host.ReadSettings();
-	public UiSession(ISharedContext sharedContext)
+	public UiSession(BusinessHost host)
 	{
-		Host = new BusinessHost(sharedContext);
+		Host = host;
 		try { Settings = Host.ReadSettings(); } catch { Host.Dispose(); throw; }
 	}
 	public List<CurrencyInfo> Currencies() => Host.Call<ICurrencyService, List<CurrencyInfo>>(s => s.GetAllCurrencies());

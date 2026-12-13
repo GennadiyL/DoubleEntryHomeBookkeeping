@@ -36,6 +36,7 @@ namespace UnitTests.EntityFramework.SqLite;
 [TestFixture(Category = "Local")]
 public sealed class CatalogSchemaTests
 {
+	private static readonly Guid EuroId = new("01dc443b-58ac-4728-889f-31640342a6b0");
 	private ServiceProvider _provider = null!;
 	private string _directory = null!;
 	private SqliteConnection _lifetime = null!;
@@ -119,7 +120,7 @@ public sealed class CatalogSchemaTests
 		using (IServiceScope setup = _provider.CreateScope())
 		{
 			ICurrencyService service = setup.ServiceProvider.GetRequiredService<ICurrencyService>();
-			id = await service.Add("EUR", 40m);
+			id = await service.Add(EuroId, 40m);
 			if (restore)
 			{
 				await service.Delete(id);
@@ -135,7 +136,7 @@ public sealed class CatalogSchemaTests
 			{
 				if (restore)
 				{
-					await service.Add("EUR", 99m);
+					await service.Add(EuroId, 99m);
 				}
 				else
 				{
@@ -159,7 +160,7 @@ public sealed class CatalogSchemaTests
 		Guid id;
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			id = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 40m);
+			id = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 40m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -188,7 +189,7 @@ public sealed class CatalogSchemaTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 99m);
+			await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 99m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -272,10 +273,11 @@ public sealed class CatalogSchemaTests
 		using (IServiceScope scope = _provider.CreateScope())
 		{
 			ICurrencyService service = scope.ServiceProvider.GetRequiredService<ICurrencyService>();
-			AvailableCurrencyInfo profile = (await service.GetAvailableCurrencies()).Single(item => item.Code == "EUR");
+			ICurrencyCatalogService catalog = scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
+			CurrencyProfile profile = (await catalog.GetAll()).Single(item => item.Code == "EUR");
 			englishName = profile.EnglishName;
 			symbol = profile.Symbol;
-			id = await service.Add("EUR", 40m);
+			id = await service.Add(EuroId, 40m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -301,7 +303,7 @@ public sealed class CatalogSchemaTests
 		Guid newId;
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			deletedId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 40m);
+			deletedId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 40m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -309,7 +311,7 @@ public sealed class CatalogSchemaTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			newId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 54.2654m);
+			newId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 54.2654m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -323,7 +325,7 @@ public sealed class CatalogSchemaTests
 			List<CurrencyRateInfo> rates = await scope.ServiceProvider.GetRequiredService<ICurrencyRateService>().GetRates(newId);
 			Assert.That(rates.Single().Rate, Is.EqualTo(40m));
 			Assert.That(rates.Single().IsInitial, Is.True);
-			Assert.ThrowsAsync<Business.Models.Exceptions.InvalidCurrencyException>(async () => await service.Add("EUR", 1m));
+			Assert.ThrowsAsync<Business.Models.Exceptions.InvalidCurrencyException>(async () => await service.Add(EuroId, 1m));
 		}
 	}
 
@@ -347,7 +349,7 @@ public sealed class CatalogSchemaTests
 		Guid originalId;
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			originalId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 40m);
+			originalId = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 40m);
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
@@ -361,7 +363,7 @@ public sealed class CatalogSchemaTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			Guid recreated = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add("EUR", 50m);
+			Guid recreated = await scope.ServiceProvider.GetRequiredService<ICurrencyService>().Add(EuroId, 50m);
 			Assert.That(recreated, Is.EqualTo(originalId));
 		}
 		using (IServiceScope scope = _provider.CreateScope())

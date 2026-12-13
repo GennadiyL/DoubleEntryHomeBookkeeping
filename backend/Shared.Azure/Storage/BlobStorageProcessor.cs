@@ -20,6 +20,23 @@ internal sealed class BlobStorageProcessor : IStorageProcessor
 
 	public BlobStorageProcessor(BlobContainerClient blobContainerClient) => _blobContainerClient = blobContainerClient;
 
+	public async Task<IReadOnlyList<string>> List(string searchPattern, CancellationToken cancellationToken = default)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(searchPattern);
+		cancellationToken.ThrowIfCancellationRequested();
+		int wildcard = searchPattern.IndexOfAny(['*', '?']);
+		string prefix = wildcard < 0 ? searchPattern : searchPattern[..wildcard];
+		List<string> names = [];
+		await foreach (BlobItem item in _blobContainerClient.GetBlobsAsync(new GetBlobsOptions { Prefix = prefix }, cancellationToken))
+		{
+			if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(searchPattern, item.Name, false))
+			{
+				names.Add(item.Name);
+			}
+		}
+		return names;
+	}
+
 	public async Task Read(string objectName, Stream destination, IStorageLock? storageLock = null,
 		CancellationToken cancellationToken = default)
 	{

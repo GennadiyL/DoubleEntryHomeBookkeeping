@@ -79,11 +79,6 @@
         <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest"
                  CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
-    <Target Name="CopyInitialDatabase" AfterTargets="Build">
-        <MakeDir Directories="$(OutDir)Assets" />
-        <Copy SourceFiles="..\DataAccess.EntityFramework.SqLite\Assets\dehb.db"
-              DestinationFiles="$(OutDir)Assets\local.db" Condition="!Exists('$(OutDir)Assets\local.db')" />
-    </Target>
     <Target Name="CopyUiSettingsToOutput" AfterTargets="Build">
         <MakeDir Directories="$(OutDir)Assets" />
         <Copy SourceFiles="Assets\uisettings.json" DestinationFiles="$(OutDir)Assets\uisettings.json"

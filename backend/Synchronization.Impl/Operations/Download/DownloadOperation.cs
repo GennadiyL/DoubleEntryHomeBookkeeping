@@ -1,3 +1,4 @@
+using Synchronization.Contracts.Services.Setups;
 using Business.Models.Constants;
 using Business.Models.Entities;
 using Business.Models.Entities.Config;
@@ -64,8 +65,20 @@ internal sealed class DownloadOperation : IDownloadOperation
 		SyncContainer pending,
 		IProgress<SynchronizationStage>? progress,
 		CancellationToken cancellationToken = default)
+		=> await Transfer(command, pending, progress, null, null, cancellationToken);
+
+	public Task<long> RunInitial(DownloadRequest command, Func<CancellationToken, Task<StartupState>> check,
+		IProgress<SetupStage>? progress, CancellationToken cancellationToken) =>
+		Transfer(command, null, null, check, progress, cancellationToken);
+
+	private async Task<long> Transfer(DownloadRequest command, SyncContainer? pending,
+		IProgress<SynchronizationStage>? progress, Func<CancellationToken, Task<StartupState>>? check,
+		IProgress<SetupStage>? setup, CancellationToken cancellationToken)
 	{
 		progress?.Report(SynchronizationStage.DownloadingSnapshot);
+		setup?.Report(SetupStage.Downloading);
+		await _factory.CloseCandidate();
+		_cleanDataFiles.CleanAll(_candidatePath);
 		DownloadResponse response = await _master.Download(command, cancellationToken);
 		await using Stream content = response.Content;
 		if (response.Revision < command.MinimumRevision)
@@ -73,8 +86,6 @@ internal sealed class DownloadOperation : IDownloadOperation
 			throw new InvalidSyncBatchException("Downloaded revision is below the required minimum.");
 		}
 		string path = _candidatePath;
-		await _factory.CloseCandidate();
-		_cleanDataFiles.CleanAll(_candidatePath);
 		try
 		{
 			await using (Stream destination = _shared.FileService.Open(path, new FileStreamOptions
@@ -89,14 +100,25 @@ internal sealed class DownloadOperation : IDownloadOperation
 				await destination.FlushAsync(cancellationToken);
 			}
 			progress?.Report(SynchronizationStage.PreparingLocalData);
+			setup?.Report(SetupStage.PreparingLocal);
 			await _validateCandidate.Validate(cancellationToken);
 			await Prepare(
 				command,
 				response.Revision,
 				pending,
 				cancellationToken);
-			progress?.Report(SynchronizationStage.InstallingLocalData);
-			await _installCandidate.Install(cancellationToken);
+			if (check is null)
+			{
+				progress?.Report(SynchronizationStage.InstallingLocalData);
+				await _installCandidate.Install(cancellationToken);
+			}
+			else
+			{
+				StartupState state = await check(cancellationToken);
+				cancellationToken.ThrowIfCancellationRequested();
+				setup?.Report(SetupStage.InstallingLocal);
+				await _installCandidate.InstallInitial(state == StartupState.LocalCorrupted);
+			}
 			return response.Revision;
 		}
 		finally
@@ -109,40 +131,49 @@ internal sealed class DownloadOperation : IDownloadOperation
 	private async Task Prepare(
 		DownloadRequest command,
 		long revision,
-		SyncContainer pending,
+		SyncContainer? pending,
 		CancellationToken token)
 	{
-		ILocalUnitOfWork localUnit = _factory.CreateLocal();
-		LocalConfig local = (await localUnit.LocalConfigRepo.GetAll(token)).Single();
-		SystemConfig current = (await localUnit.SystemConfigRepo.GetAll(token)).Single();
 		ICandidateUnitOfWork candidate = _factory.CreateCandidate();
 		SystemConfig downloaded = (await candidate.SystemConfigRepo.GetAll(token)).Single();
-		if (downloaded.MasterDatasetKey != command.MasterDatasetKey ||
-			downloaded.CurrentRevision != revision ||
-			downloaded.BaseCurrencyId != current.BaseCurrencyId ||
-			downloaded.AmountPrecision != current.AmountPrecision ||
-			downloaded.RatePrecision != current.RatePrecision ||
-			local.LocalDatasetKey != command.LocalDatasetKey ||
-			await candidate.LocalRegistrationRepo.GetByLocalDatasetKey(command.LocalDatasetKey, token) is null)
+		if (downloaded.MasterDatasetKey != command.MasterDatasetKey || downloaded.CurrentRevision != revision)
 		{
-			throw new InvalidSyncBatchException("Downloaded snapshot identity, settings or revision do not match the Local dataset.");
+			throw new InvalidSyncBatchException("The selected dataset or revision does not match the download.");
 		}
-		LocalRegistration registration = (await candidate.LocalRegistrationRepo.GetByLocalDatasetKey(command.LocalDatasetKey, token))!;
+		LocalConfig local;
+		if (pending is null)
+		{
+			local = new LocalConfig { Id = Guid.NewGuid(), LocalDatasetKey = command.LocalDatasetKey };
+		}
+		else
+		{
+			ILocalUnitOfWork localUnit = _factory.CreateLocal();
+			local = (await localUnit.LocalConfigRepo.GetAll(token)).Single();
+			SystemConfig current = (await localUnit.SystemConfigRepo.GetAll(token)).Single();
+			if (downloaded.BaseCurrencyId != current.BaseCurrencyId || downloaded.AmountPrecision != current.AmountPrecision ||
+				downloaded.RatePrecision != current.RatePrecision || local.LocalDatasetKey != command.LocalDatasetKey)
+			{
+				throw new InvalidSyncBatchException("The downloaded settings do not match the Local database.");
+			}
+			if (pending.Batches.Count != 0)
+			{
+				LocalRegistration registration = await candidate.LocalRegistrationRepo.GetByLocalDatasetKey(command.LocalDatasetKey, token)
+					?? throw new InvalidSyncBatchException("The snapshot has no registration for the submitted batches.");
+				foreach (SyncBatch batch in pending.Batches)
+				{
+					LocalSyncBatch? receipt = await candidate.LocalSyncBatchRepo.GetBySyncKey(registration.Id, batch.SyncKey, token);
+					if (receipt is null || receipt.Revision > revision)
+					{
+						throw new InvalidSyncBatchException("Downloaded snapshot does not confirm every submitted batch.");
+					}
+				}
+			}
+		}
 		SyncContainer installed = new()
 		{
-			FormatVersion = pending.FormatVersion, SchemaVersion = pending.SchemaVersion,
-			MasterDatasetKey = pending.MasterDatasetKey, LocalDatasetKey = pending.LocalDatasetKey, Revision = revision
+			FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = pending?.SchemaVersion ?? 1,
+			MasterDatasetKey = command.MasterDatasetKey, LocalDatasetKey = command.LocalDatasetKey, Revision = revision
 		};
-		installed.Batches.AddRange(pending.Batches);
-		foreach (SyncBatch batch in pending.Batches)
-		{
-			LocalSyncBatch? receipt = await candidate.LocalSyncBatchRepo.GetBySyncKey(registration.Id, batch.SyncKey, token);
-			if (receipt is null || receipt.Revision > revision)
-			{
-				throw new InvalidSyncBatchException("Downloaded snapshot does not confirm every submitted batch.");
-			}
-			installed.Batches.Remove(batch);
-		}
 		local.SnapshotRevision = revision;
 		await using IUnitOfWorkTransaction transaction = await candidate.BeginTransaction(token);
 		try

@@ -42,10 +42,6 @@
     <Project Path="Reporting.Contracts/Reporting.Contracts.csproj" />
     <Project Path="Reporting.Impl/Reporting.Impl.csproj" />
   </Folder>
-  <Folder Name="/Setup/">
-    <Project Path="Setup.Contracts/Setup.Contracts.csproj" />
-    <Project Path="Setup.Impl/Setup.Impl.csproj" />
-  </Folder>
   <Folder Name="/Shared/">
     <Project Path="WinUi.Controls/WinUi.Controls.csproj">
       <Platform Project="x64" />

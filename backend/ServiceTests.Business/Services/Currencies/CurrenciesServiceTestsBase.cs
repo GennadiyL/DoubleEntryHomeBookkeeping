@@ -24,6 +24,7 @@ namespace ServiceTests.Business.Services.Currencies;
 /// </summary>
 public abstract class CurrenciesServiceTestsBase
 {
+	protected ICurrencyCatalogService Catalog => _scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
 	protected ICurrencyService Service { get; private set; } = null!;
 	protected IAppUnitOfWork Unit { get; private set; } = null!;
 	protected Currency BaseCurrency { get; private set; } = null!;

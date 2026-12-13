@@ -16,20 +16,18 @@ namespace DataAccess.EntityFramework.SqLite;
 /// Indexes support account membership and transaction-date lookups.
 /// Existing databases require explicit schema migration before use.
 /// </summary>
-public abstract class SqLiteAppDbContext : AppDbContext
+public sealed class SqLiteAppDbContext : AppDbContext
 {
-	protected SqLiteAppDbContext(DbContextOptions options) : base(options)
+	public SqLiteAppDbContext(DbContextOptions<SqLiteAppDbContext> options) : base(options)
 	{
 	}
+
+	public override IQueryable<int> SchemaVersion =>
+		Database.SqlQueryRaw<int>("SELECT user_version AS Value FROM pragma_user_version");
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
 		base.OnModelCreating(modelBuilder);
-		ConfigureModel(modelBuilder);
-	}
-
-	internal static void ConfigureModel(ModelBuilder modelBuilder)
-	{
 		modelBuilder.Entity<Account>().ToTable(nameof(Account));
 		modelBuilder.Entity<AccountGroup>().ToTable(nameof(AccountGroup));
 		modelBuilder.Entity<Category>().ToTable(nameof(Category));

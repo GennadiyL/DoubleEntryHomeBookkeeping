@@ -31,7 +31,7 @@ public abstract class CurrencyRatesServiceTestsBase
 	protected SystemConfig Config { get; private set; } = null!;
 	protected CurrencyRateParam Param { get; private set; } = null!;
 	private ServiceProvider _provider = null!;
-	private IServiceScope _scope = null!;
+	private AsyncServiceScope _scope;
 
 	[SetUp]
 	public void SetUp()
@@ -49,16 +49,16 @@ public abstract class CurrencyRatesServiceTestsBase
 		services.AddSharedMockModule();
 		services.AddScoped<IAppUnitOfWork>(_ => Unit);
 		_provider = services.BuildServiceProvider(true);
-		_scope = _provider.CreateScope();
+		_scope = _provider.CreateAsyncScope();
 		Service = _scope.ServiceProvider.GetRequiredService<ICurrencyRateService>();
 		Param = new CurrencyRateParam { CurrencyId = Currency.Id, Date = new DateOnly(2026, 10, 2), Rate = 1.23445m, Description = " Notes " };
 	}
 
 	[TearDown]
-	public void TearDown()
+	public async Task TearDown()
 	{
-		_scope.Dispose();
-		_provider.Dispose();
+		await _scope.DisposeAsync();
+		await _provider.DisposeAsync();
 	}
 
 	protected CurrencyRate CreateRate(DateOnly date, decimal rate = 2m) => new()

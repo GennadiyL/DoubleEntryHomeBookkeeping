@@ -44,6 +44,32 @@ internal sealed class InstallCandidateCommand : IInstallCandidateCommand
 		_files.Replace(candidatePath, localPath, null!);
 	}
 
+	public async Task InstallInitial(bool replaceCorrupted)
+	{
+		DatabaseFacade candidate = ((IEntityFrameworkUnitOfWork)_factory.CreateCandidate()).Database;
+		string candidatePath = candidate.GetDbConnection().DataSource;
+		string localPath = Path.Combine(Path.GetDirectoryName(candidatePath)!, Business.Models.Constants.StorageValues.LocalFileName);
+		await CompleteJournal(candidate, CancellationToken.None);
+		await _factory.CloseCandidate();
+		await _factory.CloseLocal();
+		if (!replaceCorrupted && _files.Exists(localPath))
+		{
+			throw new IOException("A Local database already exists.");
+		}
+		foreach (string suffix in new[] { "-wal", "-shm", "-journal" })
+		{
+			_files.Delete(localPath + suffix);
+		}
+		if (replaceCorrupted)
+		{
+			_files.Replace(candidatePath, localPath, null!);
+		}
+		else
+		{
+			_files.Move(candidatePath, localPath);
+		}
+	}
+
 	private static async Task CompleteJournal(DatabaseFacade database, CancellationToken cancellationToken)
 	{
 		if (database.CurrentTransaction is not null)

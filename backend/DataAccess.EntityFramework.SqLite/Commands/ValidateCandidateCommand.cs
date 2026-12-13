@@ -1,3 +1,5 @@
+using Business.Models.Constants;
+using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.EntityFramework.Contracts;
@@ -26,7 +28,13 @@ internal sealed class ValidateCandidateCommand : IValidateCandidateCommand
 
 	public async Task Validate(CancellationToken cancellationToken = default)
 	{
-		IEntityFrameworkUnitOfWork unit = (IEntityFrameworkUnitOfWork)_factory.CreateCandidate();
+		ICandidateUnitOfWork candidate = _factory.CreateCandidate();
+		int version = await candidate.GetSchemaVersion(cancellationToken);
+		if (version != StorageValues.SchemaVersion)
+		{
+			throw new IncompatibleSchemaException(StorageValues.SchemaVersion, version);
+		}
+		IEntityFrameworkUnitOfWork unit = (IEntityFrameworkUnitOfWork)candidate;
 		DbContext context = unit.Database.GetService<ICurrentDbContext>().Context;
 		await unit.Database.OpenConnectionAsync(cancellationToken);
 		SqliteConnection connection = (SqliteConnection)unit.Database.GetDbConnection();

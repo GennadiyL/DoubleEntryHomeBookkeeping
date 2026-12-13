@@ -3,7 +3,6 @@ using Business.Contracts.Services.Currencies;
 using Business.Contracts.Utils.Merging;
 using Business.Contracts.Utils.Ordering;
 using Business.Impl.Operations.Config;
-using Business.Impl.Operations.Currency;
 using Business.Models.Constants;
 using Business.Models.Entities;
 using Business.Models.Entities.Config;
@@ -15,7 +14,7 @@ using Shared.Contracts;
 namespace Business.Impl.Services;
 
 /// <summary>
-/// Maintains saved currencies and exposes offline currency choices.
+/// Maintains saved currencies and their initial rates in the current dataset.
 /// Uses permanent currency identities and defaults from the bundled catalog.
 /// Creates each currency and its initial fallback rate in one commit.
 /// Validates rates using the shared configuration operation.
@@ -28,19 +27,19 @@ internal sealed class CurrencyService : ICurrencyService
 {
 	private readonly IAppUnitOfWork _unitOfWork;
 	private readonly IConfigOperation _configOperation;
-	private readonly ICurrencyOperation _currencyOperation;
+	private readonly ICurrencyCatalogService _currencyCatalog;
 
 	public CurrencyService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork,
-		IConfigOperation configOperation, ICurrencyOperation currencyOperation)
+		IConfigOperation configOperation, ICurrencyCatalogService currencyCatalog)
 	{
 		_unitOfWork = unitOfWork;
 		_configOperation = configOperation;
-		_currencyOperation = currencyOperation;
+		_currencyCatalog = currencyCatalog;
 	}
 
-	public async Task<Guid> Add(string code, decimal initialRate, CancellationToken cancellationToken = default)
+	public async Task<Guid> Add(Guid currencyId, decimal initialRate, CancellationToken cancellationToken = default)
 	{
-		CurrencyProfile profile = _currencyOperation.GetCurrencyData(code);
+		CurrencyProfile profile = await _currencyCatalog.GetById(currencyId, cancellationToken);
 		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
 		if (currencies.Any(currency => !currency.IsDeleted() && string.Equals(currency.Code, profile.Code, StringComparison.OrdinalIgnoreCase)))
 		{
@@ -225,14 +224,6 @@ internal sealed class CurrencyService : ICurrencyService
 		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
 		return [.. currencies.Where(currency => !currency.IsDeleted()).OrderBy(currency => currency.Order)
 			.ThenBy(currency => currency.Id.ToString("D"), StringComparer.Ordinal).Select(GetInfo)];
-	}
-
-	public Task<List<AvailableCurrencyInfo>> GetAvailableCurrencies(CancellationToken cancellationToken = default)
-	{
-		cancellationToken.ThrowIfCancellationRequested();
-		List<AvailableCurrencyInfo> result = [.. _currencyOperation.GetListOfAvailableCurrencyData()
-			.Select(profile => new AvailableCurrencyInfo { Code = profile.Code, EnglishName = profile.EnglishName, Symbol = profile.Symbol })];
-		return Task.FromResult(result);
 	}
 
 	private async Task<Currency> GetActiveCurrency(Guid currencyId, CancellationToken cancellationToken = default)

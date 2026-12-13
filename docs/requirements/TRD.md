@@ -2,7 +2,7 @@
 
 ## Setup contracts — local Windows release, 2026-12-13
 
-- Draft 0.277 consolidates the Setup decisions for BRD 0.242 (BR-001–004, BR-017, BC-001/002 and FR-001/002). Earlier credentials-first flows and proposed Setup payloads are historical. The current scope has no implementation approval.
+- Draft 0.277 consolidates the Setup decisions for BRD 0.242 (BR-001–004, BR-017, BC-001/002 and FR-001/002). Earlier credentials-first flows and proposed Setup payloads are historical. The user authorized implementation of local Setup on 2026-12-13.
 
 ### Scope and startup behavior
 
@@ -108,7 +108,14 @@ Task CreateMaster(CreateMasterParam param, CancellationToken cancellationToken);
 Task<long> RegisterLocal(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken);
 ```
 
-The current scope covers local folder storage. Azure transport, Update, Diagnostics and Master creation date remain deferred. Existing partial publication and crash handling rules apply. This draft does not authorize implementation.
+The current scope covers local folder storage. Azure transport, Update, Diagnostics and Master creation date remain deferred. Existing partial publication and crash handling rules apply.
+
+### Local implementation notes — 2026-12-13
+
+- The Windows host registers AddMasterSetup alongside AddMasterModule. AddBusinessModule includes AddCurrencyCatalog. The Local service and adapter use the existing synchronization registrations.
+- Setup calls IInstallCandidateCommand.InstallInitial(bool replaceCorrupted) after a second eligibility check. It never opens the damaged Local to complete a journal. Ordinary synchronization continues to use Install with both databases available.
+- The database version comes from SQLite user_version (2). The synchronization envelope retains its existing SchemaVersion (1) and FormatVersion (2).
+- Regenerate the packaged template from the repository root with `node docs/implementation/build-master-template.mjs` using Node.js 24 when the schema or root seed changes. A fresh Windows distribution includes the template and currency catalog without local.db.
 
 **Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Authorization-token lifetime is separate and unchanged. Earlier expiry decisions in the clarification history are superseded.
 

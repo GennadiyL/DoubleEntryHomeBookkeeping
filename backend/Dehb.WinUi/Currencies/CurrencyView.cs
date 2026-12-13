@@ -257,9 +257,9 @@ internal sealed partial class CurrencyView : UserControl
 			using EditorWindow window = new(_owner, _session.Coordinator, "Currencies.Editor", old is null ? "Add currency" : "Edit currency", new Windows.Graphics.SizeInt32(popup.Width, popup.Height));
 			if (old is null)
 			{
-				List<AvailableCurrencyInfo> available = _session.Host.Call<ICurrencyService, List<AvailableCurrencyInfo>>(s => s.GetAvailableCurrencies());
-				HashSet<string> existingCodes = _session.Currencies().Select(c => c.Code).ToHashSet();
-				ComboBox code = new() { DisplayMemberPath = "EnglishName", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = available.Where(c => !existingCodes.Contains(c.Code)).OrderBy(c => c.EnglishName, StringComparer.OrdinalIgnoreCase).ToList() };
+				IReadOnlyList<CurrencyProfile> available = await _session.Host.CallAsync<ICurrencyCatalogService, IReadOnlyList<CurrencyProfile>>(s => s.GetAll());
+				HashSet<Guid> existingIds = _session.Currencies().Select(c => c.Id).ToHashSet();
+				ComboBox code = new() { DisplayMemberPath = "EnglishName", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = available.Where(c => !existingIds.Contains(c.Id)).OrderBy(c => c.EnglishName, StringComparer.OrdinalIgnoreCase).ToList() };
 				StackPanel metadata = new() { Spacing = 16, Margin = new Thickness(0, 8, 0, 8) };
 				TextBlock isoCode = Ui.Text("Code:");
 				TextBlock englishName = Ui.Text("English Name:");
@@ -270,7 +270,7 @@ internal sealed partial class CurrencyView : UserControl
 				DecimalBox initialRate = new() { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch, Precision = _session.Settings.RatePrecision, Value = null };
 				code.SelectionChanged += (_, _) =>
 				{
-					if (code.SelectedItem is AvailableCurrencyInfo info)
+					if (code.SelectedItem is CurrencyProfile info)
 					{
 						isoCode.Text = $"Code: {info.Code}";
 						englishName.Text = $"English Name: {info.EnglishName}";
@@ -283,8 +283,8 @@ internal sealed partial class CurrencyView : UserControl
 				window.IsDirty = () => code.SelectedItem is not null || !string.IsNullOrWhiteSpace(initialRate.Text);
 				window.SaveButton(() =>
 				{
-					string selectedCode = (code.SelectedItem as AvailableCurrencyInfo)?.Code ?? throw new InvalidOperationException("Select a currency.");
-					_session.Host.Call<ICurrencyService, Guid>(service => service.Add(selectedCode, Ui.Number(initialRate)));
+					Guid currencyId = (code.SelectedItem as CurrencyProfile)?.Id ?? throw new InvalidOperationException("Select a currency.");
+					_session.Host.Call<ICurrencyService, Guid>(service => service.Add(currencyId, Ui.Number(initialRate)));
 				});
 			}
 			else

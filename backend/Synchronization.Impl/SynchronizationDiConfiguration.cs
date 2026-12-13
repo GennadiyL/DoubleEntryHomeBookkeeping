@@ -26,6 +26,7 @@ public static class SynchronizationDiConfiguration
 	public static void AddSynchronizationModule(this IServiceCollection services)
 	{
 		services.AddSingleton<SynchronizationGate>();
+		services.AddScoped<ILocalSetupService, LocalSetupService>();
 		services.AddScoped<ISynchronizationService, SynchronizationService>();
 		services.AddScoped<ICaptureChangesOperation, CaptureChangesOperation>();
 		services.AddScoped<IAcceptCaptureOperation, AcceptCaptureOperation>();

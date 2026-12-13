@@ -28,11 +28,6 @@ internal sealed partial class BusinessHost : IDisposable
 		IConfigurationRoot configuration = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
 			.AddJsonFile("appsettings.json", false).Build();
 		string directory = Path.GetFullPath(configuration[StorageValues.LocalDirectoryConfigurationKey]!, AppContext.BaseDirectory);
-		string localPath = Path.Combine(directory, StorageValues.LocalFileName);
-		if (!_sharedContext.FileService.Exists(localPath))
-		{
-			throw new FileNotFoundException("The configured Local database was not found.", localPath);
-		}
 		configuration[StorageValues.LocalDirectoryConfigurationKey] = directory;
 		ServiceCollection services = new();
 		services.AddLogging();
@@ -42,12 +37,15 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddBusinessModule();
 		services.AddLocalDataAccessSqLiteModule(configuration);
 		services.AddMasterModule();
+		services.AddMasterSetup();
 		services.AddSynchronizationModule();
 		services.AddReportingModule();
 		services.AddLocalMasterAdapter();
 		services.AddMessagingInProcessBusModule();
 		_services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
+
+	public AsyncServiceScope CreateScope() => _services.CreateAsyncScope();
 
 	public T Call<TS, T>(Func<TS, Task<T>> operation) where TS : notnull
 	{

@@ -13,12 +13,12 @@ namespace Shared.Impl.Storage;
 /// </summary>
 internal sealed class LocalStorageProcessorFactory : IStorageProcessorFactory
 {
-	private readonly IFileService _fileService;
+	private readonly ISharedContext _sharedContext;
 	private readonly IConfiguration _configuration;
 
-	public LocalStorageProcessorFactory(IFileService fileService, IConfiguration configuration)
+	public LocalStorageProcessorFactory(ISharedContext sharedContext, IConfiguration configuration)
 	{
-		_fileService = fileService;
+		_sharedContext = sharedContext;
 		_configuration = configuration;
 	}
 
@@ -31,6 +31,6 @@ internal sealed class LocalStorageProcessorFactory : IStorageProcessorFactory
 		}
 
 		string fullRoot = Path.GetFullPath(root, AppContext.BaseDirectory);
-		return new LocalStorageProcessor(_fileService, fullRoot);
+		return new LocalStorageProcessor(_sharedContext, fullRoot);
 	}
 }

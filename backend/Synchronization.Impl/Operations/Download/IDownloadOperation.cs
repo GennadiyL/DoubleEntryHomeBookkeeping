@@ -1,3 +1,4 @@
+using Synchronization.Contracts.Services.Setups;
 using Exchange.Models.Synchronizations;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services.Synchronizations;
@@ -16,5 +17,8 @@ namespace Synchronization.Impl.Operations.Download;
 /// </summary>
 internal interface IDownloadOperation
 {
+	public Task<long> RunInitial(DownloadRequest command, Func<CancellationToken, Task<StartupState>> check,
+		IProgress<SetupStage>? progress, CancellationToken cancellationToken);
+
 	public Task<long> Run(DownloadRequest command, SyncContainer pending, IProgress<SynchronizationStage>? progress, CancellationToken cancellationToken = default);
 }

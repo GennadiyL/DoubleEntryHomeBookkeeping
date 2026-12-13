@@ -1,7 +1,7 @@
 using Business.Impl.Operations.Cumulative;
 using Business.Contracts.Services;
 using Business.Impl.Operations.Config;
-using Business.Impl.Operations.Currency;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Business.Impl.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,13 +16,19 @@ namespace Business.Impl;
 /// </summary>
 public static class BusinessDiConfiguration
 {
+	public static void AddCurrencyCatalog(this IServiceCollection services)
+	{
+		services.TryAddSingleton<CurrencyCatalogCache>();
+		services.TryAddScoped<ICurrencyCatalogService, CurrencyCatalogService>();
+	}
+
 	public static void AddBusinessModule(this IServiceCollection services)
 	{
 		services.AddScoped<IConfigOperation, ConfigOperation>();
 		services.AddScoped<ICumulativeOperation, CumulativeOperation>();
 		services.AddScoped<ICumulativeService, CumulativeService>();
 		services.AddScoped<ITransactionService, TransactionService>();
-		services.AddScoped<ICurrencyOperation, CurrencyOperation>();
+		services.AddCurrencyCatalog();
 
 		services.AddScoped<ICurrencyService, CurrencyService>();
 		services.AddScoped<ICurrencyRateService, CurrencyRateService>();

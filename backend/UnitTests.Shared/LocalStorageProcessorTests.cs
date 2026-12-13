@@ -33,6 +33,21 @@ public class LocalStorageProcessorTests
 		_storage = _scope.ServiceProvider.GetRequiredService<IStorageProcessorFactory>().CreateProcessor();
 	}
 
+	[Test]
+	public async Task List_MatchesFullNamesAndPreservesRelativePaths()
+	{
+		string folder = Path.Combine(_root, "Master_1");
+		Directory.CreateDirectory(folder);
+		await File.WriteAllTextAsync(Path.Combine(folder, "master.db"), "data");
+		await File.WriteAllTextAsync(Path.Combine(folder, "snapshot_1.db"), "snapshot");
+		await File.WriteAllTextAsync(Path.Combine(_root, "other.db"), "other");
+		Assert.That(await _storage.List("Master_*/master.db"), Is.EquivalentTo(new List<string> { "Master_1/master.db" }));
+		Assert.That(await _storage.List("master_*"), Is.Empty);
+		Assert.That(await _storage.List("Master_?/snapshot_?.db"), Is.EquivalentTo(new List<string> { "Master_1/snapshot_1.db" }));
+		Assert.That(await _storage.List("*.db"), Has.Count.EqualTo(3));
+		Assert.CatchAsync<OperationCanceledException>(() => _storage.List("*", new CancellationToken(true)));
+	}
+
 	[TearDown]
 	public void TearDown()
 	{

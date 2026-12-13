@@ -1,3 +1,4 @@
+using Dehb.WinUi.Setups;
 using Dehb.WinUi.Catalogs;
 using Dehb.WinUi.Common;
 using Dehb.WinUi.Currencies;
@@ -25,6 +26,8 @@ public sealed partial class MainWindow : IDisposable
 	private readonly ISharedContext _sharedContext;
 	private readonly Dictionary<string, (Button Button, Image Icon)> _navigation = new();
 	private UiSession? _session;
+	private SetupFlow? _setup;
+	private bool _setupRecovery;
 	private bool _synchronizing;
 	private bool _localReady = true;
 	private Action? _cancelSynchronization;
@@ -39,9 +42,15 @@ public sealed partial class MainWindow : IDisposable
 		Root.Background = Ui.Background;
 		Root.Resources["SidebarBackground"] = new SolidColorBrush(Ui.ParseColor(((App)Application.Current).UiSettings.MainWindow.SideBarBackColor));
 		WindowPlacement.Attach(_sharedContext, this, ((App)Application.Current).UiSettings.MainWindow);
-		Start();
+		Root.Loaded += StartOnce;
 		AppWindow.Closing += (_, args) =>
 		{
+			if (_setup is not null)
+			{
+				args.Cancel = true;
+				ActivateTop();
+				return;
+			}
 			if (!_synchronizing) { return; }
 			args.Cancel = true;
 			_cancelSynchronization?.Invoke();
@@ -57,10 +66,17 @@ public sealed partial class MainWindow : IDisposable
 		};
 		Closed += (_, _) => Dispose();
 	}
-	public void ActivateTop() => (_session?.Coordinator.Top(this) ?? this).Activate();
+	public void ActivateTop() => (_setup?.Active ?? _session?.Coordinator.Top(this) ?? this).Activate();
 	public void Dispose() { _session?.Dispose(); _session = null; GC.SuppressFinalize(this); }
-	private void Start()
+	private void StartOnce(object sender, RoutedEventArgs args)
 	{
+		Root.Loaded -= StartOnce;
+		Start();
+	}
+
+	private async void Start()
+	{
+		if (_setup is not null) { return; }
 		Dispose();
 		_screens.Clear();
 		if (_error.Parent is Panel previousParent)
@@ -70,7 +86,28 @@ public sealed partial class MainWindow : IDisposable
 
 		try
 		{
-			_session = new(_sharedContext);
+			BusinessHost host = new(_sharedContext);
+			_setup = new SetupFlow(this, host, ((App)Application.Current).UiSettings);
+			try
+			{
+				if (!await _setup.Run())
+				{
+					host.Dispose();
+					_setup = null;
+					Close();
+					return;
+				}
+				_setupRecovery = _setup.RecoveryError is not null;
+				_localReady = !_setupRecovery;
+				_error.Text = _setup.RecoveryError ?? "";
+			}
+			catch
+			{
+				host.Dispose();
+				throw;
+			}
+			finally { _setup = null; }
+			_session = new(host);
 			Root.ColumnDefinitions.Clear();
 			Root.Children.Clear();
 			Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
@@ -130,7 +167,7 @@ public sealed partial class MainWindow : IDisposable
 			_screen.Margin = new Thickness(20, 16, 16, 16);
 			Grid.SetColumn(_screen, 1);
 			Root.Children.Add(_screen);
-			Show("Ledger");
+			Show(_setupRecovery ? "Synchronization" : "Ledger");
 		}
 		catch (Exception e)
 		{
@@ -353,8 +390,9 @@ public sealed partial class MainWindow : IDisposable
 					_session.ReloadSettings();
 					_session.Currencies();
 					installedRevision = _session.Host.ReadInstalledRevision();
-					_localReady = true;
-					_error.Text = "";
+					if (result?.Outcome == SynchronizationOutcome.Complete) { _setupRecovery = false; }
+					_localReady = !_setupRecovery;
+					_error.Text = _setupRecovery ? "Complete synchronization before opening the workspace." : "";
 				}
 				catch (Exception exception)
 				{

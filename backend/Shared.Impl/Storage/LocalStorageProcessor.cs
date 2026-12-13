@@ -11,18 +11,40 @@ namespace Shared.Impl.Storage;
 /// Local locking is cooperative; the caller selects and retains the appropriate lock.
 /// Uses file attributes to distinguish missing objects from access failures.
 /// Writes flush a unique sibling candidate before publishing it by a same-directory move or replacement.
-/// Receives IFileService directly to avoid a dependency cycle through ISharedContext.
+/// Uses the factory's scoped ISharedContext for file and directory operations.
 /// </summary>
 internal sealed class LocalStorageProcessor : IStorageProcessor
 {
-	private readonly IFileService _fileService;
+	private readonly ISharedContext _sharedContext;
 	private readonly string _root;
 
-	public LocalStorageProcessor(IFileService fileService, string root)
+	public LocalStorageProcessor(ISharedContext sharedContext, string root)
 	{
-		_fileService = fileService;
+		_sharedContext = sharedContext;
 		ArgumentException.ThrowIfNullOrWhiteSpace(root);
 		_root = Path.GetFullPath(root);
+	}
+
+	public Task<IReadOnlyList<string>> List(string searchPattern, CancellationToken cancellationToken = default)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(searchPattern);
+		cancellationToken.ThrowIfCancellationRequested();
+		EnsureRootAvailable(_root);
+		List<string> names = [];
+		EnumerationOptions options = new()
+		{
+			RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint
+		};
+		foreach (string file in _sharedContext.DirectoryService.EnumerateFiles(_root, "*", options))
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			string name = Path.GetRelativePath(_root, file).Replace(Path.DirectorySeparatorChar, '/');
+			if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(searchPattern, name, false))
+			{
+				names.Add(name);
+			}
+		}
+		return Task.FromResult<IReadOnlyList<string>>(names);
 	}
 
 	public async Task Read(
@@ -82,7 +104,7 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 		{
 			if (candidateCreated)
 			{
-				_fileService.Delete(candidatePath);
+				_sharedContext.FileService.Delete(candidatePath);
 			}
 		}
 	}
@@ -112,11 +134,11 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 	{
 		try
 		{
-			_fileService.Move(candidatePath, path);
+			_sharedContext.FileService.Move(candidatePath, path);
 		}
 		catch (IOException) when (overwrite && FileExists(path))
 		{
-			_fileService.Replace(candidatePath, path, null!);
+			_sharedContext.FileService.Replace(candidatePath, path, null!);
 		}
 	}
 
@@ -124,7 +146,7 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 	{
 		try
 		{
-			_fileService.Delete(path);
+			_sharedContext.FileService.Delete(path);
 		}
 		catch (IOException exception) when (IsMissing(exception))
 		{
@@ -136,7 +158,7 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 	{
 		try
 		{
-			EnsureFile(_fileService.GetAttributes(path));
+			EnsureFile(_sharedContext.FileService.GetAttributes(path));
 			return true;
 		}
 		catch (IOException exception) when (IsMissing(exception))
@@ -171,7 +193,7 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 
 	private void EnsureRootAvailable(string root)
 	{
-		if (!_fileService.GetAttributes(root).HasFlag(FileAttributes.Directory))
+		if (!_sharedContext.FileService.GetAttributes(root).HasFlag(FileAttributes.Directory))
 		{
 			throw new IOException("The storage root must be a directory.");
 		}
@@ -187,7 +209,7 @@ internal sealed class LocalStorageProcessor : IStorageProcessor
 
 	private FileStream Open(string path, FileMode mode, FileAccess access, FileShare share)
 	{
-		return _fileService.Open(path, new FileStreamOptions
+		return _sharedContext.FileService.Open(path, new FileStreamOptions
 		{
 			Mode = mode,
 			Access = access,

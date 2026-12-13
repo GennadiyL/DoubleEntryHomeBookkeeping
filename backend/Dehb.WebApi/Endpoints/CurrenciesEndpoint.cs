@@ -21,11 +21,11 @@ internal static class CurrenciesEndpoint
 	public static async Task<IResult> GetAllCurrenciesHandler(ICurrencyService service, CancellationToken cancellationToken = default) =>
 		Results.Ok(await service.GetAllCurrencies(cancellationToken));
 
-	public static async Task<IResult> GetAvailableCurrenciesHandler(ICurrencyService service, CancellationToken cancellationToken = default) =>
-		Results.Ok(await service.GetAvailableCurrencies(cancellationToken));
+	public static async Task<IResult> GetAvailableCurrenciesHandler(ICurrencyCatalogService service, CancellationToken cancellationToken = default) =>
+		Results.Ok(await service.GetAll(cancellationToken));
 
 	public static async Task<IResult> AddHandler(AddCurrencyParam param, ICurrencyService service, CancellationToken cancellationToken = default) =>
-		Results.Ok(await service.Add(param.Code, param.InitialRate, cancellationToken));
+		Results.Ok(await service.Add(param.CurrencyId, param.InitialRate, cancellationToken));
 
 	public static async Task<IResult> UpdateHandler(UpdateCurrencyParam param, ICurrencyService service, CancellationToken cancellationToken = default)
 	{

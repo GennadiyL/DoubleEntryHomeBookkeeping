@@ -42,6 +42,6 @@ public static class SharedDiConfiguration
 	{
 		services.TryAddSingleton<IStorageLockFactory, LocalStorageLockFactory>();
 		services.AddScoped<IStorageProcessorFactory>(provider => new LocalStorageProcessorFactory(
-			provider.GetRequiredService<IFileService>(), provider.GetRequiredService<IConfiguration>()));
+			provider.GetRequiredService<ISharedContext>(), provider.GetRequiredService<IConfiguration>()));
 	}
 }

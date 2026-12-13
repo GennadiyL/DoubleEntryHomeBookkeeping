@@ -1,3 +1,4 @@
+using Exchange.Models.Setups;
 using Business.Models.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Master.Contracts.Services;
@@ -22,6 +23,24 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	private readonly IServiceScopeFactory _scopeFactory;
 
 	public LocalMasterAdapter(IServiceScopeFactory scopeFactory) => _scopeFactory = scopeFactory;
+
+	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken = default) =>
+		WithSetup(service => service.GetMasters(cancellationToken));
+
+	public async Task CreateMaster(CreateMasterParam param, CancellationToken cancellationToken = default)
+	{
+		await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IMasterSetupService>().CreateMaster(param, cancellationToken);
+	}
+
+	public Task<long> RegisterLocal(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default) =>
+		WithSetup(service => service.RegisterLocal(masterId, localDatasetKey, cancellationToken));
+
+	private async Task<T> WithSetup<T>(Func<IMasterSetupService, Task<T>> action)
+	{
+		await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+		return await action(scope.ServiceProvider.GetRequiredService<IMasterSetupService>());
+	}
 
 	public Task<AuthorizationResult> CheckAuthorization(
 		string masterDatasetKey,

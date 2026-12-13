@@ -23,6 +23,9 @@ namespace Master.Impl;
 /// </summary>
 public static class MasterDiConfiguration
 {
+	public static void AddMasterSetup(this IServiceCollection services) =>
+		services.AddScoped<IMasterSetupService, MasterSetupService>();
+
 	public static void AddMasterModule(this IServiceCollection services)
 	{
 		services.AddScoped<IMasterService, MasterService>();

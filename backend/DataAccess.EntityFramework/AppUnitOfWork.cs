@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Repositories;
 using DataAccess.Core.EntityFramework.Entities;
@@ -25,6 +26,9 @@ public abstract class AppUnitOfWork : UnitOfWork<AppDbContext>, IAppUnitOfWork, 
 		base(context, new Lazy<IServiceProvider>(() => serviceProvider))
 	{
 	}
+
+	public Task<int> GetSchemaVersion(CancellationToken cancellationToken = default) =>
+		Context.SchemaVersion.SingleAsync(cancellationToken);
 
 	private TRepository GetRepository<TRepository>() where TRepository : class
 	{
