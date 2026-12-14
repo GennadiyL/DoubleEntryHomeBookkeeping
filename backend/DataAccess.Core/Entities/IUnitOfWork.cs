@@ -13,6 +13,4 @@ public interface IUnitOfWork
 		CancellationToken cancellationToken = default);
 
 	public Task SaveChanges(CancellationToken cancellationToken = default);
-
-	public void SaveChangesSync();
 }

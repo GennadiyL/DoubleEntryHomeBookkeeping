@@ -63,7 +63,10 @@ internal sealed class TransactionEntryRepository : Repository<AppDbContext, Tran
 	public Task RemoveRange(IEnumerable<TransactionEntry> entries, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		Entities.RemoveRange(entries.Select(CopyScalarValues));
+		foreach (TransactionEntry entry in entries)
+		{
+			Context.Entry(entry).State = EntityState.Deleted;
+		}
 		return Task.CompletedTask;
 	}
 

@@ -12,8 +12,4 @@ public interface IRepository<T>
 	public Task<ICollection<T>> GetAll(CancellationToken cancellationToken = default);
 
 	public Task<T?> GetById(Guid id, CancellationToken cancellationToken = default);
-
-	public ICollection<T> GetAllSync();
-
-	public T? GetByIdSync(Guid id);
 }

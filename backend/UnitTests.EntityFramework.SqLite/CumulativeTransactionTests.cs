@@ -95,7 +95,31 @@ public sealed class CumulativeTransactionTests
 	}
 
 	[Test]
-	public async Task Update_DetachedTransaction_WritesOnlySubmittedParentValues()
+	public async Task AddAndRemove_TransactionEntry_TracksOnlyTheEntry()
+	{
+		Transaction transaction = new() { Id = Guid.NewGuid(), DateTime = _date, State = TransactionState.Draft };
+		_unitOfWork.TransactionRepo.Add(transaction);
+		await _unitOfWork.SaveChanges();
+		TransactionEntry entry = new()
+		{
+			Id = Guid.NewGuid(), TransactionId = transaction.Id, Transaction = transaction,
+			AccountId = _account.Id, Account = _account, Amount = 1m, Rate = 1m
+		};
+
+		_unitOfWork.TransactionEntryRepo.Add(entry);
+		Assert.That(_context.ChangeTracker.Entries().Single().Entity, Is.SameAs(entry));
+		entry.Amount = 2m;
+		await _unitOfWork.SaveChanges();
+		Assert.That((await _unitOfWork.TransactionEntryRepo.GetById(entry.Id))!.Amount, Is.EqualTo(2m));
+
+		await _unitOfWork.TransactionEntryRepo.RemoveRange([entry]);
+		Assert.That(_context.ChangeTracker.Entries().Single().Entity, Is.SameAs(entry));
+		await _unitOfWork.SaveChanges();
+		Assert.That(await _unitOfWork.TransactionEntryRepo.GetById(entry.Id), Is.Null);
+	}
+
+	[Test]
+	public async Task Update_DetachedTransaction_TracksOnlyParentUntilSave()
 	{
 		Guid id = await _service.Add(Input(_date, 10m));
 		Transaction transaction = (await _unitOfWork.TransactionRepo.Search(new() { Ids = [id] })).Single();
@@ -107,13 +131,14 @@ public sealed class CumulativeTransactionTests
 		entry.Amount = 99m;
 		entry.Account.Name = "Unsaved";
 		_unitOfWork.TransactionRepo.Update(transaction);
+		Assert.That(_context.ChangeTracker.Entries().Single().Entity, Is.SameAs(transaction));
 		transaction.Description = "Later edit";
 		await _unitOfWork.SaveChanges();
 
 		Transaction saved = (await _unitOfWork.TransactionRepo.Search(new() { Ids = [id] })).Single();
 		Assert.Multiple(() =>
 		{
-			Assert.That(saved.Description, Is.EqualTo("Submitted"));
+			Assert.That(saved.Description, Is.EqualTo("Later edit"));
 			Assert.That(saved.Entries[0].Amount, Is.EqualTo(10m));
 			Assert.That(saved.Entries[0].Account.Name, Is.EqualTo(_account.Name));
 		});

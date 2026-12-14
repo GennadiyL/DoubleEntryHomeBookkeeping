@@ -135,8 +135,7 @@ public sealed class DatabaseRoleTests
 		foreach (long revision in new long[] { 12, 34 })
 		{
 			await UpdateRevision(unit, revision);
-			if (synchronous) { unit.SaveChangesSync(); }
-			else { await unit.SaveChanges(); }
+			await unit.SaveChanges();
 			Assert.That(context.ChangeTracker.Entries(), Is.Empty);
 			Assert.That(await ReadRevision(useMaster ? _master : _local), Is.EqualTo(revision));
 		}
@@ -165,8 +164,7 @@ public sealed class DatabaseRoleTests
 		config.BaseCurrencyId = Guid.NewGuid();
 		config.CurrentRevision = 12;
 		unit.SystemConfigRepo.Update(config);
-		if (synchronous) { Assert.Throws<DbUpdateException>(() => unit.SaveChangesSync()); }
-		else { Assert.ThrowsAsync<DbUpdateException>(async () => await unit.SaveChanges()); }
+		Assert.ThrowsAsync<DbUpdateException>(async () => await unit.SaveChanges());
 		Assert.That(context.ChangeTracker.Entries().Single().State, Is.EqualTo(EntityState.Modified));
 		Assert.That(await ReadRevision(_local), Is.Zero);
 	}

@@ -65,12 +65,6 @@ public abstract class UnitOfWork<TContext> : IUnitOfWork
 		}
 	}
 
-	public void SaveChangesSync()
-	{
-		Context.SaveChanges();
-		Context.ChangeTracker.Clear();
-	}
-
 	public async Task SaveChanges(CancellationToken cancellationToken = default)
 	{
 		await Context.SaveChangesAsync(cancellationToken);

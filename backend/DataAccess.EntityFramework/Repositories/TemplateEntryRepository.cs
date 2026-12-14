@@ -22,7 +22,10 @@ internal sealed class TemplateEntryRepository : Repository<AppDbContext, Templat
 	public Task RemoveRange(IEnumerable<TemplateEntry> entries, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		Entities.RemoveRange(entries.Select(CopyScalarValues));
+		foreach (TemplateEntry entry in entries)
+		{
+			Context.Entry(entry).State = EntityState.Deleted;
+		}
 		return Task.CompletedTask;
 	}
 }
