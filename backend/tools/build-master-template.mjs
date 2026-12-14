@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
-const backend = new URL('../../backend/', import.meta.url);
+const backend = new URL('../', import.meta.url);
 const assets = new URL('Master.Impl/Assets/', backend);
 mkdirSync(assets, { recursive: true });
 const staging = new URL(randomUUID() + '.tmp', assets);

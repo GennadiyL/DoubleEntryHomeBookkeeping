@@ -115,7 +115,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 - The Windows host registers AddMasterSetup alongside AddMasterModule. AddBusinessModule includes AddCurrencyCatalog. The Local service and adapter use the existing synchronization registrations.
 - Setup calls IInstallCandidateCommand.InstallInitial(bool replaceCorrupted) after a second eligibility check. It never opens the damaged Local to complete a journal. Ordinary synchronization continues to use Install with both databases available.
 - The database version comes from SQLite user_version (2). The synchronization envelope retains its existing SchemaVersion (1) and FormatVersion (2).
-- Regenerate the packaged template from the repository root with `node docs/implementation/build-master-template.mjs` using Node.js 24 when the schema or root seed changes. A fresh Windows distribution includes the template and currency catalog without local.db.
+- Regenerate the packaged template from the repository root with `node backend/tools/build-master-template.mjs` using Node.js 24 when the schema or root seed changes. A fresh Windows distribution includes the template and currency catalog without local.db.
 
 **Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Authorization-token lifetime is separate and unchanged. Earlier expiry decisions in the clarification history are superseded.
 
