@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Master.Impl.Services;
 using Shared.Contracts;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
@@ -77,6 +79,18 @@ public sealed class MasterSynchronizationAccessTests
 	{
 		_provider?.Dispose();
 		_lost?.Dispose();
+	}
+
+	[Test]
+	public void InvalidSynchronizationDocumentPreservesJsonException()
+	{
+		JsonException cause = new("Invalid document.");
+		ISharedContext shared = Substitute.For<ISharedContext>();
+		shared.JsonService.Serialize(Arg.Any<SyncContainer>(), Arg.Any<JsonSerializerOptions>()).Throws(cause);
+		MasterService service = new(shared, _factory, _createSnapshot, _apply, _storage, _storageLockFactory);
+
+		InvalidSyncBatchException? error = Assert.ThrowsAsync<InvalidSyncBatchException>(() => service.Synchronize(Request("first")));
+		Assert.That(error!.InnerException, Is.SameAs(cause));
 	}
 
 	[Test]

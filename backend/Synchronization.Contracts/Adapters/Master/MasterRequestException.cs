@@ -18,12 +18,21 @@ public sealed class MasterRequestException : BaseException
 {
 	public SynchronizationStopReason Reason { get; }
 
-	public MasterRequestException(SynchronizationStopReason reason, string message, Exception? innerException = null)
+	public MasterRequestException(SynchronizationStopReason reason, string message) : this(reason, message, null)
+	{
+	}
+
+	public MasterRequestException(SynchronizationStopReason reason, string message, Exception? innerException)
 		: base(message, innerException)
 	{
-		if (reason is not (SynchronizationStopReason.TokenMissing or SynchronizationStopReason.TokenExpired or
-			SynchronizationStopReason.TokenRejected or SynchronizationStopReason.NetworkUnavailable or
-			SynchronizationStopReason.ServerUnavailable or SynchronizationStopReason.ConnectionLost or SynchronizationStopReason.Timeout))
+		if (reason is not (
+		    SynchronizationStopReason.TokenMissing or
+		    SynchronizationStopReason.TokenExpired or
+			SynchronizationStopReason.TokenRejected or
+		    SynchronizationStopReason.NetworkUnavailable or
+			SynchronizationStopReason.ServerUnavailable or
+		    SynchronizationStopReason.ConnectionLost or
+		    SynchronizationStopReason.Timeout))
 		{
 			throw new ArgumentOutOfRangeException(nameof(reason));
 		}

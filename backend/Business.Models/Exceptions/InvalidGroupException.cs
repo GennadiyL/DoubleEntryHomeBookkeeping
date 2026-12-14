@@ -12,7 +12,11 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public class InvalidGroupException : BaseException
 {
-	public InvalidGroupException(string message) : base(message)
+	public InvalidGroupException(string message) : this(message, null)
+	{
+	}
+
+	public InvalidGroupException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

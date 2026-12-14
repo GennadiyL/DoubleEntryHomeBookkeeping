@@ -14,7 +14,11 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public class CurrencyNotFoundException : BaseException
 {
-	public CurrencyNotFoundException(string message) : base(message)
+	public CurrencyNotFoundException(string message) : this(message, null)
+	{
+	}
+
+	public CurrencyNotFoundException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

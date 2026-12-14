@@ -14,7 +14,12 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public sealed class MasterBusyException : BaseException
 {
-	public MasterBusyException() : base("The Master database is busy. Try synchronizing again later.")
+	public MasterBusyException() : this(null)
+	{
+	}
+
+	public MasterBusyException(Exception? innerException)
+		: base("The Master database is busy. Try synchronizing again later.", innerException)
 	{
 	}
 }

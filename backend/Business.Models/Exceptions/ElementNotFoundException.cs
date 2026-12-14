@@ -14,7 +14,11 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public class ElementNotFoundException : BaseException
 {
-	public ElementNotFoundException(string message) : base(message)
+	public ElementNotFoundException(string message) : this(message, null)
+	{
+	}
+
+	public ElementNotFoundException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

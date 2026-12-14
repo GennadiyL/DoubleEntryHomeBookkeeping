@@ -14,7 +14,11 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public sealed class InvalidSyncBatchException : BaseException
 {
-	public InvalidSyncBatchException(string message) : base(message)
+	public InvalidSyncBatchException(string message) : this(message, null)
+	{
+	}
+
+	public InvalidSyncBatchException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

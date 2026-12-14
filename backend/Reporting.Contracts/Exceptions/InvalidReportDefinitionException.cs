@@ -14,11 +14,11 @@ namespace Reporting.Contracts.Exceptions;
 /// </summary>
 public class InvalidReportDefinitionException : BaseException
 {
-	public InvalidReportDefinitionException(string message) : base(message)
+	public InvalidReportDefinitionException(string message) : this(message, null)
 	{
 	}
 
-	public InvalidReportDefinitionException(string message, Exception innerException) : base(message, innerException)
+	public InvalidReportDefinitionException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

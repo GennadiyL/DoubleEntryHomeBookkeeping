@@ -36,8 +36,14 @@ internal sealed class ValidateSyncBatchOperation : IValidateSyncBatchOperation
 			throw new InvalidSyncBatchException("The Master precision or base-currency configuration is invalid.");
 		}
 		foreach (SyncEntityState set in sets.Values.Where(set => set.RootId.HasValue)) { RepairCycles(set, priority); }
-		try { ValidateContent(sets, config, cancellationToken); }
-		catch (OverflowException) { throw new InvalidSyncBatchException("A batch amount, rate, product or total exceeds the supported numeric range."); }
+		try
+		{
+			ValidateContent(sets, config, cancellationToken);
+		}
+		catch (OverflowException exception)
+		{
+			throw new InvalidSyncBatchException("A batch amount, rate, product or total exceeds the supported numeric range.", exception);
+		}
 		foreach (SyncEntityState set in sets.Values)
 		{
 			cancellationToken.ThrowIfCancellationRequested();

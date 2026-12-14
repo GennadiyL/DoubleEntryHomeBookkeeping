@@ -77,6 +77,29 @@ public sealed class SyncStateOperationTests
 	}
 
 	[Test]
+	public void ValidationPreservesAmountTimesRateOverflow()
+	{
+		IValidateSyncBatchOperation operation = _scope.ServiceProvider.GetRequiredService<IValidateSyncBatchOperation>();
+		Currency currency = new() { Id = Guid.NewGuid(), Code = "EUR", Name = "EUR", Symbol = "E", EnglishName = "Euro" };
+		Account account = new() { Id = Guid.NewGuid(), Name = "Foreign", CurrencyId = currency.Id, Currency = currency };
+		Transaction transaction = new() { Id = Guid.NewGuid(), DateTime = AppValues.MinDateTime, State = Business.Models.Enums.TransactionState.Draft };
+		transaction.Entries.Add(new TransactionEntry
+		{
+			Id = Guid.NewGuid(), Account = account, AccountId = account.Id, Transaction = transaction, TransactionId = transaction.Id,
+			Amount = 300_000_000_000_000m, Rate = 300_000_000_000_000m
+		});
+		Dictionary<string, SyncEntityState> graph = Graph();
+		graph[nameof(Currency)].Rows.Add(currency.Id, new SyncMergeRow { Entity = currency });
+		graph[nameof(Account)].Rows.Add(account.Id, new SyncMergeRow { Entity = account });
+		SyncEntityState transactions = new() { Type = nameof(Transaction), EntityType = typeof(Transaction) };
+		transactions.Rows.Add(transaction.Id, new SyncMergeRow { Entity = transaction });
+		graph.Add(nameof(Transaction), transactions);
+
+		InvalidSyncBatchException? error = Assert.Throws<InvalidSyncBatchException>(() => operation.Run(graph, Config(), ConflictPriority.Local));
+		Assert.That(error!.InnerException, Is.TypeOf<OverflowException>(), error.Message);
+	}
+
+	[Test]
 	public void ValidationUsesEachCallsPriorityAndConfiguration()
 	{
 		IValidateSyncBatchOperation operation = _scope.ServiceProvider.GetRequiredService<IValidateSyncBatchOperation>();
@@ -137,6 +160,18 @@ public sealed class SyncStateOperationTests
 			operation.Run(batch, Guid.NewGuid(), revision, graph, new());
 			Assert.That(((Category)graph[nameof(Category)].Rows[id].Entity).Name, Is.EqualTo("New"));
 		}
+	}
+
+	[Test]
+	public void MappingPreservesInvalidPropertyCause()
+	{
+		IMapSyncEntityOperation operation = _scope.ServiceProvider.GetRequiredService<IMapSyncEntityOperation>();
+		SyncEntityState set = MergeGraph()[nameof(Category)];
+		SyncObject item = new() { Type = set.Type, Id = Guid.NewGuid(), EditRevision = null, ModificationType = ModificationType.None };
+		item.Properties.Add(nameof(Category.Name), JsonSerializer.SerializeToElement(42));
+
+		InvalidSyncBatchException? error = Assert.Throws<InvalidSyncBatchException>(() => operation.Read(set, item, true, false));
+		Assert.That(error!.InnerException, Is.InstanceOf<JsonException>());
 	}
 
 	[Test]

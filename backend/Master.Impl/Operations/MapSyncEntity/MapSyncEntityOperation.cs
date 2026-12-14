@@ -69,7 +69,7 @@ internal sealed class MapSyncEntityOperation : IMapSyncEntityOperation
 		}
 		catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException or OverflowException)
 		{
-			throw new InvalidSyncBatchException($"{set.Type}/{item.Id}: invalid property value ({exception.Message}).");
+			throw new InvalidSyncBatchException($"{set.Type}/{item.Id}: invalid property value ({exception.Message}).", exception);
 		}
 		return entity;
 	}

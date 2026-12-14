@@ -12,7 +12,11 @@ namespace Business.Models.Exceptions;
 /// </summary>
 public class InvalidElementException : BaseException
 {
-	public InvalidElementException(string message) : base(message)
+	public InvalidElementException(string message) : this(message, null)
+	{
+	}
+
+	public InvalidElementException(string message, Exception? innerException) : base(message, innerException)
 	{
 	}
 }

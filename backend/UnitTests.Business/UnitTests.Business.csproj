@@ -17,6 +17,8 @@
     <ItemGroup>
         <ProjectReference Include="..\Business.Contracts\Business.Contracts.csproj" />
         <ProjectReference Include="..\Business.Impl\Business.Impl.csproj" />
+        <ProjectReference Include="..\Reporting.Contracts\Reporting.Contracts.csproj" />
+        <ProjectReference Include="..\Synchronization.Contracts\Synchronization.Contracts.csproj" />
         <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
     </ItemGroup>
 

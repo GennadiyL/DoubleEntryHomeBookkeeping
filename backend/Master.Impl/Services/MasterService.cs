@@ -115,7 +115,7 @@ internal sealed class MasterService : IMasterService
 		}
 		catch (JsonException exception)
 		{
-			throw new InvalidSyncBatchException($"Invalid synchronization document: {exception.Message}");
+			throw new InvalidSyncBatchException($"Invalid synchronization document: {exception.Message}", exception);
 		}
 	}
 

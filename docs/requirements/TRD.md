@@ -1970,15 +1970,11 @@ Current assessment for TRD 0.238, 2026-11-12:
 
 ### TD-001 — Preserve the original cause in custom exceptions
 
-**Open · 2026-12-13** · [C# exception rules](../implementation/skills7.md#preserve-inner-exceptions-in-custom-c-exceptions)
+**Closed 2026-12-14** · Opened 2026-12-13 · [C# exception rules](../implementation/skills7.md#preserve-inner-exceptions-in-custom-c-exceptions)
 
-Audit existing backend custom exceptions and their use in `catch` blocks. For example, `IncompatibleSchemaException` currently accepts the expected and actual versions but has no overload that preserves the original exception.
+All 12 custom backend exceptions derive from `BaseException` and expose paired constructors with and without a final `Exception? innerException`. Both forms preserve the same message and domain properties. The overload accepting the cause passes it to `base(message, innerException)`.
 
-Close this item when all of the following hold.
-
-- Every custom exception derives from `BaseException` and exposes paired constructors with and without a final `Exception? innerException` argument.
-- Both constructors preserve the same message and domain properties. The overload accepting the cause passes it to `base(message, innerException)`.
-- Every `catch` block that constructs a custom exception passes the caught exception as the cause. Tests verify that `InnerException` references the original exception when supplied and is null when omitted.
+All five `catch` blocks that construct a custom exception pass the caught exception as the cause. The three corrected paths in Master cover synchronization document serialization, property mapping and numeric overflow. `CustomExceptionTests` verifies the original reference or a null `InnerException` for every constructor pair. `MasterSynchronizationAccessTests` and `SyncStateOperationTests` cover the three corrected paths.
 
 ## Clarification Log
 ### 2026-12-08 — Cross-document Reporting reconciliation
