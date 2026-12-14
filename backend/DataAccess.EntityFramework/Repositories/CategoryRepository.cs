@@ -1,15 +1,12 @@
+using Business.Models.Entities;
 using DataAccess.Contracts.Repositories;
-using DataAccess.Core.Behaviors;
-using DataAccess.EntityFramework.Models;
 using DataAccess.EntityFramework.Repositories.Base;
-using CategoryEntity = Business.Models.Entities.Category;	
-using CategoryGroupEntity = Business.Models.Entities.CategoryGroup;
 
 namespace DataAccess.EntityFramework.Repositories;
 
-internal sealed class CategoryRepository : ElementRepository<CategoryGroupEntity, CategoryEntity, Category>, ICategoryRepository
+internal sealed class CategoryRepository : ElementRepository<CategoryGroup, Category>, ICategoryRepository
 {
-	public CategoryRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
+	public CategoryRepository(AppDbContext context) : base(context)
 	{
 	}
 }

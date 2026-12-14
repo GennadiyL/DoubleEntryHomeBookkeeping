@@ -1,4 +1,7 @@
-using DataAccess.EntityFramework.Models;
+using Business.Models.Entities;
+using Business.Models.Entities.Config;
+using Business.Models.Entities.Reporting;
+using Business.Models.Entities.Synchronizations;
 using Microsoft.EntityFrameworkCore;
 
 namespace DataAccess.EntityFramework;

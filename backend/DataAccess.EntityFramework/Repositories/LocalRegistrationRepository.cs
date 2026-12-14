@@ -1,9 +1,7 @@
+using Business.Models.Entities.Synchronizations;
 using Microsoft.EntityFrameworkCore;
 using DataAccess.Contracts.Repositories;
-using DataAccess.Core.Behaviors;
 using DataAccess.Core.EntityFramework.Behaviors;
-using DataAccess.EntityFramework.Models;
-using LocalRegistrationEntity = Business.Models.Entities.Synchronizations.LocalRegistration;
 
 namespace DataAccess.EntityFramework.Repositories;
 
@@ -17,16 +15,13 @@ namespace DataAccess.EntityFramework.Repositories;
 /// Master uses these values for synchronization history and deletion-marker retention.
 /// This metadata is not captured or merged as a Local business change.
 /// </summary>
-internal sealed class LocalRegistrationRepository : Repository<AppDbContext, LocalRegistrationEntity, LocalRegistration>, ILocalRegistrationRepository
+internal sealed class LocalRegistrationRepository : Repository<AppDbContext, LocalRegistration>, ILocalRegistrationRepository
 {
-	public LocalRegistrationRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
+	public LocalRegistrationRepository(AppDbContext context) : base(context)
 	{
 	}
 
-	public async Task<LocalRegistrationEntity?> GetByLocalDatasetKey(string localDatasetKey, CancellationToken cancellationToken = default)
-	{
-		LocalRegistration? entity = await Entities.AsNoTracking()
+	public Task<LocalRegistration?> GetByLocalDatasetKey(string localDatasetKey, CancellationToken cancellationToken = default) =>
+		Entities.AsNoTracking()
 			.SingleOrDefaultAsync(item => item.LocalDatasetKey == localDatasetKey, cancellationToken);
-		return entity is null ? null : Mapper.Map<LocalRegistration, LocalRegistrationEntity>(entity);
-	}
 }

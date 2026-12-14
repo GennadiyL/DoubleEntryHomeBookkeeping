@@ -94,6 +94,31 @@ public sealed class CumulativeTransactionTests
 		Directory.Delete(_directory, true);
 	}
 
+	[Test]
+	public async Task Update_DetachedTransaction_WritesOnlySubmittedParentValues()
+	{
+		Guid id = await _service.Add(Input(_date, 10m));
+		Transaction transaction = (await _unitOfWork.TransactionRepo.Search(new() { Ids = [id] })).Single();
+		TransactionEntry entry = transaction.Entries[0];
+		Assert.That(entry.Transaction, Is.SameAs(transaction));
+		Assert.That(_context.ChangeTracker.Entries(), Is.Empty);
+
+		transaction.Description = "Submitted";
+		entry.Amount = 99m;
+		entry.Account.Name = "Unsaved";
+		_unitOfWork.TransactionRepo.Update(transaction);
+		transaction.Description = "Later edit";
+		await _unitOfWork.SaveChanges();
+
+		Transaction saved = (await _unitOfWork.TransactionRepo.Search(new() { Ids = [id] })).Single();
+		Assert.Multiple(() =>
+		{
+			Assert.That(saved.Description, Is.EqualTo("Submitted"));
+			Assert.That(saved.Entries[0].Amount, Is.EqualTo(10m));
+			Assert.That(saved.Entries[0].Account.Name, Is.EqualTo(_account.Name));
+		});
+	}
+
 	[TestCase(TransactionState.Draft)]
 	[TestCase(TransactionState.Planned)]
 	[TestCase(TransactionState.Confirmed)]

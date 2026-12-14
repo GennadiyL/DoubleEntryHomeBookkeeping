@@ -1,89 +1,49 @@
 using Business.Core.Entities;
 using DataAccess.Core.Behaviors;
-using DataAccess.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace DataAccess.Core.EntityFramework.Behaviors;
 
 /// <summary>
-/// Defines the Entity Framework repository base.
-/// Implements common CRUD mapping between persistent business models and database entities.
-/// Concrete repositories derive from it with a DbContext, business type, and data-access type.
-/// It coordinates DbSet operations with the shared IMapper contract.
-/// Domain-specific queries remain in concrete repositories.
+/// Provides EF Core persistence for a single business entity type.
+/// Reads return detached instances directly from the configured DbSet.
+/// Writes capture scalar values and foreign keys at the time of the call.
+/// The caller's object graph stays detached from the context.
+/// Related entities are persisted through their own repository operations.
+/// Derived repositories specify filters, projections and included relationships.
+/// The unit of work owns the context, transaction and save boundary.
 /// </summary>
-public abstract class Repository<TContext, TB, TD> : IRepository<TB>
+public abstract class Repository<TContext, TEntity> : IRepository<TEntity>
 	where TContext : DbContext
-	where TB : class, IBaseEntity
-	where TD : class, IDalEntity, new()
+	where TEntity : class, IBaseEntity
 {
-	protected TContext Context
-	{
-		get;
-	}
+	protected TContext Context { get; }
+	protected DbSet<TEntity> Entities { get; }
 
-	protected IMapper Mapper
-	{
-		get;
-	}
-
-	protected DbSet<TD> Entities
-	{
-		get;
-	}
-
-	protected Repository(TContext context, IMapper mapper)
+	protected Repository(TContext context)
 	{
 		Context = context;
-		Mapper = mapper;
-		Entities = Context.Set<TD>();
+		Entities = context.Set<TEntity>();
 	}
 
-	public virtual void Add(TB entity)
+	protected TEntity CopyScalarValues(TEntity entity)
 	{
 		ArgumentNullException.ThrowIfNull(entity);
-		Entities.Add(Mapper.Map<TD, TB>(entity));
+		return (TEntity)Context.Entry(entity).CurrentValues.ToObject();
 	}
 
-	public virtual void Update(TB entity)
-	{
-		ArgumentNullException.ThrowIfNull(entity);
-		Entities.Update(Mapper.Map<TD, TB>(entity));
-	}
+	public virtual void Add(TEntity entity) => Entities.Add(CopyScalarValues(entity));
 
-	public virtual async Task<ICollection<TB>> GetAll(CancellationToken cancellationToken = default)
-	{
-		List<TD> entities = await Entities.AsNoTracking().ToListAsync(cancellationToken);
-		return Mapper.Map<TD, TB>(entities);
-	}
+	public virtual void Update(TEntity entity) => Entities.Update(CopyScalarValues(entity));
 
-	public virtual async Task<TB?> GetById(Guid id, CancellationToken cancellationToken = default)
-	{
-		TD? entity = await Entities.AsNoTracking().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+	public virtual async Task<ICollection<TEntity>> GetAll(CancellationToken cancellationToken = default) =>
+		await Entities.AsNoTracking().ToListAsync(cancellationToken);
 
-		if (entity != null)
-		{
-			return Mapper.Map<TD, TB>(entity);
-		}
+	public virtual Task<TEntity?> GetById(Guid id, CancellationToken cancellationToken = default) =>
+		Entities.AsNoTracking().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
 
-		return null;
-	}
+	public virtual ICollection<TEntity> GetAllSync() => Entities.AsNoTracking().ToList();
 
-	public virtual ICollection<TB> GetAllSync()
-	{
-		List<TD> entities = [.. Entities.AsNoTracking()];
-		return Mapper.Map<TD, TB>(entities);
-	}
-
-	public virtual TB? GetByIdSync(Guid id)
-	{
-		TD? entity = Entities.AsNoTracking().SingleOrDefault(entity => entity.Id == id);
-
-		if (entity != null)
-		{
-			return Mapper.Map<TD, TB>(entity);
-		}
-
-		return null;
-	}
+	public virtual TEntity? GetByIdSync(Guid id) =>
+		Entities.AsNoTracking().SingleOrDefault(entity => entity.Id == id);
 }

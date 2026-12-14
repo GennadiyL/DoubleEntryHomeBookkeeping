@@ -1,11 +1,9 @@
+using Business.Models.Entities;
 using Business.Models.Enums;
 using DataAccess.Contracts.Dtos;
 using DataAccess.Contracts.Repositories;
-using DataAccess.Core.Behaviors;
 using DataAccess.EntityFramework.Repositories.Base;
-using DataAccess.EntityFramework.Models;
 using Microsoft.EntityFrameworkCore;
-using TransactionEntity = Business.Models.Entities.Transaction;
 
 namespace DataAccess.EntityFramework.Repositories;
 
@@ -19,13 +17,13 @@ namespace DataAccess.EntityFramework.Repositories;
 /// Entry mutations remain owned by the transaction entry repository.
 /// Transaction ownership remains with the application service.
 /// </summary>
-internal sealed class TransactionRepository : TrackedRepository<TransactionEntity, Transaction>, ITransactionRepository
+internal sealed class TransactionRepository : TrackedRepository<Transaction>, ITransactionRepository
 {
-	public TransactionRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
+	public TransactionRepository(AppDbContext context) : base(context)
 	{
 	}
 
-	public async Task<ICollection<TransactionEntity>> Search(TransactionSearch search, CancellationToken cancellationToken = default)
+	public async Task<ICollection<Transaction>> Search(TransactionSearch search, CancellationToken cancellationToken = default)
 	{
 		IQueryable<Transaction> query = Entities.AsNoTracking().Where(transaction => transaction.DeleteRevision == null);
 		if (search.FromDateTime.HasValue)
@@ -50,32 +48,28 @@ internal sealed class TransactionRepository : TrackedRepository<TransactionEntit
 		}
 		if (search.CategoryId.HasValue)
 		{
-			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account!.CategoryId == search.CategoryId.Value));
+			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account.CategoryId == search.CategoryId.Value));
 		}
 		if (search.CorrespondentId.HasValue)
 		{
-			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account!.CorrespondentId == search.CorrespondentId.Value));
+			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account.CorrespondentId == search.CorrespondentId.Value));
 		}
 		if (search.ProjectId.HasValue)
 		{
-			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account!.ProjectId == search.ProjectId.Value));
+			query = query.Where(transaction => transaction.Entries.Any(entry => entry.Account.ProjectId == search.ProjectId.Value));
 		}
 		query = query.OrderByDescending(transaction => transaction.DateTime).ThenByDescending(transaction => transaction.Id);
 		if (search.MaximumCount.HasValue)
 		{
 			query = query.Take(search.MaximumCount.Value);
 		}
-		List<Transaction> transactions = await query
+		return await query
 			.Include(transaction => transaction.Entries.OrderBy(entry => entry.Position))
-			.ThenInclude(entry => entry.Account).ThenInclude(account => account!.Currency).ToListAsync(cancellationToken);
-		return Mapper.Map<Transaction, TransactionEntity>(transactions);
+			.ThenInclude(entry => entry.Account).ThenInclude(account => account.Currency).ToListAsync(cancellationToken);
 	}
 
-	public override async Task<ICollection<TransactionEntity>> GetChanges(CancellationToken cancellationToken = default)
-	{
-		List<Transaction> entities = await Changes
+	public override async Task<ICollection<Transaction>> GetChanges(CancellationToken cancellationToken = default) =>
+		await Changes
 			.Include(entity => entity.Entries.OrderBy(entry => entry.Position))
 			.ToListAsync(cancellationToken);
-		return Mapper.Map<Transaction, TransactionEntity>(entities);
-	}
 }

@@ -1,9 +1,7 @@
+using Business.Models.Entities.Synchronizations;
 using Microsoft.EntityFrameworkCore;
 using DataAccess.Contracts.Repositories;
-using DataAccess.Core.Behaviors;
 using DataAccess.Core.EntityFramework.Behaviors;
-using DataAccess.EntityFramework.Models;
-using LocalSyncBatchEntity = Business.Models.Entities.Synchronizations.LocalSyncBatch;
 
 namespace DataAccess.EntityFramework.Repositories;
 
@@ -17,23 +15,17 @@ namespace DataAccess.EntityFramework.Repositories;
 /// The receipt commits in the same transaction as its business changes and revision.
 /// This metadata is not included in outgoing Local change capture.
 /// </summary>
-internal sealed class LocalSyncBatchRepository : Repository<AppDbContext, LocalSyncBatchEntity, LocalSyncBatch>, ILocalSyncBatchRepository
+internal sealed class LocalSyncBatchRepository : Repository<AppDbContext, LocalSyncBatch>, ILocalSyncBatchRepository
 {
-	public LocalSyncBatchRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
+	public LocalSyncBatchRepository(AppDbContext context) : base(context)
 	{
 	}
 
-	public override async Task<LocalSyncBatchEntity?> GetById(Guid id, CancellationToken cancellationToken = default)
-	{
-		LocalSyncBatch? entity = await Entities.AsNoTracking().Include(item => item.LocalRegistration)
+	public override Task<LocalSyncBatch?> GetById(Guid id, CancellationToken cancellationToken = default) =>
+		Entities.AsNoTracking().Include(item => item.LocalRegistration)
 			.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
-		return entity is null ? null : Mapper.Map<LocalSyncBatch, LocalSyncBatchEntity>(entity);
-	}
 
-	public async Task<LocalSyncBatchEntity?> GetBySyncKey(Guid localRegistrationId, string syncKey, CancellationToken cancellationToken = default)
-	{
-		LocalSyncBatch? entity = await Entities.AsNoTracking().Include(item => item.LocalRegistration)
+	public Task<LocalSyncBatch?> GetBySyncKey(Guid localRegistrationId, string syncKey, CancellationToken cancellationToken = default) =>
+		Entities.AsNoTracking().Include(item => item.LocalRegistration)
 			.SingleOrDefaultAsync(item => item.LocalRegistrationId == localRegistrationId && item.SyncKey == syncKey, cancellationToken);
-		return entity is null ? null : Mapper.Map<LocalSyncBatch, LocalSyncBatchEntity>(entity);
-	}
 }

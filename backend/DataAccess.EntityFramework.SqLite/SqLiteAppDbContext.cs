@@ -1,4 +1,7 @@
-using DataAccess.EntityFramework.Models;
+using Business.Models.Entities;
+using Business.Models.Entities.Config;
+using Business.Models.Entities.Reporting;
+using Business.Models.Entities.Synchronizations;
 using DataAccess.EntityFramework.SqLite.Utils;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;

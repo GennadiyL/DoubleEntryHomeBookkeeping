@@ -54,8 +54,8 @@ internal sealed class PrepareCandidateCommand : IPrepareCandidateCommand
 			DELETE FROM "ProjectGroup" WHERE "DeleteRevision" IS NOT NULL;
 			DELETE FROM "Currency" WHERE "DeleteRevision" IS NOT NULL;
 			""", cancellationToken);
-		await context.Set<DataAccess.EntityFramework.Models.LocalConfig>().ExecuteDeleteAsync(cancellationToken);
-		await context.Set<DataAccess.EntityFramework.Models.LocalJson>().ExecuteDeleteAsync(cancellationToken);
+		await context.Set<LocalConfig>().ExecuteDeleteAsync(cancellationToken);
+		await context.Set<LocalJson>().ExecuteDeleteAsync(cancellationToken);
 		candidate.LocalConfigRepo.Add(configuration);
 		candidate.LocalJsonRepo.Add(pending);
 		await candidate.SaveChanges(cancellationToken);

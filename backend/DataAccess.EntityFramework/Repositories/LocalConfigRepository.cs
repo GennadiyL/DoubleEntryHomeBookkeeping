@@ -1,14 +1,12 @@
+using Business.Models.Entities.Config;
 using DataAccess.Contracts.Repositories;
-using DataAccess.Core.Behaviors;
 using DataAccess.Core.EntityFramework.Behaviors;
-using DataAccess.EntityFramework.Models;
-using LocalConfigEntity = Business.Models.Entities.Config.LocalConfig;
 
 namespace DataAccess.EntityFramework.Repositories;
 
-internal sealed class LocalConfigRepository : Repository<AppDbContext, LocalConfigEntity, LocalConfig>, ILocalConfigRepository
+internal sealed class LocalConfigRepository : Repository<AppDbContext, LocalConfig>, ILocalConfigRepository
 {
-	public LocalConfigRepository(AppDbContext context, IMapper mapper) : base(context, mapper)
+	public LocalConfigRepository(AppDbContext context) : base(context)
 	{
 	}
 }
