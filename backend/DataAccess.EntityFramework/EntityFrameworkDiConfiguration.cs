@@ -57,7 +57,8 @@ public static class EntityFrameworkDiConfiguration
 		services.AddSingleton(factory);
 		services.AddScoped<TRepository>(provider =>
 			factory(
-				(AppDbContext)((IEntityFrameworkUnitOfWork)provider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal())
-					.Database.GetService<ICurrentDbContext>().Context));
+				(AppDbContext)((IEntityFrameworkUnitOfWork)provider
+					.GetRequiredService<IUnitOfWorkFactory>().CreateLocal())
+				.Database.GetService<ICurrentDbContext>().Context));
 	}
 }

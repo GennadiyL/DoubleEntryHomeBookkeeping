@@ -30,7 +30,10 @@ internal class InProcessBusMessageService : IMessageService
 		await PublishMessage(message, cancellationToken);
 	}
 
-	protected virtual async Task PublishCore(IEnumerable<Func<IMessage, CancellationToken, Task>> handlers, IMessage message, CancellationToken cancellationToken = default)
+	protected virtual async Task PublishCore(
+		IEnumerable<Func<IMessage, CancellationToken, Task>> handlers,
+		IMessage message,
+		CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		List<Exception> exceptions = [];

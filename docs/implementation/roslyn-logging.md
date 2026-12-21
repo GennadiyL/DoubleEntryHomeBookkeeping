@@ -1,0 +1,60 @@
+# DEHB diagnostic logging
+
+Agreed design for version 1, 2026-12-15. This document describes intended behavior. The current shared DI registration still uses `NullLogService`. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the Windows file conventions in the [TRD](../requirements/TRD.md).
+
+## Host responsibilities
+
+Keep `ILogService` in `Shared.Contracts`. Each executable selects its implementation through DI. Version 1 needs no separate `ITelemetryService`.
+
+| Host | Planned implementation | Destination | Level configuration |
+| --- | --- | --- | --- |
+| WinUI | `Log4NetLogService` | Daily local JSON Lines files | Local configuration with automatic reload |
+| Master.Azure | `TelemetryLogService` | `ILogger` through OpenTelemetry and Azure Monitor to Application Insights | Azure App Configuration with dynamic refresh |
+| Tests without a logging requirement | `NullLogService` | None | None |
+
+Use the same event conventions in both hosts. Keep diagnostic logs separate from synchronized business data and the in-memory latest synchronization report. Query Azure logs in Application Insights or the linked Log Analytics workspace (`AppTraces`). No dedicated NoSQL database is planned.
+
+## Roslyn instrumentation and levels
+
+Use Roslyn source transformation at build time, including Release builds. Generate `OnEnter`, `OnError` in `catch` with `throw;`, and `OnExit` in `finally`. Exit records completion of the instrumented scope, including failure. It does not imply success. Record elapsed time on exit. Do not capture return values.
+
+| Event | Level | Default visibility |
+| --- | --- | --- |
+| Entry and exit for a method implementing any public interface member | Warn | Included |
+| Entry and exit for all other methods | Info | Excluded |
+| Exception caught by instrumentation | Error | Included |
+| Handwritten detailed diagnostics for complex algorithms | Debug | Excluded |
+| Handwritten operational warning | Warn | Included |
+
+Resolve each method against all implemented interfaces, including inherited interfaces and explicit implementations. One matching publicly accessible interface is sufficient for Warn, even on an internal class. Methods implementing only internal interfaces, public methods with no interface mapping, and private helpers use Info. An unrelated public interface on the same class has no effect.
+
+Keep the chosen severity when exporting. Use `EventType` to distinguish `MethodEnter`, `MethodExit`, `MethodException`, `Diagnostic` and `Warning`. For example, an operational warning query selects `EventType = Warning`. A severity-only count also includes normal boundary calls. No additional Trace log level is required.
+
+At public interface boundaries, record sanitized exception details and stack traces. For intermediate calls record the method and exception type to limit duplication. Preserve the original stack on rethrow. When translating an exception, preserve the cause through `InnerException` and sanitize the entire chain before logging.
+
+## Async methods and correlation
+
+Await asynchronous work within the instrumented scope so that the generated catch and finally blocks observe failures and completion. Concurrent tasks may be started together and awaited with `Task.WhenAll`. A loop alone does not require sequential execution. Direct task forwarding can log exit too early and miss a later failure. Version 1 accepts this residual risk without a special rewrite.
+
+Use W3C Trace Context for correlation across WinUI, HTTP and the isolated worker. Propagate the trace context on outbound HTTP requests and continue it on the server. Include the timestamp, severity, category, event type, declaring type, method, thread ID, trace ID and available span context. Use the trace ID for cross-host lookup. Thread IDs can change across awaits. Keep business operation identifiers separate.
+
+## Data handling and retention
+
+Capture only explicitly allowed, non-sensitive input parameters. Apply the level filter before formatting or serialization. Exclude credentials, tokens, authorization headers, account names, transaction amounts, bank details and raw financial payloads. Apply the same restrictions to exception messages, nested objects and manual logs.
+
+WinUI writes one UTF-8 JSON object per line in `Logs/yyyy-MM-dd.log` beside the executable. Use device-local dates for filenames and local timestamps with UTC offsets. Keep technical messages in English and any permitted business text in its original language. Keep today and the previous six local calendar dates. Clean up older dated files at startup and once daily while running.
+
+The seven-day policy applies to local files. Azure retention remains a workspace or table setting. No three-day Azure retention policy was agreed.
+
+## Runtime control and scope
+
+Default to Warn. Allow category overrides in each host. For example, setting Synchronization to Info enables internal method diagnostics while other categories remain at Warn. Ensure downstream filters accept the selected events. Refresh worker settings on function invocations subject to the configured refresh interval. Instances may observe changes at different times. Functions host logging is configured separately.
+
+Version 1 assumes occasional user-initiated cloud synchronization. Revisit performance and ingestion costs when measurements justify it. Consider per-user and per-database diagnostics and automatically expiring overrides for version 2. These are deferred ideas.
+
+## Verification examples
+
+- At Warn, an internal class implementing a public interface emits entry and exit for the mapped method. An unrelated public helper stays silent.
+- At Info for Synchronization, both methods emit events in that category. Another category at Warn retains its original behavior.
+- An awaited failure emits an error and an exit, preserves the exception and exposes no sensitive arguments.
+- A synchronization can be followed across both hosts by trace ID. Filtering for operational warnings excludes routine method entry and exit.

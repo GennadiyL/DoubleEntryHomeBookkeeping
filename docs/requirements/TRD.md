@@ -1,5 +1,74 @@
 # Technical Requirements Document: DoubleEntryHomeBookkeeping
 
+## Cloud authentication and local-first Setup — discussion draft
+
+**Status** Draft. **Development handoff** Not ready. Review authentication first. Defer Setup, billing, quotas and retention until that review is complete.
+
+**Source and scope.** The requesting user confirmed the authentication and isolation decisions in BRD 0.243, BR-005. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The implementation flow remains a proposal. Local Setup and the deferred subscription discussion are unchanged.
+
+### 1. User authentication and Master authorization — current review
+
+**Agreed direction.** Local accounting works without an account, connectivity or a subscription. Cloud users must have a verified email address. For v1, Microsoft Entra External ID uses email one-time passcodes (Email OTP) as the sole customer sign-up and sign-in method. Additional methods and MFA are deferred. Registration alone neither provisions a Master nor grants access to one. A DEHB Owner is an application identity, independent of Azure subscription roles.
+
+**Proposed flow**
+
+1. When a cloud operation requires a user, WinUI tries silent token acquisition for the correct account and API. If interaction is needed, use MSAL with a system browser, OpenID Connect and OAuth 2.0 authorization code flow with PKCE. Use a public desktop client and a separate protected API registration in an external tenant. Do not embed a client secret or Function Key in WinUI.
+2. When interactive authentication is required, the user enters their email address and verifies the code sent to that address through External ID. DEHB does not collect or store a password. A successful sign-in alone grants no storage rights.
+3. WinUI sends an access token intended for the DEHB API over HTTPS. The API validates the signature, issuer, audience, lifetime, expected tenant, delegated scope and user identity. Decide whether platform authentication or application middleware performs token validation. The API must enforce the same checks on all protected routes.
+4. Resolve the Owner using a stable identifier from validated claims, proposed as (tid, oid). Never derive ownership from email or a client-supplied Owner ID. Check entitlement and Master ownership, then check Local registration for operations that require an existing Local. A new attachment requires a separate authorized registration step.
+5. The Function App accesses Blob Storage using its managed identity. Storage RBAC cannot distinguish DEHB users sharing that identity. Enforce ownership before opening any database. StorageSmokeTest only verifies infrastructure and its Function Key cannot establish a user identity.
+6. On cancellation, network failure or rejected credentials, preserve the Local database and pending changes. A connectivity failure alone must not revoke a registration. Reauthentication must resolve to the original Owner before an existing Local resumes synchronization. Never forward credentials to a changed Master URL.
+
+**Confirmed authorization boundary for cloud v1**
+
+- Microsoft manages session and token lifetimes. Require a valid Entra access token for the DEHB API. DEHB issues no separate synchronization token, requires no per-Local secret and imposes no 90-day reauthentication deadline. Local registration persists independently of the Entra session.
+- Resolve OwnerId from the validated identity on the server. Ignore client assertions of ownership. Scope Master discovery to that Owner. For existing Masters check ownership before database access. For Synchronize, Download and Acknowledge, resolve LocalDatasetKey only within the authorized Master and require an active registration. Bind every batch to that registration. Check entitlement for each operation. Setup attachment must authorize the target Master before registration.
+- LocalDatasetKey cannot authenticate a device. A modified client operating as the Owner can impersonate another active registration of that same Master. This can change same-Local conflict resolution on Master and advance another registration’s SyncRevision and SyncDateTime. This risk is accepted within the same Owner and Master only. Revoking a registration blocks that key but does not guarantee device isolation.
+
+**Acceptance scenarios for review**
+
+- A valid token for Owner A plus valid Master and Local keys for Owner B must disclose no B data and cause no changes. Reject a Local key from another Master of A, or an inactive or unknown key, without changing batches or acknowledgements.
+- Reject invalid API tokens. If silent acquisition fails and sign-in is cancelled, preserve pending work. A different account, even with a reused email, cannot resume the original registration. After 90 days an otherwise authorized request remains eligible without a DEHB-specific renewal.
+
+### 2. Setup and subscription lifecycle — deferred review
+
+**Billing discussion (Q-18) — deferred.** Review how an external tenant links to an Azure subscription for billing, how usage and costs are attributed across environments, and how DEHB customer payment status would drive cloud entitlements. No billing integration or subscription change is specified.
+
+**Agreed product direction.** Freemium without a trial. All local operations are free. Normal Master operations require a paid subscription. Preserve existing local data when cloud access ends.
+
+| User action | Expected outcome |
+| --- | --- |
+| Create Local | Create a standalone database without cloud registration. |
+| Open Local | Select any existing usable Local and work offline. |
+| Enable synchronization | Create a new Master from the selected Local, register the originating Local and preserve its data. |
+| Attach to Master | Select an authorized existing Master and establish a separate Local registration and copy. |
+| Synchronize | Verify Owner, entitlement and registration before exchanging changes. |
+| Disconnect Local | Detach only this Local. Preserve its data, the Master and all other registrations. |
+| Delete Master | Stop synchronization for every attached Local. Preserve each Local database. This is a separate explicit action. |
+
+**Open lifecycle questions.** Decide how other devices learn of deletion, especially after being offline. Specify the treatment of pending changes, in-flight synchronization, stale registrations, later reconnection, failed initial uploads and retries. Avoid silently creating a replacement Master or discarding local work. Review how these flows change existing Setup, Synchronize, Download and Acknowledge contracts.
+
+**Subscription expiry proposal.** Suspend synchronization and new Masters immediately. Keep local work available. During a proposed 30-day retention period allow renewal, final download and deletion by the verified Owner. Afterward schedule automatic Master deletion. Confirm timing, notification, recovery, snapshot and soft-delete policy separately. This proposal is distinct from per-Local authorization expiry.
+
+**Candidate named constants.** Values are discussion defaults pending Setup review. No trial limits apply.
+
+| Limit | Candidate value |
+| --- | --- |
+| Active Masters per paid Owner | 7 |
+| Local registrations per Master | 10 |
+| Single Master database size | 100 MB |
+| Total storage per Owner | 500 MB |
+| Synchronization requests per Owner | 10 per minute |
+| Master creation attempts per Owner | 10 per day, revised from 10 per hour |
+| DEHB registration attempts per IP | 5 per hour and 20 per day |
+| Retention after subscription expiry | 30 days |
+
+Separate concurrent resource quotas from request limits. Decide counting windows, retry deduplication, storage accounting and exceptions for shared IP addresses. DEHB limits cover only requests that reach DEHB. External ID sign-up has separate controls. Consider per-Owner metadata in Blob Storage with concurrency control, reservations and failure recovery. The storage layout, billing integration, limits and enforcement mechanisms remain open.
+
+## Diagnostic logging — 2026-12-15
+
+[DEHB diagnostic logging](../implementation/roslyn-logging.md) records the version 1 decisions for Roslyn instrumentation, severity, correlation, runtime configuration and host-specific destinations under BR-043 and NFR-005.
+
 ## Setup contracts — local Windows release, 2026-12-13
 
 - Draft 0.277 consolidates the Setup decisions for BRD 0.242 (BR-001–004, BR-017, BC-001/002 and FR-001/002). Earlier credentials-first flows and proposed Setup payloads are historical. The user authorized implementation of local Setup on 2026-12-13.
@@ -117,9 +186,11 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 - The database version comes from SQLite user_version (2). The synchronization envelope retains its existing SchemaVersion (1) and FormatVersion (2).
 - Regenerate the packaged template from the repository root with `node backend/tools/build-master-template.mjs` using Node.js 24 when the schema or root seed changes. A fresh Windows distribution includes the template and currency catalog without local.db.
 
-**Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Authorization-token lifetime is separate and unchanged. Earlier expiry decisions in the clarification history are superseded.
+**Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Microsoft Entra External ID manages cloud token lifetimes under BR-005. Earlier expiry decisions in the clarification history are superseded.
 
 ## Document Control and BRD Reference
+
+- Revision 0.278 (Draft) — Align future cloud authentication with BRD 0.243, BR-005. The requesting user confirmed Owner isolation and accepted the same-Owner registration risk. No implementation or broader approval is implied.
 
 - Revision 0.277, 2026-12-13 (Draft) — Consolidate local Setup against BRD 0.242 and the user’s confirmed service contracts. Retire OP-002 and DTO-016/017. Reserve DTO-018 for Diagnostics. Add SVC-014, OP-076–079 and DTO-039–041. Reporting approval remains scoped to 0.276.
 
@@ -1420,9 +1491,9 @@ The requesting user confirmed the current Business.Models enums as the source fo
 
 | Property | Canonical type | Nullability | Constraint / relationship | Source/status |
 | --- | --- | --- | --- | --- |
-| OwnerId | uuid | Required | Proposed identity; single owner in prototype | BR-001; proposed |
-| Login | string | Required | Required only; case/normalization TQ-03 | BR-003; proposed |
-| PasswordHash | string | Required | User specified hash, never plaintext; algorithm/encoding/salt TQ-03 | F technical input; representation proposed |
+| OwnerId | uuid | Required | Internal Owner resolved from validated identity | BR-005, representation proposed |
+| TenantId | uuid | Required | Validated external tenant identifier, paired with SubjectObjectId | BR-005, proposed mapping |
+| SubjectObjectId | uuid | Required | Stable user object identifier within TenantId. The pair maps to exactly one Owner. | BR-005, proposed mapping |
 | MasterDatasetKey | string | Required | Owned master | BR-001; proposed |
 | ActiveVersion | int64 | Required | Current published PM-016 | S publication; proposed |
 
@@ -1798,7 +1869,9 @@ All operations use ROLE-001 as business principal; application-triggered operati
 
 **Future remote authentication scope.** The following requirements do not apply to local folder Setup.
 
-Login/password requiredness remains the approved credential-input policy; do not impose invented length/complexity constraints. Login matching is case-insensitive, so Gena and gena identify the same login. Remove leading and trailing spaces from the login before account lookup or creation. Passwords are case-sensitive and are not trimmed or otherwise normalized; preserve the entered password exactly. Existing required-field validation remains unchanged. Remember synchronization authorization through a server-issued token after successful authentication, without storing the password. Protect the retained token with Windows DPAPI scoped to the current Windows user. Store the protected token in a separate file under the Windows user profile, outside the database and UI settings JSON. If a saved token is missing or unreadable, request login when synchronization is attempted while retaining the existing Local registration and database; do not create a new Local copy. A network failure or unreachable Master does not constitute rejected authorization: retain the token and report the connection error. Configure the Master URL in a local configuration file; version one has no UI editor for that address. Read this URL at startup; configuration-file changes require an application restart. If the URL is missing or invalid, show a configuration error when synchronization is requested; existing local work remains available subject to the normal recovery rules. Require HTTPS for remote Master connections, allowing HTTP only for localhost development. Never send a saved token to a different Master address. Changing the Master address requires login again while preserving the local database and pending changes. After reauthorization to a different server address, verify that the server MasterDatasetKey matches the existing Local copy. A matching login alone does not permit merging into another dataset. This authorization applies to synchronization with Master, not ordinary local work or local schema migration; no local-login requirement is introduced in version one. Expired or rejected synchronization authorization prompts for login again while preserving the local database and pending changes. Each registered Local copy receives its own synchronization token; replacing one Local copy's authorization does not affect other devices. Generate a cryptographically random 256-bit token containing no login or business data. Master stores only its SHA-256 hash, associated with the owner and Local registration, rather than persisting the raw token. Successful reauthorization issues a new token and invalidates the previous token for that Local copy only. A synchronization token is valid for 90 days from issue, without sliding renewal on synchronization; after expiration request login at the next synchronization. Token expiration requires reauthentication; Local copies do not expire. Master UTC time is authoritative for token expiration, independent of the Local computer clock. Each token authorizes only its associated owner, Master dataset and Local registration; Master validates these associations on every synchronization request. Token text encoding and exact storage schema remain to be specified. Reauthorization shows the existing login as read-only and an empty password field, and must authenticate the same Master account. Canceling that login cancels synchronization without discarding local work; offline use continues only where the existing recovery rules permit it. Existing first-use cloud authentication and recovery admission rules remain unchanged. Use ASP.NET Core PasswordHasher on Master and persist its salted password-hash representation rather than the password. After successful login, replace an older hash when the hasher reports that rehashing is needed; the user password remains unchanged. Version one has no failed-login attempt limit, throttling cooldown or account lockout caused by repeated failed attempts. Do not implement the proposed count/window, per-login/IP scope or failure-counting rules in this version. Exact hasher version/work parameters, token encoding/storage schema, remaining revocation details and exact token filename/subdirectory remain TQ-03. Initial provisioning of a single-user endpoint must be protected; the exact bootstrap control is unresolved. Version-two password change/recovery is not introduced here.
+BR-005 and the cloud authentication section above govern remote access. No DEHB password, password hash, fixed-lifetime synchronization token or per-copy credential file is required. Protect the provider token cache under the current Windows user, outside databases and settings JSON. Do not copy tokens to synchronization payloads or logs.
+
+Read the configured Master URL at startup. Changes require restart. Require HTTPS except for localhost development. Missing or invalid configuration blocks remote access only. Never forward a cached token to a changed address. Require sign-in again and validate the trusted destination, original Owner and MasterDatasetKey before resuming the existing Local. Preserve the Local database, registration and pending changes on failure. Distinguish cancellation and network errors from rejected authorization.
 
 #### Current pre-production initialization scope — confirmed 2026-10-08
 
@@ -1847,7 +1920,7 @@ These questions identify concrete draft contract gaps. They do not reopen settle
 | --- | --- | --- | --- |
 | TQ-01 | Partly resolved: display follows AmountPrecision/RatePrecision and SQLite Amount/Rate storage is int64 scaled by 10,000. Resolved: decimal calculation bounds, checked scaled-int64 storage conversion and rejection of overflow without mutation; no extra arbitrary amount cap. Open: Unicode definition of one separator. Account-name format is derived from the two stored settings in PM-012. BaseAmount derivation is confirmed in PM-007; initial-rate date and derived IsInitial are confirmed in PM-004. | PM-003–009/012; DTO-006–011/014/015; OP-016–037 | Only separator character-count semantics remain open in this item; numeric limits and failure policy are settled. BRD scale/rounding rules remain binding. |
 | TQ-02 | Partly resolved: shared sync fields, entity revisions, configuration singleton identities and single-application local editing scope confirmed above; no local expected-revision token is required. Confirmed: separate UI actions call separate API operations, each persisting entity changes together with applicable sync flags; all rows affected by one reorder commit in one transaction or all roll back. Open: remaining identifier role/name alignment; local mutation deduplication is not promised: Add/Update/Delete failures are shown to the user and never automatically retried; user retries are explicit. Group, classification and account merges commit all dependent changes, source deletion and flags in one transaction; their multi-row boundary is confirmed. Each current state-changing local API action uses one AcceptChanges commit for its entire result; aggregate replacement and deletion boundaries are confirmed, including all affected rows and flags. | PM-001–012; L/W operations | Blocks schemas and mutation safety; never substitutes timestamps for sync outcomes. |
-| TQ-03 | Confirmed: sync-only remembered server-issued token, no saved password, current-user Windows DPAPI protection, reauthentication on expiration/rejection preserving local data, and no local login. Confirmed: independent per-Local tokens, same-Master reauthorization with read-only login and blank password, cancellation stops sync while retaining local work and existing offline admission rules. Open: first-owner bootstrap, exact culture-independent login comparison/normalization mapping, exact PasswordHasher version/work parameters, token encoding/storage schema, remaining revocation details, exact token filename/subdirectory and remaining operation-specific authorization mappings. | Future Azure Setup, PM-013, DTO-019/020/023, OP-043–049 | Applies to the future cloud contract; no new password complexity rule. |
+| TQ-03 | Resolved under BR-005 — External ID Email OTP, no DEHB synchronization token, no independent device authentication. Open items include trusted destination binding, identity mapping, token validation boundary, cache protection and per-operation enforcement. | Future Azure Setup, PM-013, DTO-019/021–023, OP-043/046/047 | No change to local Setup. |
 | TQ-04 | Established inproc: typed SyncContainer, immutable batches, receipts/deduplication, per-batch transactions/revisions, stream download, snapshot-before-main publication, acknowledgement and temporary cleanup. Azure deferred to next iteration; host/UI and snapshot retention cleanup pending. Remote Setup and Administration hosting remain open. Retain registrations after failed or cancelled initial Download as specified in Setup. | PM-014-016; DTO-019/021-023; OP-003/004/043/046/047/076–079 | Inproc contracts established; full-product readiness not asserted. |
 | TQ-05 | Tree contracts are settled as OP-005/009/062 and DTO-030–034. Separate editor reads are now declared through OP-063 and the code contract mapping below; implementations remain stubs.  Timezone source is resolved: local Business/Reporting use the device timezone; remote synchronization uses UTC, with no timezone parameter required. Configuration settings read/write fields are recorded in DTO-015/035; Business internal reads use IConfigOperation; Business owns OP-071/072 after Setup. Proposal/open: type-specific DTO/service selection for derived group/element models (no Kind enum), final DTO read/write split, exact exceeded-limit response shape, equal-timestamp ID tie-break comparison/direction and selected-date month-end/leap-day shifts, displayed-ID refresh input/output and operation assignment, post-edit overflow-indicator behavior,  settings admission during recovery, report technical proposals in TQ-17. | DTO-001–015/026; OP-005–042 | Blocks exposed shapes/editor contracts; saved JSON preservation rules unchanged. |
 | TQ-06 | Future migration scope only. Confirmed: persist/check schema version before database use or downloaded-copy activation; unsupported newer database blocks with update message and no mutation; older database uses an available supported automatic migration, completely applied or rolled back; missing migration blocks unchanged. Confirmed: increasing integer version independent of application version, version change atomic with migration, and preservation of pending data/flags without blanket modification marking. Confirmed: matching Local/Master schemas before exchanging business changes, mismatch stops sync while preserving pending work and explaining the required update, no automatic downgrades, Master migrations owned solely by Master service. Confirmed: SQLite user_version storage, existing version 0 requires an explicit known-structure migration, and new databases establish current structure/version together before use. Confirmed: initial released schema version 1, sequential multi-version migration chain in one transaction with full rollback on failure, and source/target error reporting with diagnostic logging and no automatic retry. Confirmed: Local migration at startup before Ledger/automatic synchronization, shared per-dataset exclusive lock for Master migrations/synchronization, and candidate-copy Master migration with activation only after success. Confirmed: Master migration on first dataset access after service update, new snapshot publication without rewriting existing snapshots, and no sync-success/expiry-renewal/recovery-clear effect from migration alone. Current pre-production schema changes use revised initial scripts/data and fresh databases; no legacy-development migration mapping is required. Future supported-version migration mappings, publication primitives and already-pending synchronization recovery coordination remain open. | All PMs; snapshot operations | Blocks safe compatible local installation; no implementation schema inferred. |
