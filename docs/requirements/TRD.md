@@ -4,19 +4,19 @@
 
 **Status** Draft. **Development handoff** Not ready. Review authentication first. Defer Setup, billing, quotas and retention until that review is complete.
 
-**Source and scope.** The requesting user confirmed the authentication and isolation decisions in BRD 0.243, BR-005. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The implementation flow remains a proposal. Local Setup and the deferred subscription discussion are unchanged.
+**Source and scope.** The requesting user confirmed the cloud decisions recorded in BRD 0.244, BR-001, BR-005 and BC-002. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The Desktop flow is pending implementation. The dev evidence below covers only the deployed smoke test. Existing single-Local test Setup remains unchanged.
 
 ### 1. User authentication and Master authorization — current review
 
 **Agreed direction.** Local accounting works without an account, connectivity or a subscription. Cloud users must have a verified email address. For v1, Microsoft Entra External ID uses email one-time passcodes (Email OTP) as the sole customer sign-up and sign-in method. Additional methods and MFA are deferred. Registration alone neither provisions a Master nor grants access to one. A DEHB Owner is an application identity, independent of Azure subscription roles.
 
-**Proposed flow**
+**Cloud flow and trust boundary**
 
 1. When a cloud operation requires a user, WinUI tries silent token acquisition for the correct account and API. If interaction is needed, use MSAL with a system browser, OpenID Connect and OAuth 2.0 authorization code flow with PKCE. Use a public desktop client and a separate protected API registration in an external tenant. Do not embed a client secret or Function Key in WinUI.
 2. When interactive authentication is required, the user enters their email address and verifies the code sent to that address through External ID. DEHB does not collect or store a password. A successful sign-in alone grants no storage rights.
-3. WinUI sends an access token intended for the DEHB API over HTTPS. The API validates the signature, issuer, audience, lifetime, expected tenant, delegated scope and user identity. Decide whether platform authentication or application middleware performs token validation. The API must enforce the same checks on all protected routes.
-4. Resolve the Owner using a stable identifier from validated claims, proposed as (tid, oid). Never derive ownership from email or a client-supplied Owner ID. Check entitlement and Master ownership, then check Local registration for operations that require an existing Local. A new attachment requires a separate authorized registration step.
-5. The Function App accesses Blob Storage using its managed identity. Storage RBAC cannot distinguish DEHB users sharing that identity. Enforce ownership before opening any database. StorageSmokeTest only verifies infrastructure and its Function Key cannot establish a user identity.
+3. WinUI sends an access token intended for the DEHB API over HTTPS. The API validates the signature, issuer, audience, lifetime, expected tenant, delegated scope and user identity. Easy Auth requires authentication and returns HTTP 401 for anonymous requests. The shared HTTP middleware independently validates the bearer token, including version 2.0, and requires the Desktop client ID in azp and Master.Access in scp. The middleware returns 401 for failed authentication and 403 for a valid identity without the required client or scope. Easy Auth can reject a request earlier. The API must enforce the same checks on all protected routes.
+4. Require tid to match the configured DEHB Customers tenant before using the validated oid directly as OwnerId (uuid). No separate Owner GUID or identity mapping table is required. The same email on a recreated account does not recover ownership. Revisit the key before accepting another tenant or migrating providers. Never derive ownership from email or a client-supplied Owner ID. Check entitlement and Master ownership, then check Local registration for operations that require an existing Local. A new attachment requires a separate authorized registration step.
+5. The Function App accesses Blob Storage using its managed identity. Storage RBAC cannot distinguish DEHB users sharing that identity. Enforce ownership before opening any database. StorageSmokeTest uses an anonymous HTTP trigger behind both bearer checks. It requires no Function Key and does not test dataset ownership or subscription enforcement.
 6. On cancellation, network failure or rejected credentials, preserve the Local database and pending changes. A connectivity failure alone must not revoke a registration. Reauthentication must resolve to the original Owner before an existing Local resumes synchronization. Never forward credentials to a changed Master URL.
 
 **Confirmed authorization boundary for cloud v1**
@@ -25,6 +25,29 @@
 - Resolve OwnerId from the validated identity on the server. Ignore client assertions of ownership. Scope Master discovery to that Owner. For existing Masters check ownership before database access. For Synchronize, Download and Acknowledge, resolve LocalDatasetKey only within the authorized Master and require an active registration. Bind every batch to that registration. Check entitlement for each operation. Setup attachment must authorize the target Master before registration.
 - LocalDatasetKey cannot authenticate a device. A modified client operating as the Owner can impersonate another active registration of that same Master. This can change same-Local conflict resolution on Master and advance another registration’s SyncRevision and SyncDateTime. This risk is accepted within the same Owner and Master only. Revoking a registration blocks that key but does not guarantee device isolation.
 
+**Desktop account selection (option C)**
+
+- Use one persistent multi-account MSAL cache per installation under the current Windows user. Protect it with Windows DPAPI outside the databases, installation files and settings JSON. Do not introduce InstallationId. A hash of the installation path is a proposed cache location discriminator only. It is not a security boundary. Do not reuse the historical per-copy token store as an authentication contract.
+- Opening a Local offline requires no token. For a linked cloud action, enumerate cached accounts with GetAccountsAsync and inspect GetTenantProfiles(). Match both TenantProfile.TenantId to the configured tenant and TenantProfile.Oid to LocalConfig.OwnerId. Use only a unique match. Never default to the first account or infer the Owner from email. HomeAccountId identifies the home account and may differ from the tenant profile. See [MSAL tenant profiles](https://learn.microsoft.com/en-us/dotnet/api/microsoft.identity.client.tenantprofile?view=msal-dotnet-latest).
+- Call AcquireTokenSilent for the matched account and API scope. MSAL handles renewal without a user-facing Refresh button. When interaction is required or no unique account is available, obtain the intended account interactively before resuming. Do not prompt merely because the network is unavailable. Use cached Username for display when available. It can be missing and need not be an email address. Do not duplicate it in configuration.
+- Cache loss, corruption or cancellation must leave OwnerId, MasterDatasetKey, LocalDatasetKey and pending changes intact. Recover with the original Owner without registering a new copy. A different account must not rebind the Local. Switching databases does not sign out other accounts. No Sign Out action in v1.
+- [Microsoft's refresh token reference](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens) lists 24 hours for Email OTP. This is separate from access token expiry and browser session lifetime. A manual Postman Refresh succeeded without OTP. That observation does not establish a guaranteed 30- or 90-day silent session. The usability target is 90 days if possible, with 30 days preferred over shorter intervals.
+
+**Dev verification and next checks (2026-12-22)**
+
+- External ID tenant DEHB Customers, domain `dehbcustomers.onmicrosoft.com`, flow `DEHBSignUpSignIn` with self-service Email OTP. DEHB Desktop uses the system browser and `http://localhost` with PKCE S256. Admin consent was granted for the delegated scope `api://4f79dad8-9931-433b-8aaf-a6a5b2fdf795/Master.Access`.
+- Dev settings for `func-dehb-master-dev` only. Keep environment values out of application logic.
+
+| App setting | Dev value | Validation |
+| --- | --- | --- |
+| Entra__TenantId | `2daae58b-53f2-4a9c-8fda-4d570cbaaa9a` | Expected tid and issuer tenant |
+| Entra__ApiClientId | `4f79dad8-9931-433b-8aaf-a6a5b2fdf795` | DEHB Master API audience |
+| Entra__DesktopClientId | `13de385e-53a5-47e2-990d-3da75510ba28` | DEHB Desktop azp |
+
+- The user reported HTTP 200 with a bearer token and 401 with No Auth for POST /api/storagesmoketest without a Function Key, both with Require authentication and during the temporary anonymous-access test. Azure CLI confirmed restoration of Require authentication, Return401 and no excluded paths. The verified token's oid matched the Entra user Object ID. Postman does not expose the MSAL.NET account object.
+- **Next verification, pending.** Sign in with MSAL.NET using Email OTP. Compare HomeAccountId.ObjectId and the matching TenantProfile.Oid with the Entra Object ID and server-validated oid for the same tid. Check profile availability after restarting with two cached accounts. Do not log tokens. Test alternating Locals, missing cache, wrong Owner and recovery with the original Owner.
+- **Refresh experiment, pending.** Try silent acquisition after access token expiry and refresh near hour 20, then again 10 hours later. Separately test after 48 hours without refresh. Record silent success, browser interaction and actual OTP prompts separately. A cache hit alone does not demonstrate renewal.
+
 **Acceptance scenarios for review**
 
 - A valid token for Owner A plus valid Master and Local keys for Owner B must disclose no B data and cause no changes. Reject a Local key from another Master of A, or an inactive or unknown key, without changing batches or acknowledgements.
@@ -32,7 +55,7 @@
 
 ### 2. Setup and subscription lifecycle — deferred review
 
-**Billing discussion (Q-18) — deferred.** Review how an external tenant links to an Azure subscription for billing, how usage and costs are attributed across environments, and how DEHB customer payment status would drive cloud entitlements. No billing integration or subscription change is specified.
+**Billing discussion (Q-18) — deferred.** Customer subscription management is planned for v2. Review how an external tenant links to an Azure subscription for billing, how usage and costs are attributed across environments, and how DEHB customer payment status would drive cloud entitlements. No billing integration or subscription change is specified.
 
 **Agreed product direction.** Freemium without a trial. All local operations are free. Normal Master operations require a paid subscription. Preserve existing local data when cloud access ends.
 
@@ -43,10 +66,10 @@
 | Enable synchronization | Create a new Master from the selected Local, register the originating Local and preserve its data. |
 | Attach to Master | Select an authorized existing Master and establish a separate Local registration and copy. |
 | Synchronize | Verify Owner, entitlement and registration before exchanging changes. |
-| Disconnect Local | Detach only this Local. Preserve its data, the Master and all other registrations. |
+| Disconnect Local | Authenticate the Owner and deactivate this registration on Master. Clear the Local link on successful disconnection. Preserve its data, the Master and all other registrations. Inactivity cannot substitute for explicit deactivation. |
 | Delete Master | Stop synchronization for every attached Local. Preserve each Local database. This is a separate explicit action. |
 
-**Open lifecycle questions.** Decide how other devices learn of deletion, especially after being offline. Specify the treatment of pending changes, in-flight synchronization, stale registrations, later reconnection, failed initial uploads and retries. Avoid silently creating a replacement Master or discarding local work. Review how these flows change existing Setup, Synchronize, Download and Acknowledge contracts.
+**Open lifecycle questions.** Decide how other devices learn of deletion, especially after being offline. Decide how to retire a lost device, recover an interrupted Disconnect and select an Owner for an unlinked Local. Specify the treatment of pending changes, in-flight synchronization, stale registrations, later reconnection, failed initial uploads and retries. Avoid silently creating a replacement Master or discarding local work. Review how these flows change existing Setup, Synchronize, Download and Acknowledge contracts.
 
 **Subscription expiry proposal.** Suspend synchronization and new Masters immediately. Keep local work available. During a proposed 30-day retention period allow renewal, final download and deletion by the verified Owner. Afterward schedule automatic Master deletion. Confirm timing, notification, recovery, snapshot and soft-delete policy separately. This proposal is distinct from per-Local authorization expiry.
 
@@ -189,6 +212,8 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 **Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Microsoft Entra External ID manages cloud token lifetimes under BR-005. Earlier expiry decisions in the clarification history are superseded.
 
 ## Document Control and BRD Reference
+
+- Revision 0.279, 2026-12-22 (Draft) — Record the requesting user's cloud identity decisions, dev verification and remaining MSAL checks against BRD 0.244 (BR-001, BR-005, BC-002). Discussion record only. Cloud Setup contracts and migration remain open.
 
 - Revision 0.278 (Draft) — Align future cloud authentication with BRD 0.243, BR-005. The requesting user confirmed Owner isolation and accepted the same-Owner registration risk. No implementation or broader approval is implied.
 
@@ -1460,6 +1485,8 @@ BaseCurrencyId is the sole configuration entity reference, ID-only without navig
 
 | Property | Canonical type | Nullability | Constraint / relationship | Source/status |
 | --- | --- | --- | --- | --- |
+| OwnerId | uuid | Nullable | Cloud target only. Validated Entra oid of the linked Master Owner. Null for standalone Locals. Never an authorization credential. | BR-001, BR-005, BC-002 |
+| MasterDatasetKey | string | Nullable | Cloud target only. Required together with OwnerId when linked. Null for standalone Locals. Preserve both across synchronization and cache loss. | BC-002, proposed storage type follows PM-011 |
 | Id | uuid | Required | Single LocalConfig row identity generated on Local during initialization; retained locally through database replacement; never merged | User confirmation 2026-09-30 |
 | LocalDatasetKey | string | Required | Local copy identity generated with Guid.NewGuid().ToString() when registering a new Local copy; stored in LocalConfiguration and registered on Master. Preserve through synchronization database replacement; a fresh installation gets a new key. Not the configuration primary key. | BR-001/005; name, type, placement and lifecycle confirmed 2026-09-29 |
 | SnapshotRevision | int64 | Required; default 0 | Successfully installed snapshot Version; placement here proposed | Confirmed 2026-09-27 |
@@ -1472,6 +1499,8 @@ BaseCurrencyId is the sole configuration entity reference, ID-only without navig
 Confirmed account-name format (2026-09-29): derive the format from stored AccountNameOrder and AccountNameSeparator, with the Local Add currency behavior. Do not persist a separate format string. LocalConfig.AccountNameAddCurrency supplies the flag; all-empty checked slash format is //(UAH), unchecked is //.
 
 Default ConflictPriority is Local (user correction, 2026-09-30), matching the existing code. This changes only the initial preference; existing conflict-resolution and validity rules remain. The user reaffirmed Local as the default on 2026-10-08; BRD 0.218 BR-029 is aligned.
+
+Cloud Setup transition (open). PM-011 currently requires MasterDatasetKey in SystemConfig. The target places the optional link in PM-012 alongside LocalDatasetKey. Define migration, consistency with the existing required key and legacy Local registration handling before implementation. Do not create two independently editable sources of truth.
 
 Exactly one LocalConfig row per local copy. Local generates its Id once. Preserve the row and its identity through database replacement; never merge or synchronize it with Master configuration. No login/password assumed here. Lifecycle initialize/update locally. Local settings use the confirmed single-application editing scope; transaction integrity remains TQ-02 and auditing remains unresolved. Defaults/format constraints are confirmed business rules; physical columns are proposals.
 
@@ -1491,9 +1520,8 @@ The requesting user confirmed the current Business.Models enums as the source fo
 
 | Property | Canonical type | Nullability | Constraint / relationship | Source/status |
 | --- | --- | --- | --- | --- |
-| OwnerId | uuid | Required | Internal Owner resolved from validated identity | BR-005, representation proposed |
-| TenantId | uuid | Required | Validated external tenant identifier, paired with SubjectObjectId | BR-005, proposed mapping |
-| SubjectObjectId | uuid | Required | Stable user object identifier within TenantId. The pair maps to exactly one Owner. | BR-005, proposed mapping |
+| OwnerId | uuid | Required | Validated oid within the configured tenant. One Owner may own multiple Masters. | BR-005, cloud decision 2026-12-22 |
+| TenantId | uuid | Required | Configured external tenant validated against tid, paired with OwnerId | BR-005, proposed mapping |
 | MasterDatasetKey | string | Required | Owned master | BR-001; proposed |
 | ActiveVersion | int64 | Required | Current published PM-016 | S publication; proposed |
 
@@ -1920,7 +1948,7 @@ These questions identify concrete draft contract gaps. They do not reopen settle
 | --- | --- | --- | --- |
 | TQ-01 | Partly resolved: display follows AmountPrecision/RatePrecision and SQLite Amount/Rate storage is int64 scaled by 10,000. Resolved: decimal calculation bounds, checked scaled-int64 storage conversion and rejection of overflow without mutation; no extra arbitrary amount cap. Open: Unicode definition of one separator. Account-name format is derived from the two stored settings in PM-012. BaseAmount derivation is confirmed in PM-007; initial-rate date and derived IsInitial are confirmed in PM-004. | PM-003–009/012; DTO-006–011/014/015; OP-016–037 | Only separator character-count semantics remain open in this item; numeric limits and failure policy are settled. BRD scale/rounding rules remain binding. |
 | TQ-02 | Partly resolved: shared sync fields, entity revisions, configuration singleton identities and single-application local editing scope confirmed above; no local expected-revision token is required. Confirmed: separate UI actions call separate API operations, each persisting entity changes together with applicable sync flags; all rows affected by one reorder commit in one transaction or all roll back. Open: remaining identifier role/name alignment; local mutation deduplication is not promised: Add/Update/Delete failures are shown to the user and never automatically retried; user retries are explicit. Group, classification and account merges commit all dependent changes, source deletion and flags in one transaction; their multi-row boundary is confirmed. Each current state-changing local API action uses one AcceptChanges commit for its entire result; aggregate replacement and deletion boundaries are confirmed, including all affected rows and flags. | PM-001–012; L/W operations | Blocks schemas and mutation safety; never substitutes timestamps for sync outcomes. |
-| TQ-03 | Resolved under BR-005 — External ID Email OTP, no DEHB synchronization token, no independent device authentication. Open items include trusted destination binding, identity mapping, token validation boundary, cache protection and per-operation enforcement. | Future Azure Setup, PM-013, DTO-019/021–023, OP-043/046/047 | No change to local Setup. |
+| TQ-03 | Partially resolved under BR-005 — External ID Email OTP, no DEHB synchronization token, no independent device authentication. Open items include trusted destination binding, MSAL tenant profile verification, refresh behavior, PM-011/012 migration and per-operation enforcement. | Future Azure Setup, PM-011–PM-013, DTO-019/021–023, OP-043/046/047 | No change to local Setup. |
 | TQ-04 | Established inproc: typed SyncContainer, immutable batches, receipts/deduplication, per-batch transactions/revisions, stream download, snapshot-before-main publication, acknowledgement and temporary cleanup. Azure deferred to next iteration; host/UI and snapshot retention cleanup pending. Remote Setup and Administration hosting remain open. Retain registrations after failed or cancelled initial Download as specified in Setup. | PM-014-016; DTO-019/021-023; OP-003/004/043/046/047/076–079 | Inproc contracts established; full-product readiness not asserted. |
 | TQ-05 | Tree contracts are settled as OP-005/009/062 and DTO-030–034. Separate editor reads are now declared through OP-063 and the code contract mapping below; implementations remain stubs.  Timezone source is resolved: local Business/Reporting use the device timezone; remote synchronization uses UTC, with no timezone parameter required. Configuration settings read/write fields are recorded in DTO-015/035; Business internal reads use IConfigOperation; Business owns OP-071/072 after Setup. Proposal/open: type-specific DTO/service selection for derived group/element models (no Kind enum), final DTO read/write split, exact exceeded-limit response shape, equal-timestamp ID tie-break comparison/direction and selected-date month-end/leap-day shifts, displayed-ID refresh input/output and operation assignment, post-edit overflow-indicator behavior,  settings admission during recovery, report technical proposals in TQ-17. | DTO-001–015/026; OP-005–042 | Blocks exposed shapes/editor contracts; saved JSON preservation rules unchanged. |
 | TQ-06 | Future migration scope only. Confirmed: persist/check schema version before database use or downloaded-copy activation; unsupported newer database blocks with update message and no mutation; older database uses an available supported automatic migration, completely applied or rolled back; missing migration blocks unchanged. Confirmed: increasing integer version independent of application version, version change atomic with migration, and preservation of pending data/flags without blanket modification marking. Confirmed: matching Local/Master schemas before exchanging business changes, mismatch stops sync while preserving pending work and explaining the required update, no automatic downgrades, Master migrations owned solely by Master service. Confirmed: SQLite user_version storage, existing version 0 requires an explicit known-structure migration, and new databases establish current structure/version together before use. Confirmed: initial released schema version 1, sequential multi-version migration chain in one transaction with full rollback on failure, and source/target error reporting with diagnostic logging and no automatic retry. Confirmed: Local migration at startup before Ledger/automatic synchronization, shared per-dataset exclusive lock for Master migrations/synchronization, and candidate-copy Master migration with activation only after success. Confirmed: Master migration on first dataset access after service update, new snapshot publication without rewriting existing snapshots, and no sync-success/expiry-renewal/recovery-clear effect from migration alone. Current pre-production schema changes use revised initial scripts/data and fresh databases; no legacy-development migration mapping is required. Future supported-version migration mappings, publication primitives and already-pending synchronization recovery coordination remain open. | All PMs; snapshot operations | Blocks safe compatible local installation; no implementation schema inferred. |
