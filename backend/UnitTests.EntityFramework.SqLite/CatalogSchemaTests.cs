@@ -109,7 +109,7 @@ public sealed class CatalogSchemaTests
 		check.CommandText = "PRAGMA foreign_key_check;";
 		Assert.That(await check.ExecuteScalarAsync(), Is.Null);
 		check.CommandText = "PRAGMA user_version;";
-		Assert.That(await check.ExecuteScalarAsync(), Is.EqualTo(2L));
+		Assert.That(await check.ExecuteScalarAsync(), Is.EqualTo(4L));
 	}
 
 	[TestCase(false)]
@@ -580,6 +580,27 @@ public sealed class CatalogSchemaTests
 		Assert.That(await restored.TemplateEntryRepo.GetAll(), Has.Count.EqualTo(2));
 		Assert.That(await restored.CurrencyRepo.GetChanges(), Is.Not.Empty);
 	}
+	[TestCase(false)]
+	[TestCase(true)]
+	public async Task SystemConfig_RoundTripsOptionalCloudIdentity(bool linked)
+	{
+		string? ownerId = linked ? "provider|account-42" : null;
+		string? masterKey = linked ? "master-42" : null;
+		using (IServiceScope scope = _provider.CreateScope())
+		{
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			SystemConfig config = (await unit.SystemConfigRepo.GetAll()).Single();
+			config.OwnerId = ownerId;
+			config.MasterDatasetKey = masterKey;
+			unit.SystemConfigRepo.Update(config);
+			await unit.SaveChanges();
+		}
+		using IServiceScope verify = _provider.CreateScope();
+		IAppUnitOfWork read = verify.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+		SystemConfig loaded = (await read.SystemConfigRepo.GetAll()).Single();
+		Assert.That((loaded.OwnerId, loaded.MasterDatasetKey), Is.EqualTo((ownerId, masterKey)));
+	}
+
 	[Test]
 	public async Task SynchronizationMetadata_RoundTripsAndLoadsRegistration()
 	{

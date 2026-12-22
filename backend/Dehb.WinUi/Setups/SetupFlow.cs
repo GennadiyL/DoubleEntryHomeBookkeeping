@@ -27,7 +27,7 @@ namespace Dehb.WinUi.Setups;
 /// </summary>
 internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings settings)
 {
-	private readonly Guid _localKey = Guid.NewGuid();
+	private readonly string _localKey = Guid.NewGuid().ToString("D");
 	private readonly PopupCoordinator _windows = new();
 	public Window Active => _windows.Top(owner);
 	public string? RecoveryError { get; private set; }
@@ -70,19 +70,19 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 				if (!await Error(exception.Message, true)) { return false; }
 				continue;
 			}
-			Guid? selected = await SelectMaster(masters, state, failure);
+			string? selected = await SelectMaster(masters, state, failure);
 			if (selected is null) { return false; }
 			failure = null;
 			try
 			{
 				CreateLocalParam? input = null;
-				if (selected == Guid.Empty)
+				if (selected == string.Empty)
 				{
 					ICurrencyCatalogService catalog = scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
 					input = await CreateSettings(await catalog.GetAll());
 					if (input is null) { continue; }
 				}
-				await Execute(setup, selected.Value, input);
+				await Execute(setup, selected, input);
 				return true;
 			}
 			catch (OperationCanceledException) { }
@@ -112,7 +112,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 		return await dialog.Show();
 	}
 
-	private async Task<Guid?> SelectMaster(IReadOnlyList<MasterInfo> masters, StartupState state, string? failure)
+	private async Task<string?> SelectMaster(IReadOnlyList<MasterInfo> masters, StartupState state, string? failure)
 	{
 		using EditorWindow dialog = Popup("Select a Master", settings.SetupMasterList);
 		Grid content = new() { RowSpacing = 10 };
@@ -121,13 +121,13 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 		content.Children.Add(Ui.Text(state == StartupState.LocalCorrupted
 			? "The Local database is corrupted and cannot be opened. Select a Master or create a new one."
 			: masters.Count == 0 ? "No Masters are available. Create a new Master to begin." : "Select a Master or create a new one."));
-		ListView list = new() { ItemsSource = masters.Select(master => master.Id.ToString("D")).ToArray(), SelectionMode = ListViewSelectionMode.Single };
+		ListView list = new() { ItemsSource = masters.Select(master => master.Id).ToArray(), SelectionMode = ListViewSelectionMode.Single };
 		Grid.SetRow(list, 1);
 		content.Children.Add(list);
 		dialog.SetFieldContent(content);
 		dialog.Error.Text = failure ?? "";
 		dialog.Error.MaxHeight = 85;
-		Guid selection = Guid.Empty;
+		string selection = string.Empty;
 		Button connect = Ui.DialogButton("Connect", () =>
 		{
 			if (list.SelectedIndex < 0) { return; }
@@ -180,7 +180,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 		ItemsSource = new[] { 0, 1, 2, 3, 4 }, SelectedIndex = value, HorizontalAlignment = HorizontalAlignment.Stretch
 	};
 
-	private async Task Execute(ILocalSetupService service, Guid masterId, CreateLocalParam? input)
+	private async Task Execute(ILocalSetupService service, string masterId, CreateLocalParam? input)
 	{
 		using EditorWindow dialog = Popup("Setup", settings.SynchronizationProgressPopup);
 		using CancellationTokenSource cancellation = new();

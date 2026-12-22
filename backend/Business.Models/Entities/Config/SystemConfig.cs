@@ -15,7 +15,8 @@ namespace Business.Models.Entities.Config;
 public class SystemConfig : BaseEntity
 {
 	public Guid BaseCurrencyId { get; set; }
-	public string MasterDatasetKey { get; set; } = string.Empty;
+	public string? OwnerId { get; set; }
+	public string? MasterDatasetKey { get; set; }
 	public long CurrentRevision { get; set; }
 	public int AmountPrecision { get; set; } = 2;
 	public int RatePrecision { get; set; } = 4;

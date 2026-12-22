@@ -11,5 +11,5 @@ namespace Exchange.Models.Setups;
 /// </summary>
 public record MasterInfo
 {
-	public required Guid Id { get; init; }
+	public required string Id { get; init; }
 }

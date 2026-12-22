@@ -11,7 +11,7 @@ namespace Exchange.Models.Setups;
 /// </summary>
 public record CreateMasterParam
 {
-	public required Guid MasterId { get; init; }
+	public required string MasterId { get; init; }
 	public required Guid BaseCurrencyId { get; init; }
 	public required int AmountPrecision { get; init; }
 	public required int RatePrecision { get; init; }

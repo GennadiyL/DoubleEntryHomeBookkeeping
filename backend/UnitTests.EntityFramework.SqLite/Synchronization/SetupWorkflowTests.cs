@@ -34,7 +34,7 @@ public sealed class SetupWorkflowTests
 	private DirectoryInfo _root = null!;
 	private string Server => Path.Combine(_root.FullName, "server");
 	private string Local(string client) => Path.Combine(_root.FullName, client, "local.db");
-	private string Master(Guid id) => Path.Combine(Server, $"Master_{id:D}", "master.db");
+	private string Master(string id) => Path.Combine(Server, $"Master_{id}", "master.db");
 
 	[SetUp]
 	public void Initialize()
@@ -77,7 +77,7 @@ public sealed class SetupWorkflowTests
 	private static async Task<CreateLocalParam> Input(IServiceProvider services) => new()
 	{
 		BaseCurrencyId = (await services.GetRequiredService<ICurrencyCatalogService>().GetAll()).Single(c => c.Code == "EUR").Id,
-		LocalDatasetKey = Guid.NewGuid(), AmountPrecision = 2, RatePrecision = 4
+		LocalDatasetKey = Guid.NewGuid().ToString("D"), AmountPrecision = 2, RatePrecision = 4
 	};
 
 	[Test]
@@ -90,19 +90,19 @@ public sealed class SetupWorkflowTests
 		Assert.That(await setup.GetMasters(), Is.Empty);
 		CreateLocalParam input = await Input(scope.ServiceProvider);
 		await setup.Create(input);
-		Guid masterId = (await setup.GetMasters()).Single().Id;
+		string masterId = (await setup.GetMasters()).Single().Id;
 		Assert.That(await setup.GetStartupState(), Is.EqualTo(StartupState.LocalAvailable));
 		Assert.ThrowsAsync<InvalidOperationException>(() => setup.Create(input));
 		Assert.That(Sql(Local("one"), "SELECT Code FROM Currency"), Is.EqualTo("EUR"));
 		Assert.That(Sql(Local("one"), "SELECT Rate FROM CurrencyRate"), Is.EqualTo(10000));
 		Assert.That(Sql(Local("one"), "SELECT Name FROM Account"), Is.EqualTo("Rebalancing"));
-		Assert.That(Sql(Local("one"), "SELECT LocalDatasetKey FROM LocalConfig"), Is.EqualTo(input.LocalDatasetKey.ToString()));
+		Assert.That(Sql(Local("one"), "SELECT LocalDatasetKey FROM LocalConfig"), Is.EqualTo(input.LocalDatasetKey));
 		await using ServiceProvider second = Client("two");
 		await using AsyncServiceScope other = second.CreateAsyncScope();
 		ILocalSetupService connect = other.ServiceProvider.GetRequiredService<ILocalSetupService>();
-		Guid key = Guid.NewGuid();
+		string key = "device-2_local-1";
 		await connect.Connect(masterId, key);
-		Assert.That(Sql(Local("two"), "SELECT LocalDatasetKey FROM LocalConfig"), Is.EqualTo(key.ToString()));
+		Assert.That(Sql(Local("two"), "SELECT LocalDatasetKey FROM LocalConfig"), Is.EqualTo(key));
 		Assert.That(Sql(Master(masterId), "SELECT COUNT(*) FROM LocalRegistration WHERE SyncRevision = 0 AND SyncDateTime IS NOT NULL"), Is.EqualTo(2));
 		Assert.That(Sql(Master(masterId), "SELECT CurrentRevision FROM SystemConfig"), Is.EqualTo(0));
 		Assert.That(Directory.GetFiles(Server, "snapshot*", SearchOption.AllDirectories), Is.Empty);
@@ -121,7 +121,7 @@ public sealed class SetupWorkflowTests
 		CreateLocalParam input = await Input(scope.ServiceProvider);
 		CreateMasterParam create = new()
 		{
-			MasterId = Guid.NewGuid(), BaseCurrencyId = input.BaseCurrencyId, AmountPrecision = 2, RatePrecision = 4
+			MasterId = Guid.NewGuid().ToString("D"), BaseCurrencyId = input.BaseCurrencyId, AmountPrecision = 2, RatePrecision = 4
 		};
 		await master.CreateMaster(create);
 		await master.CreateMaster(create);
@@ -138,7 +138,7 @@ public sealed class SetupWorkflowTests
 		Assert.That(Sql(Local("client"), "SELECT SnapshotRevision FROM LocalConfig"), Is.EqualTo(7));
 		Assert.That(await File.ReadAllBytesAsync(snapshot), Is.EqualTo(original));
 		Sql(file, "PRAGMA user_version=999");
-		Assert.ThrowsAsync<IncompatibleSchemaException>(() => master.RegisterLocal(create.MasterId, Guid.NewGuid()));
+		Assert.ThrowsAsync<IncompatibleSchemaException>(() => master.RegisterLocal(create.MasterId, Guid.NewGuid().ToString("D")));
 		Assert.That(Sql(file, "SELECT COUNT(*) FROM LocalRegistration"), Is.EqualTo(1));
 	}
 
@@ -153,7 +153,7 @@ public sealed class SetupWorkflowTests
 		Assert.CatchAsync<OperationCanceledException>(() => setup.Create(input,
 			new CancelAt(SetupStage.PreparingLocal, stop), stop.Token));
 		Assert.That(await setup.GetStartupState(), Is.EqualTo(StartupState.LocalMissing));
-		Guid masterId = (await setup.GetMasters()).Single().Id;
+		string masterId = (await setup.GetMasters()).Single().Id;
 		Assert.That(Sql(Master(masterId), "SELECT COUNT(*) FROM LocalRegistration WHERE SyncDateTime IS NULL"), Is.EqualTo(1));
 		using CancellationTokenSource late = new();
 		await setup.Connect(masterId, input.LocalDatasetKey, new CancelAt(SetupStage.InstallingLocal, late), late.Token);
@@ -169,10 +169,10 @@ public sealed class SetupWorkflowTests
 		await using AsyncServiceScope scope = first.CreateAsyncScope();
 		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
 		await setup.Create(await Input(scope.ServiceProvider));
-		Guid masterId = (await setup.GetMasters()).Single().Id;
+		string masterId = (await setup.GetMasters()).Single().Id;
 		await using ServiceProvider second = Client("second");
 		await using AsyncServiceScope other = second.CreateAsyncScope();
-		await other.ServiceProvider.GetRequiredService<ILocalSetupService>().Connect(masterId, Guid.NewGuid());
+		await other.ServiceProvider.GetRequiredService<ILocalSetupService>().Connect(masterId, Guid.NewGuid().ToString("D"));
 		Sql(Local("client"), "UPDATE Currency SET Name='Euro', ModificationType=1");
 		foreach (ServiceProvider provider in new[] { first, second })
 		{
@@ -192,16 +192,17 @@ public sealed class SetupWorkflowTests
 		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
 		CreateLocalParam input = await Input(scope.ServiceProvider);
 		IMasterSetupService master = scope.ServiceProvider.GetRequiredService<IMasterSetupService>();
-		Guid id = Guid.NewGuid();
+		string id = "master-42_region-2";
 		await master.CreateMaster(new CreateMasterParam
 		{
 			MasterId = id, BaseCurrencyId = input.BaseCurrencyId, AmountPrecision = 2, RatePrecision = 4
 		});
+		Assert.That((await setup.GetMasters()).Single().Id, Is.EqualTo(id));
 		using CancellationTokenSource signal = new();
 		IStorageLock? held = null;
 		using CancellationTokenRegistration registration = signal.Token.Register(() =>
 			held = scope.ServiceProvider.GetRequiredService<IStorageLockFactory>()
-				.TryAcquire($"Master_{id:D}/master.db").GetAwaiter().GetResult());
+				.TryAcquire($"Master_{id}/master.db").GetAwaiter().GetResult());
 		try
 		{
 			Assert.ThrowsAsync<MasterBusyException>(() => setup.Connect(id, input.LocalDatasetKey,
@@ -236,7 +237,7 @@ public sealed class SetupWorkflowTests
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		await File.WriteAllBytesAsync(path, new byte[4096]);
 		Assert.That(await setup.GetStartupState(), Is.EqualTo(StartupState.LocalCorrupted));
-		Assert.CatchAsync<IOException>(() => setup.Connect(Guid.NewGuid(), Guid.NewGuid()));
+		Assert.CatchAsync<IOException>(() => setup.Connect(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
 		Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(new byte[4096]));
 		await setup.Create(await Input(scope.ServiceProvider));
 		Sql(path, "PRAGMA user_version=999");

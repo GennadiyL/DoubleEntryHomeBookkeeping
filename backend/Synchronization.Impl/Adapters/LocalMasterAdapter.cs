@@ -33,7 +33,7 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 		await scope.ServiceProvider.GetRequiredService<IMasterSetupService>().CreateMaster(param, cancellationToken);
 	}
 
-	public Task<long> RegisterLocal(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default) =>
+	public Task<long> RegisterLocal(string masterId, string localDatasetKey, CancellationToken cancellationToken = default) =>
 		WithSetup(service => service.RegisterLocal(masterId, localDatasetKey, cancellationToken));
 
 	private async Task<T> WithSetup<T>(Func<IMasterSetupService, Task<T>> action)

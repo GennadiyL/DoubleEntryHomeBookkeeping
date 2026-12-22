@@ -33,7 +33,7 @@ public interface IMasterAdapter
 	/// Checks the selected Master schema and registers the Local once for that Master.
 	/// Returns the current revision as the minimum for Download without advancing it.
 	/// </summary>
-	public Task<long> RegisterLocal(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default);
+	public Task<long> RegisterLocal(string masterId, string localDatasetKey, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Checks provider authorization before new Local changes are captured.

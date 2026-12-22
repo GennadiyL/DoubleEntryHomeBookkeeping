@@ -234,7 +234,8 @@ CREATE TABLE "Account" (
 CREATE TABLE "SystemConfig" (
     "Id" BLOB NOT NULL CONSTRAINT "PK_SystemConfig" PRIMARY KEY,
     "BaseCurrencyId" BLOB NOT NULL,
-    "MasterDatasetKey" TEXT NOT NULL,
+    "MasterDatasetKey" TEXT NULL,
+    "OwnerId" TEXT NULL,
     "CurrentRevision" INTEGER NOT NULL,
     "AmountPrecision" INTEGER NOT NULL,
     "RatePrecision" INTEGER NOT NULL,
@@ -353,4 +354,4 @@ CREATE TABLE "LocalSyncBatch" (
 CREATE UNIQUE INDEX "IX_LocalRegistration_LocalDatasetKey" ON "LocalRegistration" ("LocalDatasetKey");
 CREATE UNIQUE INDEX "IX_LocalSyncBatch_LocalRegistrationId_SyncKey" ON "LocalSyncBatch" ("LocalRegistrationId", "SyncKey");
 
-PRAGMA user_version = 2;
+PRAGMA user_version = 4;

@@ -128,7 +128,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 			container = await Capture(
 				unitOfWork,
 				container,
-				system,
+				system.MasterDatasetKey,
 				local,
 				cancellationToken);
 			checkpoint = SynchronizationCheckpoint.Captured;
@@ -225,7 +225,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 	private async Task<SyncContainer> Capture(
 		ILocalUnitOfWork unitOfWork,
 		SyncContainer? previous,
-		SystemConfig system,
+		string masterDatasetKey,
 		LocalConfig local,
 		CancellationToken cancellationToken)
 	{
@@ -238,7 +238,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 				FormatVersion = SyncContainer.CurrentFormatVersion,
 				SchemaVersion = 1,
 				Revision = local.SnapshotRevision,
-				MasterDatasetKey = system.MasterDatasetKey,
+				MasterDatasetKey = masterDatasetKey,
 				LocalDatasetKey = local.LocalDatasetKey
 			};
 			

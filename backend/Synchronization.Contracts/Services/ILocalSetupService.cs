@@ -38,14 +38,14 @@ public interface ILocalSetupService
 	/// <summary>
 	/// Registers and installs a Local for the selected Master without reporting progress.
 	/// </summary>
-	public Task Connect(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default);
+	public Task Connect(string masterId, string localDatasetKey, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Registers and installs a Local for the selected Master while reporting the active stage to the UI.
 	/// </summary>
 	public Task Connect(
-		Guid masterId,
-		Guid localDatasetKey,
+		string masterId,
+		string localDatasetKey,
 		IProgress<SetupStage> progress,
 		CancellationToken cancellationToken = default);
 }

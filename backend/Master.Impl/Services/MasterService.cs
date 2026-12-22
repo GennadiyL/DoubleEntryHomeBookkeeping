@@ -277,7 +277,7 @@ internal sealed class MasterService : IMasterService
 	{
 		long revision = AllocateRevision(config);
 		await _applySyncBatchOperation.Run(
-			config.MasterDatasetKey,
+			unitOfWork.MasterDatasetKey,
 			batch,
 			local.Id,
 			revision,

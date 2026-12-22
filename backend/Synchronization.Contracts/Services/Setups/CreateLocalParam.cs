@@ -11,7 +11,7 @@ namespace Synchronization.Contracts.Services.Setups;
 /// </summary>
 public record CreateLocalParam
 {
-	public required Guid LocalDatasetKey { get; init; }
+	public required string LocalDatasetKey { get; init; }
 	public required Guid BaseCurrencyId { get; init; }
 	public int AmountPrecision { get; init; } = 2;
 	public int RatePrecision { get; init; } = 4;

@@ -82,7 +82,7 @@ internal sealed class MasterSetupService(
 		}
 	}
 
-	public async Task<long> RegisterLocal(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default)
+	public async Task<long> RegisterLocal(string masterId, string localDatasetKey, CancellationToken cancellationToken = default)
 	{
 		string key = Key(masterId);
 		string local = Key(localDatasetKey);
@@ -112,8 +112,11 @@ internal sealed class MasterSetupService(
 		}
 	}
 
-	private static string Key(Guid id) =>
-		id == Guid.Empty ? throw new ArgumentException("A nonempty dataset key is required.", nameof(id)) : id.ToString("D");
+	private static string Key(string id)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(id);
+		return id;
+	}
 
 	private string WorkingDirectory(string key) =>
 		Path.Combine(shared.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(key));

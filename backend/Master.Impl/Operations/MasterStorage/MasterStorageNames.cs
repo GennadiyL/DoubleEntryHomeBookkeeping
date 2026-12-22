@@ -14,13 +14,13 @@ namespace Master.Impl.Operations.MasterStorage;
 /// </summary>
 internal static class MasterStorageNames
 {
+	public static bool IsValidKey(string key) =>
+		!string.IsNullOrWhiteSpace(key) && key.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+		!key.Contains('/') && !key.Contains('\\') && !key.Contains(':') && !key.EndsWith('.') && !key.EndsWith(' ');
+
 	public static string Directory(string masterDatasetKey)
 	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
-		if (masterDatasetKey.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-			masterDatasetKey.Contains('/') ||
-			masterDatasetKey.Contains('\\') ||
-			masterDatasetKey.Contains(':'))
+		if (!IsValidKey(masterDatasetKey))
 		{
 			throw new ArgumentException("The dataset key must be a filename component.", nameof(masterDatasetKey));
 		}

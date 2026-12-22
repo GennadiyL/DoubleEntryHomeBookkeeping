@@ -63,9 +63,16 @@ internal sealed class LocalSetupService(
 			}
 			ICollection<SystemConfig> system = await unit.SystemConfigRepo.GetAll(cancellationToken);
 			ICollection<LocalConfig> local = await unit.LocalConfigRepo.GetAll(cancellationToken);
-			return system.Count == 1 && local.Count == 1 &&
-				Guid.TryParse(system.Single().MasterDatasetKey, out Guid masterId) && masterId != Guid.Empty &&
-				Guid.TryParse(local.Single().LocalDatasetKey, out Guid localId) && localId != Guid.Empty
+			if (system.Count != 1 || local.Count != 1)
+			{
+				return StartupState.LocalCorrupted;
+			}
+			SystemConfig config = system.Single();
+			bool validMaster = config.MasterDatasetKey is null
+				? config.OwnerId is null
+				: !string.IsNullOrWhiteSpace(config.MasterDatasetKey);
+			return validMaster && (config.OwnerId is null || !string.IsNullOrWhiteSpace(config.OwnerId)) &&
+				!string.IsNullOrWhiteSpace(local.Single().LocalDatasetKey)
 				? StartupState.LocalAvailable : StartupState.LocalCorrupted;
 		}
 		catch (Exception error) when (error is InvalidDataException or FormatException or InvalidCastException)
@@ -90,13 +97,13 @@ internal sealed class LocalSetupService(
 	private async Task CreateCore(CreateLocalParam param, IProgress<SetupStage>? progress, CancellationToken token)
 	{
 		ArgumentNullException.ThrowIfNull(param);
-		if (param.BaseCurrencyId == Guid.Empty || param.LocalDatasetKey == Guid.Empty ||
+		if (param.BaseCurrencyId == Guid.Empty || string.IsNullOrWhiteSpace(param.LocalDatasetKey) ||
 			param.AmountPrecision is < 0 or > 4 || param.RatePrecision is < 0 or > 4)
 		{
 			throw new ArgumentException("Supply valid currency, Local identity and precisions.", nameof(param));
 		}
 		await CheckSetup(token);
-		Guid masterId = Guid.NewGuid();
+		string masterId = Guid.NewGuid().ToString("D");
 		progress?.Report(SetupStage.CreatingMaster);
 		await master.CreateMaster(new CreateMasterParam
 		{
@@ -106,16 +113,16 @@ internal sealed class LocalSetupService(
 		await Install(masterId, param.LocalDatasetKey, progress, token);
 	}
 
-	public Task Connect(Guid masterId, Guid localDatasetKey, CancellationToken cancellationToken = default) =>
+	public Task Connect(string masterId, string localDatasetKey, CancellationToken cancellationToken = default) =>
 		ConnectCore(masterId, localDatasetKey, null, cancellationToken);
 
-	public Task Connect(Guid masterId, Guid localDatasetKey, IProgress<SetupStage> progress,
+	public Task Connect(string masterId, string localDatasetKey, IProgress<SetupStage> progress,
 		CancellationToken cancellationToken = default) =>
 		ConnectCore(masterId, localDatasetKey, progress, cancellationToken);
 
-	private async Task ConnectCore(Guid masterId, Guid localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
+	private async Task ConnectCore(string masterId, string localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
 	{
-		if (masterId == Guid.Empty || localDatasetKey == Guid.Empty)
+		if (string.IsNullOrWhiteSpace(masterId) || string.IsNullOrWhiteSpace(localDatasetKey))
 		{
 			throw new ArgumentException("Master and Local identities are required.");
 		}
@@ -133,7 +140,7 @@ internal sealed class LocalSetupService(
 		return state;
 	}
 
-	private async Task Install(Guid masterId, Guid localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
+	private async Task Install(string masterId, string localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 		progress?.Report(SetupStage.RegisteringLocal);
@@ -142,7 +149,7 @@ internal sealed class LocalSetupService(
 		shared.DirectoryService.CreateDirectory(_directory);
 		DownloadRequest request = new()
 		{
-			MasterDatasetKey = masterId.ToString("D"), LocalDatasetKey = localDatasetKey.ToString("D"), MinimumRevision = minimum
+			MasterDatasetKey = masterId, LocalDatasetKey = localDatasetKey, MinimumRevision = minimum
 		};
 		long installed = await download.RunInitial(request, CheckSetup, progress, token);
 		progress?.Report(SetupStage.Acknowledging);

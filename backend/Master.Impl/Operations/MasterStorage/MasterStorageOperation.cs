@@ -49,14 +49,17 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		List<MasterInfo> result = [];
 		foreach (string name in names)
 		{
-			if (name.Length == prefix.Length + 36 + suffix.Length &&
-				name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(suffix, StringComparison.Ordinal) &&
-				Guid.TryParseExact(name.AsSpan(prefix.Length, 36), "D", out Guid id) && id != Guid.Empty)
+			if (name.Length > prefix.Length + suffix.Length &&
+				name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(suffix, StringComparison.Ordinal))
 			{
-				result.Add(new MasterInfo { Id = id });
+				string id = name[prefix.Length..^suffix.Length];
+				if (MasterStorageNames.IsValidKey(id))
+				{
+					result.Add(new MasterInfo { Id = id });
+				}
 			}
 		}
-		return result.OrderBy(item => item.Id).ToArray();
+		return result.OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
 	}
 
 	public Task<bool> Exists(string key, IStorageLock access, CancellationToken cancellationToken) =>
