@@ -5,6 +5,12 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
+        <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0" />
+        <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" Version="4.94.0" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.12" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.12" />
+
         <ProjectReference Include="..\Security.Contracts\Security.Contracts.csproj" />
         <ProjectReference Include="..\Shared.Contracts\Shared.Contracts.csproj" />
     </ItemGroup>

@@ -1,3 +1,4 @@
+using Adapter.WinUi;
 using Business.Models.Constants;
 using Business.Impl;
 using DataAccess.Contracts;
@@ -32,6 +33,7 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddLogging();
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddSharedModule();
+		services.AddAdapterWinUiModule();
 		services.AddBusinessModule();
 		services.AddLocalDataAccessSqLiteModule(configuration);
 		services.AddMasterModule();
