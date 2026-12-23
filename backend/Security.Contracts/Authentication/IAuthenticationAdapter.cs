@@ -1,14 +1,12 @@
-using Synchronization.Contracts.Adapters.Authentication;
-
-namespace Synchronization.Contracts.Adapters;
+namespace Security.Contracts.Authentication;
 
 /// <summary>
-/// Provides desktop account selection and authentication for the configured Master.
+/// Provides account selection and authentication for the configured Master.
 /// The adapter owns the protected account cache and credential renewal.
 /// Setup selects an account explicitly before linking a Local.
 /// A linked Local supplies its existing OwnerId for every cloud operation.
 /// Only SignIn may start an interactive flow. Opening a Local requires no authentication.
-/// MasterAdapter acquires credentials silently and sends them only to the configured Master.
+/// IAccessTokenProvider handles silent token acquisition separately for MasterAdapter.
 /// Cancellation propagates as OperationCanceledException. Network failures remain separate from sign-in requirements.
 /// No operation changes the Local link or discards pending synchronization work.
 /// </summary>
@@ -25,11 +23,4 @@ public interface IAuthenticationAdapter
 	/// For a linked Local, require the original OwnerId and throw OwnerMismatchException on a different identity.
 	/// </summary>
 	public Task<AuthenticationAccountInfo> SignIn(string? expectedOwnerId, CancellationToken cancellationToken = default);
-
-	/// <summary>
-	/// Returns a nonempty access token without the Bearer prefix for MasterAdapter only. Never log the token.
-	/// Renew silently for the exact Owner. Throw AuthenticationRequiredException when interaction is necessary,
-	/// including after a Master address change. Throw OwnerMismatchException if the verified identity differs.
-	/// </summary>
-	public Task<string> AcquireAccessToken(string ownerId, CancellationToken cancellationToken = default);
 }

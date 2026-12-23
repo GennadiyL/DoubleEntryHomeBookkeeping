@@ -5,7 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
-        <ProjectReference Include="..\Synchronization.Contracts\Synchronization.Contracts.csproj" />
+        <ProjectReference Include="..\Security.Contracts\Security.Contracts.csproj" />
         <ProjectReference Include="..\Shared.Contracts\Shared.Contracts.csproj" />
     </ItemGroup>
     <ItemGroup>

@@ -1,6 +1,6 @@
 using Business.Core.Entities;
 
-namespace Synchronization.Contracts.Adapters.Authentication;
+namespace Security.Contracts.Authentication;
 
 /// <summary>
 /// Signals that the authenticated account differs from the Owner requested by a linked Local.

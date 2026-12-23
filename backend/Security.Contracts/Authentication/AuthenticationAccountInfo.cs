@@ -1,7 +1,7 @@
-namespace Synchronization.Contracts.Adapters.Authentication;
+namespace Security.Contracts.Authentication;
 
 /// <summary>
-/// Describes one desktop account available to Setup or returned by sign-in.
+/// Describes one account available to Setup or returned by sign-in.
 /// OwnerId is the nonempty identity within the configured provider and tenant.
 /// It selects the account for a linked Local across sessions.
 /// The server independently determines ownership from the authenticated request.

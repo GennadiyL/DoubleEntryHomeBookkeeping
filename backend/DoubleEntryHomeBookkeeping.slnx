@@ -42,6 +42,9 @@
     <Project Path="Reporting.Contracts/Reporting.Contracts.csproj" />
     <Project Path="Reporting.Impl/Reporting.Impl.csproj" />
   </Folder>
+  <Folder Name="/Security/">
+    <Project Path="Security.Contracts/Security.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Shared/">
     <Project Path="WinUi.Controls/WinUi.Controls.csproj">
       <Platform Project="x64" />

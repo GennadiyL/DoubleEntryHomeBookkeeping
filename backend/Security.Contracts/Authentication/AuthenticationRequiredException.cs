@@ -1,6 +1,6 @@
 using Business.Core.Entities;
 
-namespace Synchronization.Contracts.Adapters.Authentication;
+namespace Security.Contracts.Authentication;
 
 /// <summary>
 /// Signals that the requested Owner needs an explicit sign-in before a cloud operation can proceed.
