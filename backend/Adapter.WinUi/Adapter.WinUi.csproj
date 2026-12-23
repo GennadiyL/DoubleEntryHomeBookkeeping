@@ -16,5 +16,6 @@
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="UnitTests.WinUi" />
+        <InternalsVisibleTo Include="IntegrationTests.WinUi" />
     </ItemGroup>
 </Project>

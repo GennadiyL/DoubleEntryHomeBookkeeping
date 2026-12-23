@@ -63,6 +63,9 @@
   </Folder>
   <Folder Name="/Tests/IntegrationTests/">
     <Project Path="IntegrationTests/IntegrationTests.csproj" />
+    <Project Path="IntegrationTests.WinUi/IntegrationTests.WinUi.csproj">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/Tests/ServiceTests/">
     <Project Path="ServiceTests.Master/ServiceTests.Master.csproj" />

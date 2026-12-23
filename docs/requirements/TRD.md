@@ -4,7 +4,7 @@
 
 **Status** Draft. **Development handoff** Not ready. Review authentication first. Defer Setup, billing, quotas and retention until that review is complete.
 
-**Source and scope.** The requesting user confirmed the cloud decisions recorded in BRD 0.244, BR-001, BR-005 and BC-002. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The Desktop flow is pending implementation. The dev evidence below covers only the deployed smoke test. Existing single-Local test Setup remains unchanged.
+**Source and scope.** The requesting user confirmed the cloud decisions recorded in BRD 0.244, BR-001, BR-005 and BC-002. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The Windows authentication adapter was implemented and exercised against External ID. Cloud transport and Setup integration remain pending. Existing single-Local test Setup remains unchanged.
 
 ### 1. User authentication and Master authorization — current review
 
@@ -12,7 +12,7 @@
 
 **Cloud flow and trust boundary**
 
-1. When a cloud operation requires a user, WinUI tries silent token acquisition for the correct account and API. If interaction is needed, use MSAL with a system browser, OpenID Connect and OAuth 2.0 authorization code flow with PKCE. Use a public desktop client and a separate protected API registration in an external tenant. Do not embed a client secret or Function Key in WinUI.
+1. When a cloud operation requires a user, WinUI tries silent token acquisition for the correct account and API. If interaction is needed, wait for an explicit sign-in request and use MSAL with a system browser, OpenID Connect and OAuth 2.0 authorization code flow with PKCE. Use a public desktop client and a separate protected API registration in an external tenant. Do not embed a client secret or Function Key in WinUI.
 2. When interactive authentication is required, the user enters their email address and verifies the code sent to that address through External ID. DEHB does not collect or store a password. A successful sign-in alone grants no storage rights.
 3. WinUI sends an access token intended for the DEHB API over HTTPS. The API validates the signature, issuer, audience, lifetime, expected tenant, delegated scope and user identity. Easy Auth requires authentication and returns HTTP 401 for anonymous requests. The shared HTTP middleware independently validates the bearer token, including version 2.0, and requires the Desktop client ID in azp and Master.Access in scp. The middleware returns 401 for failed authentication and 403 for a valid identity without the required client or scope. Easy Auth can reject a request earlier. The API must enforce the same checks on all protected routes.
 4. Require tid to match the configured DEHB Customers tenant before using the validated oid directly as OwnerId (string, the canonical text of the validated Entra object ID). No separate Owner GUID or identity mapping table is required. The same email on a recreated account does not recover ownership. Revisit the key before accepting another tenant or migrating providers. Never derive ownership from email or a client-supplied Owner ID. Check entitlement and Master ownership, then check Local registration for operations that require an existing Local. A new attachment requires a separate authorized registration step.
@@ -27,26 +27,123 @@
 
 **Desktop account selection (option C)**
 
-- Use one persistent multi-account MSAL cache per installation under the current Windows user. Protect it with Windows DPAPI outside the databases, installation files and settings JSON. Do not introduce InstallationId. A hash of the installation path is a proposed cache location discriminator only. It is not a security boundary. Do not reuse the historical per-copy token store as an authentication contract.
+- Use one persistent multi-account MSAL cache per installation under the current Windows user. Protect it with Windows DPAPI outside the databases, installation files and settings JSON. Do not introduce InstallationId. Partition the cache by installation and service configuration as recorded below. Do not reuse the historical per-copy token store as an authentication contract.
 - Opening a Local offline requires no token. For a linked cloud action, enumerate cached accounts with GetAccountsAsync and inspect GetTenantProfiles(). Match both TenantProfile.TenantId to the configured tenant and TenantProfile.Oid to SystemConfig.OwnerId. Use only a unique match. Never default to the first account or infer the Owner from email. HomeAccountId identifies the home account and may differ from the tenant profile. See [MSAL tenant profiles](https://learn.microsoft.com/en-us/dotnet/api/microsoft.identity.client.tenantprofile?view=msal-dotnet-latest).
-- Call AcquireTokenSilent for the matched account and API scope. MSAL handles renewal without a user-facing Refresh button. When interaction is required or no unique account is available, obtain the intended account interactively before resuming. Do not prompt merely because the network is unavailable. Use cached Username for display when available. It can be missing and need not be an email address. Do not duplicate it in configuration.
+- Call AcquireTokenSilent for the matched account and API scope. MSAL handles renewal without a user-facing Refresh button. When interaction is required or no unique account is available, wait for the user to request SignIn before resuming. Do not prompt merely because the network is unavailable. Use cached Username for display when available. It can be missing and need not be an email address. Do not duplicate it in configuration.
 - Cache loss, corruption or cancellation must leave OwnerId, MasterDatasetKey, LocalDatasetKey and pending changes intact. Recover with the original Owner without registering a new copy. A different account must not rebind the Local. Switching databases does not sign out other accounts. No Sign Out action in v1.
 - [Microsoft's refresh token reference](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens) lists 24 hours for Email OTP. This is separate from access token expiry and browser session lifetime. A manual Postman Refresh succeeded without OTP. That observation does not establish a guaranteed 30- or 90-day silent session. The usability target is 90 days if possible, with 30 days preferred over shorter intervals.
 
-**Dev verification and next checks (2026-12-22)**
+#### Windows authentication implementation — 2026-12-23
 
-- External ID tenant DEHB Customers, domain `dehbcustomers.onmicrosoft.com`, flow `DEHBSignUpSignIn` with self-service Email OTP. DEHB Desktop uses the system browser and `http://localhost` with PKCE S256. Admin consent was granted for the delegated scope `api://4f79dad8-9931-433b-8aaf-a6a5b2fdf795/Master.Access`.
-- Dev settings for `func-dehb-master-dev` only. Keep environment values out of application logic.
+BR-005 and BC-002 cover customer identity. PM-011 holds nullable `OwnerId` and `MasterDatasetKey` as strings shared by linked copies. PM-012 holds the required `LocalDatasetKey` string. The Windows adapter treats the Entra object ID as canonical GUID text. It never writes the Local link. The server must independently verify the Owner for each operation.
 
-| App setting | Dev value | Validation |
+| Boundary | Input | Result and behavior |
 | --- | --- | --- |
-| Entra__TenantId | `2daae58b-53f2-4a9c-8fda-4d570cbaaa9a` | Expected tid and issuer tenant |
-| Entra__ApiClientId | `4f79dad8-9931-433b-8aaf-a6a5b2fdf795` | DEHB Master API audience |
-| Entra__DesktopClientId | `13de385e-53a5-47e2-990d-3da75510ba28` | DEHB Desktop azp |
+| `IAuthenticationAdapter.GetAccounts` | Cancellation only | Read cached tenant profiles without network or UI. Return only unambiguous accounts with required string `OwnerId` and optional display string `Username`. |
+| `IAuthenticationAdapter.SignIn` | Nullable string `expectedOwnerId` | Explicit user action opens the system browser with account selection. Null permits new selection. A linked Local must supply its original Owner. Return the verified account, without credentials. |
+| `IAccessTokenProvider.AcquireAccessToken` | Required string `ownerId` | Select one matching profile and call `AcquireTokenSilent`. Return a nonempty access token without the Bearer prefix to the Master transport only. No UI, manual refresh button or application-managed expiry timer. |
 
-- The user reported HTTP 200 with a bearer token and 401 with No Auth for POST /api/storagesmoketest without a Function Key, both with Require authentication and during the temporary anonymous-access test. Azure CLI confirmed restoration of Require authentication, Return401 and no excluded paths. The verified token's oid matched the Entra user Object ID. Postman does not expose the MSAL.NET account object.
-- **Next verification, pending.** Sign in with MSAL.NET using Email OTP. Compare HomeAccountId.ObjectId and the matching TenantProfile.Oid with the Entra Object ID and server-validated oid for the same tid. Check profile availability after restarting with two cached accounts. Do not log tokens. Test alternating Locals, missing cache, wrong Owner and recovery with the original Owner.
-- **Refresh experiment, pending.** Try silent acquisition after access token expiry and refresh near hour 20, then again 10 hours later. Separately test after 48 hours without refresh. Record silent success, browser interaction and actual OTP prompts separately. A cache hit alone does not demonstrate renewal.
+Both interfaces live in `Security.Contracts.Authentication`. Windows DI resolves both to the same singleton `AuthenticationAdapter` in `Adapter.WinUi`. The internal `IAuthenticationSettingsLoader` reads and validates configuration on demand. `AuthenticationSettings` contains data only. The previous `ITokenStoreAdapter`, `TokenStoreScope`, Windows implementation and DI registration were removed. Earlier token-store entries are historical.
+
+- Missing or ambiguous account, or an MSAL interaction requirement, raises `AuthenticationRequiredException`. A conflicting verified identity raises `OwnerMismatchException`. Cancellation propagates as `OperationCanceledException`. Do not automatically start a browser on any of these paths.
+- MSAL.NET and Microsoft.Identity.Client.Extensions.Msal 4.94.0 manage renewal and persistence. The adapter verifies persistence and registers the user cache lazily. Windows DPAPI protects it under the current Windows user. No plaintext fallback or per-Local credential file.
+- Cache file `%LOCALAPPDATA%\DoubleEntryHomeBookkeeping\Authentication\<partition>\accounts.cache`. The partition is the uppercase hex SHA-256 digest of UTF-8 fields separated by LF in this order, starting with the normalized uppercase installation directory, absolute Master URL, authority, desktop client ID, delegated scope. A different destination uses a different cache. The hash separates configurations. DPAPI supplies protection.
+- [Windows host configuration](../../backend/Dehb.WinUi/appsettings.json) supplies `Master:Address` (the Function App base HTTPS URL below, with trailing slash), `Entra:AuthorityHost` = `dehbcustomers.ciamlogin.com`, `Entra:TenantId`, `Entra:DesktopClientId` and `Entra:Scope` (full delegated URI below). No password, client secret, Function Key, user email or token belongs in configuration.
+- The adapter is registered. Production cloud HTTP transport, integration with the Setup UI and enforcement of Master ownership and entitlements on business endpoints remain separate work. The current host still selects the in-process Master adapter.
+
+#### Azure development configuration — 2026-12-23
+
+This is a dev snapshot. Sources are the user's portal screenshots, deployment output and Postman results, the repository and read-only Azure CLI inspection under DEHB Developer. The CLI confirmed the dev resources, permissions, app settings and Easy Auth policy. It could not read `rg-dehb-identity`. External tenant creation and portal choices below come from the supplied setup evidence. The two successful live logins independently exercised the resulting registration and delegated grant. No secrets or personal source IPs are recorded.
+
+**Directories and administration**
+
+| Item | Recorded configuration |
+| --- | --- |
+| Resource directory | Workforce, Default Directory, `genavlgmail.onmicrosoft.com`, tenant `e2dfc11e-3d11-41e6-8794-29f5721d1f67` |
+| Azure subscription | `Azure subscription 1`, `d7c9d693-b7a8-430d-91fe-345891a58f79`. The existing subscription remains associated with the Workforce directory. |
+| Dev resources | `rg-dehb-dev`, Poland Central. Main account has subscription Owner. DEHB Developer has Contributor on the resource group and Storage Blob Data Contributor on `stdehbdev`. |
+| Customer directory | Microsoft Entra External ID, External tenant `DEHB Customers`, `dehbcustomers.onmicrosoft.com`, tenant `2daae58b-53f2-4a9c-8fda-4d570cbaaa9a`, country Poland |
+| External ID billing link | Existing subscription selected with `rg-dehb-identity` in Poland Central, monthly active users (MAU). No second subscription was created. Pricing and DEHB customer subscriptions remain separate under Q-18. |
+| Administrative split | Main account on the host handles tenant administration, admin consent and RBAC grants. Developer on the VM handles dev resources and deployment. Contributor alone did not authorize `Microsoft.Authorization/roleAssignments/write`. The legacy Azure AD B2C directory `GenaAdDir` is outside DEHB. |
+
+**External ID and application registrations**
+
+| Setting | Value |
+| --- | --- |
+| User flow | `DEHBSignUpSignIn`, self-service sign-up enabled, Email one-time passcode, collect and verify Email Address, register member, no extra attributes required. Associate DEHB Desktop with this flow. |
+| DEHB Master API | Single tenant, Application (client) ID `4f79dad8-9931-433b-8aaf-a6a5b2fdf795`. Application ID URI `api://4f79dad8-9931-433b-8aaf-a6a5b2fdf795`. No interactive redirect required for the resource API. |
+| Expose an API | Enabled delegated scope `api://4f79dad8-9931-433b-8aaf-a6a5b2fdf795/Master.Access`, Admins only, display name `Access DEHB Master API` |
+| DEHB Desktop | Single tenant public client, Application (client) ID `13de385e-53a5-47e2-990d-3da75510ba28`. Mobile and desktop applications, redirect `http://localhost`, system browser, authorization code with PKCE S256. |
+| Desktop API permissions | DEHB Master API → delegated `Master.Access`, admin consent granted for DEHB Customers. The default Microsoft Graph `User.Read` was removed from the configured Desktop permissions. |
+| Desktop authority | `https://dehbcustomers.ciamlogin.com/2daae58b-53f2-4a9c-8fda-4d570cbaaa9a`. Discovery appends `/v2.0/.well-known/openid-configuration`. |
+| Expected v2 issuer | `https://2daae58b-53f2-4a9c-8fda-4d570cbaaa9a.ciamlogin.com/2daae58b-53f2-4a9c-8fda-4d570cbaaa9a/v2.0` |
+
+The portal's Run user flow test returned an authorization code to localhost. Without a listening desktop process the browser reported a refused connection. That test demonstrated registration and redirect only. The subsequent MSAL tests completed the code exchange. A generated UPN or display name such as `unknown` is not an Owner identifier.
+
+**Function App and network**
+
+- `func-dehb-master-dev` runs on Linux Flex Consumption FC1, plan `ASP-rgdehbdev-8036`, .NET isolated 10.0, 2048 MB per instance, maximum 100 instances. Base URL is `https://func-dehb-master-dev-c6fjdfb2dbgycveu.polandcentral-01.azurewebsites.net/`.
+- Public network access enabled. Main site and SCM each have an Allow Any IP rule. The HTTP endpoint is reachable beyond the developer's IP. HTTPS only, minimum TLS 1.2, FTPS only. VNet integration controls outbound connectivity to storage.
+- `vnet-dehb-dev` uses `10.0.0.0/16`. Integrated subnet `snet-functions` uses `10.0.0.0/24`, delegation `Microsoft.App/environments` and service endpoint `Microsoft.Storage`.
+- Both storage accounts use StorageV2, Standard_LRS, HTTPS only, TLS 1.2 minimum and anonymous Blob access disabled. Public network access is enabled with firewall default Deny, AzureServices bypass, the integrated subnet, one explicit IP rule per account and no private endpoints. Consult Azure for the current IP values. Network access does not confer Blob data permissions.
+
+**Storage and deployment**
+
+The Function App uses a system-assigned managed identity in the Workforce tenant, principal ID `616c0417-972d-46a8-9840-56c54b01e5ce`. This identity is separate from the Desktop registration, API registration and customer Owner.
+
+| Purpose | Resource and scope | Verified settings |
+| --- | --- | --- |
+| Functions host and deployment | `stdehbfuncdev`, Storage Blob Data Owner at storage-account scope | Shared Key remains enabled at account level. Host and deployment use identity. Blob soft delete disabled. |
+| Deployment package | `https://stdehbfuncdev.blob.core.windows.net/app-package-func-dehb-master-dev-92eb4f8` | `functionAppConfig.deployment.storage.type = blobContainer`, authentication `SystemAssignedIdentity`, no connection-string setting reference |
+| Application data | `stdehbdev` → `dehb-databases`, Storage Blob Data Contributor at this container only | Private container, Shared Key disabled, Blob and container soft delete enabled for seven days. The developer's separate account-wide data role does not extend the Function App's scope. |
+
+The initial deployment configuration command reported an RBAC write failure. Subsequent resource inspection confirmed the identity setting and the separately granted role. The host key-list check exited with code 0 without printing keys. The final settings exclude `AzureWebJobsStorage` and `DEPLOYMENT_STORAGE_CONNECTION_STRING`. Keep local development settings out of Azure publishing.
+
+**Function App environment variables**
+
+| Name | Verified dev value |
+| --- | --- |
+| `AZURE_TOKEN_CREDENTIALS` | `ManagedIdentityCredential` |
+| `AzureWebJobsStorage__accountName` | `stdehbfuncdev` |
+| `blobStorage__StorageUri` | `https://stdehbdev.blob.core.windows.net/dehb-databases` |
+| `Entra__TenantId` | `2daae58b-53f2-4a9c-8fda-4d570cbaaa9a` |
+| `Entra__ApiClientId` | `4f79dad8-9931-433b-8aaf-a6a5b2fdf795` |
+| `Entra__DesktopClientId` | `13de385e-53a5-47e2-990d-3da75510ba28` |
+| `WEBSITE_AUTH_AAD_ALLOWED_TENANTS` | `2daae58b-53f2-4a9c-8fda-4d570cbaaa9a` |
+
+
+**Function App Authentication and HTTP authorization**
+
+| Layer | Effective configuration |
+| --- | --- |
+| App Service Authentication (Easy Auth) | Enabled, runtime `~1`, HTTPS required. Microsoft provider, External configuration. Require authentication, return HTTP 401, no excluded paths. Token store disabled. No client secret setting. |
+| Microsoft identity provider | Client ID and sole allowed audience both equal `Entra__ApiClientId` (API GUID). Issuer is the Expected v2 issuer above. Allowed tenant is DEHB Customers. |
+| Additional checks | `defaultAuthorizationPolicy.allowedApplications` contains only the DEHB Desktop client ID. No user or group allowlist in `allowedPrincipals`. This client restriction does not establish dataset ownership. |
+| Functions worker | `UseWhen` selects HTTP triggers. [MasterAuthentication](../../backend/Master.Azure/Authentication/MasterAuthentication.cs) independently verifies the Bearer JWT against trusted signing keys (RS256), issuer, audience, lifetime with zero clock skew, `ver = 2.0`, expected `tid` and nonempty GUID `oid`. Require `azp` equal to the Desktop client ID and an exact `Master.Access` entry in the space-separated `scp` list. |
+| Smoke endpoint | `POST /api/storagesmoketest`, `AuthorizationLevel.Anonymous` removes the Functions key requirement. Both authentication layers remain active. Write a unique `test/{Guid:N}.txt` without overwrite, read and compare, then attempt deletion in `finally`. Success reports `success` and the generated `blob` name. |
+
+#### Verification record
+
+| Test | Result | Limits |
+| --- | --- | --- |
+| Azure deployment and Postman, 2026-12-22 | Earlier deployment required Bearer plus Function Key. After redeployment without a key requirement, OAuth 2.0 returned 200 and No Auth returned 401. The same pair passed while Easy Auth temporarily allowed anonymous requests, exercising worker enforcement. CLI confirmed restoration of Require authentication. | Tests authenticated Blob access. Master ownership, paid entitlements and cross-Owner isolation remain untested here. |
+| Windows local tests, 2026-12-23 | 20 tests passed across `UnitTests.WinUi`. Authentication coverage with a simulated provider and real MSAL and DPAPI included account selection, differing home and tenant IDs, mismatch, cancellation, offline behavior, near-expiry renewal, rejected refresh, cache loss or corruption and destination changes. | Local tests establish adapter behavior independently of External ID session policy. |
+| Remote `SignInAccount`, 2026-12-23 | Two separate Windows processes completed interactive sign-in against DEHB Customers. The persistent test cache grew from zero accounts to one and then two. | The test host uses its own installation path and cache partition. |
+| Remote `VerifyTwoOwners` | After restart, silent acquisition succeeded in order A → B → A. The test validated signature, issuer, tenant, audience, version, client, scope and Owner. For both accounts `HomeAccountId.ObjectId`, `TenantProfile.Oid` and validated `oid` matched. | Equality was observed for these two accounts only. Keep tenant-profile matching. The test validates tokens locally without calling the deployed API. |
+| Remote forced renewal | A separate MSAL client using the same test cache called `WithForceRefresh(true)` for each account. Both reported `TokenSource.IdentityProvider`. The adapter then silently acquired valid tokens for both without browser interaction or OTP. | This establishes renewal while the session was recent. It does not measure idle lifetime. |
+| Remote `VerifyCacheLoss` | A temporary copy yielded both accounts. Removing only that copy produced an empty account list and `AuthenticationRequiredException` on silent acquisition. The original cache was retained. | Recovery of a linked Local through Setup remains untested. |
+
+**Pending 48-hour idle check**
+
+The last recorded `VerifyTwoOwners` log write was 2026-12-23 00:50:36 UTC. Use 2026-12-25 00:51 UTC or later for the first retry, assuming no intervening renewal. This idle check supersedes the proposed intermediate refreshes for these accounts. Preserve the same Windows user, Debug output path, configuration and test cache. Avoid sign-in, refresh or cache cleanup during the interval.
+
+Run the explicit Remote test from `backend/` in PowerShell.
+
+```powershell
+dotnet test IntegrationTests.WinUi --artifacts-path "$env:LOCALAPPDATA/DEHB/MsalAuth" --filter "FullyQualifiedName=IntegrationTests.WinUi.Authentication.DesktopAuthenticationTests.VerifyTwoOwners" --logger "console;verbosity=normal"
+```
+
+Record the first silent result per Owner separately from forced refresh. Distinguish a cache hit, successful renewal, interaction required and connectivity failure. Mark any account the test did not reach as untested. Record any later user-initiated browser sign-in and OTP prompt separately. Never record authorization codes, tokens or cache contents.
 
 **Acceptance scenarios for review**
 
@@ -55,7 +152,7 @@
 
 ### 2. Setup and subscription lifecycle — deferred review
 
-**Billing discussion (Q-18) — deferred.** Customer subscription management is planned for v2. Review how an external tenant links to an Azure subscription for billing, how usage and costs are attributed across environments, and how DEHB customer payment status would drive cloud entitlements. No billing integration or subscription change is specified.
+**Billing discussion (Q-18) — deferred.** Customer subscription management is planned for v2. The dev tenant uses the existing subscription link recorded above. Review MAU pricing, how usage and costs are attributed across environments, and how DEHB customer payment status would drive cloud entitlements. No billing integration or subscription change is specified.
 
 **Agreed product direction.** Freemium without a trial. All local operations are free. Normal Master operations require a paid subscription. Preserve existing local data when cloud access ends.
 
@@ -213,6 +310,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 ## Document Control and BRD Reference
 
+- Revision 0.282, 2026-12-23 (Draft) — Record Windows authentication, Azure dev configuration, two-account verification and the pending 48-hour idle test for BR-005 and BC-002.
 - Revision 0.281, 2026-12-23 (Draft) — Use strings for OwnerId, MasterDatasetKey and LocalDatasetKey across Setup, storage and synchronization. This supersedes the identifier types in 0.280. SnapshotRevision remains technical debt.
 
 - Revision 0.280, 2026-12-23 (Draft) — Record the user decision on shared OwnerId and Guid dataset keys in PM-011–014. Retain SnapshotRevision as technical debt.
