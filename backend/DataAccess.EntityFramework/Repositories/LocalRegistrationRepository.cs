@@ -24,4 +24,6 @@ internal sealed class LocalRegistrationRepository : Repository<AppDbContext, Loc
 	public Task<LocalRegistration?> GetByLocalDatasetKey(string localDatasetKey, CancellationToken cancellationToken = default) =>
 		Entities.AsNoTracking()
 			.SingleOrDefaultAsync(item => item.LocalDatasetKey == localDatasetKey, cancellationToken);
+
+	public void Remove(LocalRegistration registration) => Entities.Remove(registration);
 }

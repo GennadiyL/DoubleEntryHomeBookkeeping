@@ -27,7 +27,6 @@ public sealed partial class MainWindow : IDisposable
 	private readonly Dictionary<string, (Button Button, Image Icon)> _navigation = new();
 	private UiSession? _session;
 	private SetupFlow? _setup;
-	private bool _setupRecovery;
 	private bool _synchronizing;
 	private bool _localReady = true;
 	private Action? _cancelSynchronization;
@@ -97,9 +96,7 @@ public sealed partial class MainWindow : IDisposable
 					Close();
 					return;
 				}
-				_setupRecovery = _setup.RecoveryError is not null;
-				_localReady = !_setupRecovery;
-				_error.Text = _setup.RecoveryError ?? "";
+				_error.Text = _setup.PostInstallError ?? "";
 			}
 			catch
 			{
@@ -167,7 +164,7 @@ public sealed partial class MainWindow : IDisposable
 			_screen.Margin = new Thickness(20, 16, 16, 16);
 			Grid.SetColumn(_screen, 1);
 			Root.Children.Add(_screen);
-			Show(_setupRecovery ? "Synchronization" : "Ledger");
+			Show("Ledger");
 		}
 		catch (Exception e)
 		{
@@ -351,7 +348,12 @@ public sealed partial class MainWindow : IDisposable
 	{
 		StackPanel panel = new() { Spacing = 16 };
 		panel.Children.Add(Ui.Text("Synchronization"));
-		Button synchronize = Ui.AsyncButton("Synchronize", Synchronize, _error);
+		if (_localReady && _session is not null)
+		{
+			long revision = _session.Host.ReadInstalledRevision();
+			panel.Children.Add(Ui.Text("Installed revision: " + revision.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+		}
+		Button synchronize = Ui.AsyncButton("Sync now", Synchronize, _error);
 		synchronize.HorizontalAlignment = HorizontalAlignment.Left;
 		panel.Children.Add(synchronize);
 		return panel;
@@ -390,9 +392,8 @@ public sealed partial class MainWindow : IDisposable
 					_session.ReloadSettings();
 					_session.Currencies();
 					installedRevision = _session.Host.ReadInstalledRevision();
-					if (result?.Outcome == SynchronizationOutcome.Complete) { _setupRecovery = false; }
-					_localReady = !_setupRecovery;
-					_error.Text = _setupRecovery ? "Complete synchronization before opening the workspace." : "";
+					_localReady = true;
+					_error.Text = "";
 				}
 				catch (Exception exception)
 				{
@@ -422,7 +423,7 @@ public sealed partial class MainWindow : IDisposable
 		lines.Add("Installed revision: " + (installedRevision?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "Unavailable"));
 		if (result?.Outcome != SynchronizationOutcome.Complete || failure is not null)
 		{
-			lines.Add("Changes already applied to Master or installed locally are not rolled back. You can retry Synchronize.");
+			lines.Add("Changes already applied to Master or installed locally are not rolled back. Choose Sync now to try again.");
 		}
 		if (reloadError is not null) { lines.Add(reloadError); }
 		TextBlock text = Ui.Text(string.Join("\n\n", lines));

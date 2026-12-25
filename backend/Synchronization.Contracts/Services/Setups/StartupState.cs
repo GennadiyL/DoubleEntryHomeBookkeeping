@@ -9,6 +9,7 @@ namespace Synchronization.Contracts.Services.Setups;
 /// An incompatible schema also raises an exception and preserves the file.
 /// These values are transient and are never stored in the database.
 /// </summary>
+[Obsolete("Use the nullable LocalInfo returned by Databases.ILocalSetupService.GetCurrentLocal.")]
 public enum StartupState
 {
 	LocalAvailable = 1,

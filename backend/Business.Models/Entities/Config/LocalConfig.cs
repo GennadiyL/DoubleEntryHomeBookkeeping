@@ -16,6 +16,8 @@ namespace Business.Models.Entities.Config;
 public class LocalConfig : BaseEntity
 {
 	public string LocalDatasetKey { get; set; } = string.Empty;
+	public string DisplayName { get; set; } = string.Empty;
+	public DateTime LastLocalEdit { get; set; }
 	public AccountNameOrder AccountNameOrder { get; set; } = AccountNameOrder.CorrespondentCategoryProject;
 	public string AccountNameSeparator { get; set; } = "/";
 	public bool AccountNameAddCurrency { get; set; }

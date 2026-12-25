@@ -69,9 +69,9 @@ internal sealed class LocalSetupService(
 			}
 			SystemConfig config = system.Single();
 			bool validMaster = config.MasterDatasetKey is null
-				? config.OwnerId is null
+				? config.OwnerKey is null
 				: !string.IsNullOrWhiteSpace(config.MasterDatasetKey);
-			return validMaster && (config.OwnerId is null || !string.IsNullOrWhiteSpace(config.OwnerId)) &&
+			return validMaster && (config.OwnerKey is null || !string.IsNullOrWhiteSpace(config.OwnerKey)) &&
 				!string.IsNullOrWhiteSpace(local.Single().LocalDatasetKey)
 				? StartupState.LocalAvailable : StartupState.LocalCorrupted;
 		}

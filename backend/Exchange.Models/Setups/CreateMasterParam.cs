@@ -9,6 +9,7 @@ namespace Exchange.Models.Setups;
 /// Conflicting settings cannot replace an existing Master.
 /// Registration receives the Local identity in a separate call.
 /// </summary>
+[Obsolete("Use Exchange.Models.Databases.CreateMasterParam.")]
 public record CreateMasterParam
 {
 	public required string MasterId { get; init; }

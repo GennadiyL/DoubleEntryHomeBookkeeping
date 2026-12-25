@@ -58,7 +58,7 @@ internal sealed class ConfigOperation : IConfigOperation
 		return new SystemConfig
 		{
 			Id = config.Id,
-			OwnerId = config.OwnerId,
+			OwnerKey = config.OwnerKey,
 			MasterDatasetKey = config.MasterDatasetKey,
 			CurrentRevision = config.CurrentRevision,
 			BaseCurrencyId = config.BaseCurrencyId,

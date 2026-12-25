@@ -33,13 +33,13 @@ public sealed class DesktopAuthenticationTests
 		IReadOnlyList<AuthenticationAccountInfo> before = await adapter.GetAccounts(cancellationToken);
 		TestContext.Progress.WriteLine($"Accounts before sign-in: {before.Count}");
 		AuthenticationAccountInfo account = await adapter.SignIn(null, cancellationToken);
-		Assert.That(before.Any(item => item.OwnerId == account.OwnerId), Is.False, "Select a different test account.");
+		Assert.That(before.Any(item => item.OwnerKey == account.OwnerKey), Is.False, "Select a different test account.");
 		IReadOnlyList<AuthenticationAccountInfo> after = await adapter.GetAccounts(cancellationToken);
 		Assert.That(after.Count, Is.EqualTo(before.Count + 1));
-		Assert.That(after.Any(item => item.OwnerId == account.OwnerId), Is.True);
+		Assert.That(after.Any(item => item.OwnerKey == account.OwnerKey), Is.True);
 		MasterTokenValidator validator = await Validator(Settings(host), cancellationToken);
 		IAccessTokenProvider tokens = host.GetRequiredService<IAccessTokenProvider>();
-		await validator.Verify(await tokens.AcquireAccessToken(account.OwnerId, cancellationToken), account.OwnerId);
+		await validator.Verify(await tokens.AcquireAccessToken(account.OwnerKey, cancellationToken), account.OwnerKey);
 		TestContext.Progress.WriteLine($"Verified cached accounts after sign-in: {after.Count}");
 	}
 
@@ -54,7 +54,7 @@ public sealed class DesktopAuthenticationTests
 		AuthenticationSettings settings = Settings(host);
 		MasterTokenValidator validator = await Validator(settings, cancellationToken);
 		IAccessTokenProvider tokens = host.GetRequiredService<IAccessTokenProvider>();
-		foreach (string owner in new[] { accounts[0].OwnerId, accounts[1].OwnerId, accounts[0].OwnerId })
+		foreach (string owner in new[] { accounts[0].OwnerKey, accounts[1].OwnerKey, accounts[0].OwnerKey })
 		{
 			await validator.Verify(await tokens.AcquireAccessToken(owner, cancellationToken), owner);
 		}
@@ -65,7 +65,7 @@ public sealed class DesktopAuthenticationTests
 			cancellationToken);
 		foreach (AuthenticationAccountInfo account in accounts)
 		{
-			await validator.Verify(await tokens.AcquireAccessToken(account.OwnerId, cancellationToken), account.OwnerId);
+			await validator.Verify(await tokens.AcquireAccessToken(account.OwnerKey, cancellationToken), account.OwnerKey);
 		}
 	}
 
@@ -105,7 +105,7 @@ public sealed class DesktopAuthenticationTests
 			File.Copy(source, copy);
 			IReadOnlyList<AuthenticationAccountInfo> accounts = await NewClient(isolated).GetAccounts(cancellationToken);
 			Assert.That(accounts, Is.Not.Empty);
-			owner = accounts[0].OwnerId;
+			owner = accounts[0].OwnerKey;
 			TestContext.Progress.WriteLine($"Accounts recovered from test cache copy: {accounts.Count}");
 			File.Delete(copy);
 		}
@@ -161,14 +161,14 @@ public sealed class DesktopAuthenticationTests
 			foreach (AuthenticationAccountInfo owner in owners)
 			{
 				IAccount account = accounts.Single(item => item.GetTenantProfiles().Any(profile =>
-					profile.TenantId == settings.TenantId && profile.Oid == owner.OwnerId));
-				bool homeMatches = account.HomeAccountId?.ObjectId == owner.OwnerId;
+					profile.TenantId == settings.TenantId && profile.Oid == owner.OwnerKey));
+				bool homeMatches = account.HomeAccountId?.ObjectId == owner.OwnerKey;
 				TestContext.Progress.WriteLine($"Home object matches tenant profile: {homeMatches}");
 				AuthenticationResult result = await client.AcquireTokenSilent([settings.Scope], account)
 					.WithForceRefresh(true)
 					.ExecuteAsync(token);
 				Assert.That(result.AuthenticationResultMetadata.TokenSource, Is.EqualTo(TokenSource.IdentityProvider));
-				await validator.Verify(result.AccessToken, owner.OwnerId);
+				await validator.Verify(result.AccessToken, owner.OwnerKey);
 			}
 		}
 		finally

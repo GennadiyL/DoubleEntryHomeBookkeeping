@@ -15,6 +15,7 @@ namespace Synchronization.Contracts.Adapters;
 /// Acknowledgement records successful installation rather than completed downloading.
 /// Registration is separate from creation and precedes the initial download.
 /// </summary>
+[Obsolete("Use Synchronization.Contracts.Adapters.Databases.IMasterAdapter.")]
 public interface IMasterAdapter
 {
 	/// <summary>

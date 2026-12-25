@@ -59,7 +59,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	{
 		AuthenticationAdapter client = Create(Address);
 		string first = _provider.Owner;
-		Assert.That((await client.SignIn(null)).OwnerId, Is.EqualTo(first));
+		Assert.That((await client.SignIn(null)).OwnerKey, Is.EqualTo(first));
 		string second = Guid.NewGuid().ToString();
 		_provider.Owner = second;
 		await client.SignIn(second);
@@ -76,7 +76,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 		Assert.That(Encoding.UTF8.GetString(bytes), Does.Not.Contain(first).And.Not.Contain(second));
 		AuthenticationAdapter reopened = Create(Address);
 		_provider.Offline = true;
-		Assert.That((await reopened.GetAccounts()).Select(item => item.OwnerId), Is.EquivalentTo(new[] { first, second }));
+		Assert.That((await reopened.GetAccounts()).Select(item => item.OwnerKey), Is.EquivalentTo(new[] { first, second }));
 		foreach (string owner in new[] { first, second, first })
 		{
 			Assert.That(await reopened.AcquireAccessToken(owner), Is.EqualTo($"access-{owner}-0"));
@@ -89,7 +89,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	public async Task ExpiringTokenRenewsSilentlyForOriginalOwner()
 	{
 		_provider.Lifetime = 1;
-		string owner = (await Create(Address).SignIn(null)).OwnerId;
+		string owner = (await Create(Address).SignIn(null)).OwnerKey;
 		_provider.Lifetime = 3600;
 		_provider.Owner = Guid.NewGuid().ToString();
 		Assert.That(await Create(Address).AcquireAccessToken(owner), Is.EqualTo($"access-{owner}-1"));
@@ -102,7 +102,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	{
 		_provider.Lifetime = 1;
 		AuthenticationAdapter client = Create(Address);
-		string owner = (await client.SignIn(null)).OwnerId;
+		string owner = (await client.SignIn(null)).OwnerKey;
 		_provider.RejectRefresh = true;
 		Assert.ThrowsAsync<AuthenticationRequiredException>(() => client.AcquireAccessToken(owner));
 		Assert.That(_provider.Prompts, Is.EqualTo(1));
@@ -112,7 +112,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	public async Task OriginalOwnerRequiredAfterAddressChangeOrAccountMismatch()
 	{
 		AuthenticationAdapter client = Create(Address);
-		string owner = (await client.SignIn(null)).OwnerId;
+		string owner = (await client.SignIn(null)).OwnerKey;
 		_provider.Owner = Guid.NewGuid().ToString();
 		Assert.ThrowsAsync<AuthenticationRequiredException>(() => client.AcquireAccessToken(_provider.Owner));
 		Assert.ThrowsAsync<OwnerMismatchException>(() => client.SignIn(owner));
@@ -137,7 +137,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	[TestCase(false)]
 	public async Task MissingOrDamagedCacheRequiresExplicitRecovery(bool damaged)
 	{
-		string owner = (await Create(Address).SignIn(null)).OwnerId;
+		string owner = (await Create(Address).SignIn(null)).OwnerKey;
 		string file = Directory.GetFiles(
 			_root,
 			"accounts.cache",
@@ -153,7 +153,7 @@ public sealed class AuthenticationAdapterTests : IDisposable
 		AuthenticationAdapter client = Create(Address);
 		Assert.ThrowsAsync<AuthenticationRequiredException>(() => client.AcquireAccessToken(owner));
 		Assert.That(_provider.Prompts, Is.EqualTo(1));
-		Assert.That((await client.SignIn(owner)).OwnerId, Is.EqualTo(owner));
+		Assert.That((await client.SignIn(owner)).OwnerKey, Is.EqualTo(owner));
 		Assert.That(await Create(Address).AcquireAccessToken(owner), Is.EqualTo($"access-{owner}-0"));
 	}
 
@@ -161,11 +161,11 @@ public sealed class AuthenticationAdapterTests : IDisposable
 	public async Task OfflineRefreshDoesNotStartSignInOrDiscardOwner()
 	{
 		_provider.Lifetime = 1;
-		string owner = (await Create(Address).SignIn(null)).OwnerId;
+		string owner = (await Create(Address).SignIn(null)).OwnerKey;
 		_provider.Offline = true;
 		AuthenticationAdapter client = Create(Address);
 		Assert.CatchAsync<HttpRequestException>(() => client.AcquireAccessToken(owner));
-		Assert.That((await client.GetAccounts()).Single().OwnerId, Is.EqualTo(owner));
+		Assert.That((await client.GetAccounts()).Single().OwnerKey, Is.EqualTo(owner));
 		Assert.That(_provider.Prompts, Is.EqualTo(1));
 	}
 

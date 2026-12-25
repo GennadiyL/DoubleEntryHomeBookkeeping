@@ -15,6 +15,7 @@ namespace Business.Models.Entities.Synchronizations;
 public class LocalRegistration : BaseEntity
 {
 	public string LocalDatasetKey { get; set; } = string.Empty;
+	public DateTime Registered { get; set; }
 	public DateTime? SyncDateTime { get; set; }
 	public long SyncRevision { get; set; }
 }

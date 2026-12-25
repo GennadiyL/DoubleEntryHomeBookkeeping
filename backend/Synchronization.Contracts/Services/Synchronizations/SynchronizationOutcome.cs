@@ -16,5 +16,6 @@ public enum SynchronizationOutcome
 	Complete = 1,
 	AuthorizationRequired = 2,
 	Cancelled = 3,
-	Deferred = 4
+	Deferred = 4,
+	Disconnected = 5
 }

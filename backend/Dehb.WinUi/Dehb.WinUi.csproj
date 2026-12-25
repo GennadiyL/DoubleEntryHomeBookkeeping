@@ -83,11 +83,15 @@
         <MakeDir Directories="$(OutDir)Assets" />
         <Copy SourceFiles="Assets\uisettings.json" DestinationFiles="$(OutDir)Assets\uisettings.json"
               Condition="!Exists('$(OutDir)Assets\uisettings.json')" />
+        <Copy SourceFiles="Assets\settings.json" DestinationFiles="$(OutDir)Assets\settings.json"
+              Condition="!Exists('$(OutDir)Assets\settings.json')" />
     </Target>
     <Target Name="CopyUiSettingsToPublish" AfterTargets="Publish">
         <MakeDir Directories="$(PublishDir)Assets" />
         <Copy SourceFiles="Assets\uisettings.json" DestinationFiles="$(PublishDir)Assets\uisettings.json"
               Condition="!Exists('$(PublishDir)Assets\uisettings.json')" />
+        <Copy SourceFiles="Assets\settings.json" DestinationFiles="$(PublishDir)Assets\settings.json"
+              Condition="!Exists('$(PublishDir)Assets\settings.json')" />
     </Target>
     <ItemGroup>
         <WinUiResourceLanguage Include="en-US;uk-UA;pl-PL" />

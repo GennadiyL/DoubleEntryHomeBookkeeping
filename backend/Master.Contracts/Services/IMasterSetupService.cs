@@ -11,6 +11,7 @@ namespace Master.Contracts.Services;
 /// Registration alone never publishes a new snapshot revision.
 /// IMasterService handles Download and Acknowledge after registration.
 /// </summary>
+[Obsolete("Use Master.Contracts.Services.IMasterAdministrationService.")]
 public interface IMasterSetupService
 {
 	/// <summary>

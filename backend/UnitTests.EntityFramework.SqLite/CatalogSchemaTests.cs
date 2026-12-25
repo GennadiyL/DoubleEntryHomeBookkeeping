@@ -584,13 +584,13 @@ public sealed class CatalogSchemaTests
 	[TestCase(true)]
 	public async Task SystemConfig_RoundTripsOptionalCloudIdentity(bool linked)
 	{
-		string? ownerId = linked ? "provider|account-42" : null;
+		string? ownerKey = linked ? "provider|account-42" : null;
 		string? masterKey = linked ? "master-42" : null;
 		using (IServiceScope scope = _provider.CreateScope())
 		{
 			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
 			SystemConfig config = (await unit.SystemConfigRepo.GetAll()).Single();
-			config.OwnerId = ownerId;
+			config.OwnerKey = ownerKey;
 			config.MasterDatasetKey = masterKey;
 			unit.SystemConfigRepo.Update(config);
 			await unit.SaveChanges();
@@ -598,7 +598,7 @@ public sealed class CatalogSchemaTests
 		using IServiceScope verify = _provider.CreateScope();
 		IAppUnitOfWork read = verify.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
 		SystemConfig loaded = (await read.SystemConfigRepo.GetAll()).Single();
-		Assert.That((loaded.OwnerId, loaded.MasterDatasetKey), Is.EqualTo((ownerId, masterKey)));
+		Assert.That((loaded.OwnerKey, loaded.MasterDatasetKey), Is.EqualTo((ownerKey, masterKey)));
 	}
 
 	[Test]

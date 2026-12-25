@@ -16,7 +16,7 @@ namespace Synchronization.Contracts.Services;
 public interface ISynchronizationService
 {
 	/// <summary>
-	/// Synchronizes or resumes pending work through installation and acknowledgement, returning the outcome for the UI.
+	/// Starts a new synchronization attempt with retained batches and any newly captured edits.
 	/// Cancellation stops cooperative local work but cannot undo Master publication or discard durable pending work.
 	/// </summary>
 	public Task<SynchronizeInfo> Synchronize(CancellationToken cancellationToken = default);

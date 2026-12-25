@@ -22,6 +22,9 @@
     <Project Path="DataAccess.Core/DataAccess.Core.csproj" />
   </Folder>
   <Folder Name="/DataAccess/">
+    <Project Path="Administration.DataAccess.Contracts/Administration.DataAccess.Contracts.csproj" />
+    <Project Path="Administration.DataAccess.EntityFramework/Administration.DataAccess.EntityFramework.csproj" />
+    <Project Path="Administration.DataAccess.EntityFramework.AzureSql/Administration.DataAccess.EntityFramework.AzureSql.csproj" />
     <Project Path="DataAccess.Contracts/DataAccess.Contracts.csproj" />
     <Project Path="DataAccess.EntityFramework.SqLite/DataAccess.EntityFramework.SqLite.csproj" />
     <Project Path="DataAccess.EntityFramework/DataAccess.EntityFramework.csproj" />

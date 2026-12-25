@@ -9,6 +9,7 @@ namespace Synchronization.Contracts.Services.Setups;
 /// Both precision values count decimal places and range from zero to four.
 /// They become immutable settings of the new Master.
 /// </summary>
+[Obsolete("Use Synchronization.Contracts.Services.Databases.CreateLocalParam.")]
 public record CreateLocalParam
 {
 	public required string LocalDatasetKey { get; init; }

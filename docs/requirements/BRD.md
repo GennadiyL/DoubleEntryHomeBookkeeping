@@ -1,8 +1,48 @@
 # Business Requirements Document: DoubleEntryHomeBookkeeping
 
-**Current decision — 2026-10-22:** Local copies and registrations never expire because of inactivity. Users may merge pending changes at any time, subject to authorization, schema compatibility and normal merge validation. The former 90-day Local expiry, automatic disposal and replacement workflow are removed. Microsoft Entra External ID manages cloud token lifetimes under BR-005. Earlier expiry decisions in the clarification history are superseded.
+**Current decision (2026-12-25).** A failed or cancelled synchronization leaves a usable Local available for offline work. Sync now always starts a fresh attempt. BR-038 through BR-040 specify batch replay and installation. The registration and cleanup rules in BR-041, BR-032 and BR-045 still apply.
 
 ## Document Control
+
+- Scope approval, 2026-12-24: **BRD 0.262 Approved for Setup / Databases and the related synchronization and cleanup rules.** See Approval for the decision owner, source and boundaries.
+
+- Revision 0.263, 2026-12-25 (Draft) - Record the user's correction to synchronization retry, offline access and installed revision display after the 0.262 approval.
+
+- Revision 0.262, 2026-12-24 (Draft) - Resolve Q-30. Version one uses the existing registration inactivity cleanup for a lost device.
+
+- Revision 0.261, 2026-12-24 (Draft) - Resolve Q-29 and Q-35. Local display names are unique within each installation. The cloud service generates new Master keys and the Create request carries no proposed Master key.
+
+- Revision 0.260, 2026-12-24 (Draft) - Resolve Q-28, Q-33 and Q-34. Show Created and Active Masters with local link information, reclaim abandoned Created Masters after three days of originator inactivity and resume creation with the key returned by the server. Q-35 concerns who generates a new Master key.
+
+- Revision 0.259, 2026-12-24 (Draft) - Record how Local bookkeeping changes establish the edit time used for repeated Create (BC-002).
+
+- Revision 0.258, 2026-12-24 (Draft) - Record approval of the New, Created and Active states. The Master administration record carries OriginatorKey. A newer Local edit time determines whether a repeated Create may replace a Created Master.
+
+- Revision 0.257, 2026-12-24 (Draft) - Specify the cloud Master creation states, same-session and later-session creation retries, and activation by the originating Local. Resolve Q-31 and Q-32 and narrow Q-28 to list visibility.
+
+- Revision 0.256, 2026-12-24 (Draft) - Record client generation of the Master identity and a fresh initial upload after local edits while the first creation response is unknown. The identity of the replacement attempt and the transition to JSON tracking after installation are under review.
+
+- Revision 0.255, 2026-12-24 (Draft) - Clarify how a standalone Local accepts changes before synchronization is enabled (BC-002).
+
+- Revision 0.254, 2026-12-24 (Draft) - Resolve Q-25 through Q-27 for initial upload, Owner access to Delete Master and naming a Local. Record the unresolved first-publication rule separately from the established single-Local test flow.
+
+- Revision 0.253, 2026-12-24 (Draft) - Resolve Q-24 for a Local that was offline when its Master was deleted. See BC-002 and FR-002.
+
+- Revision 0.252, 2026-12-24 (Draft) - Resolve Q-21. Repeat attachment in one installation opens the Local already linked to the selected Owner and Master (BR-001, BC-002 and FR-002).
+
+- Revision 0.251, 2026-12-24 (Draft) - Resolve Q-23 and specify deletion cleanup when the last Local registration is removed (BR-032, BC-009).
+
+- Revision 0.250, 2026-12-24 (Draft) - Record the 90-day registration limit, synchronization-triggered cleanup, and a single best-effort Disconnect notification. This supersedes revision 0.249 on registration inactivity. Q-19 and Q-22 are resolved.
+
+- Revision 0.249, 2026-12-24 (Draft) - Close Q-22. Local registrations retain their no-expiry policy. Q-19 remains open for an explicit Disconnect that never reaches Master.
+
+- Revision 0.248, 2026-12-24 (Draft) - Record snapshot cleanup after synchronization and the day-91 behavior specified for a 90-day registration policy. Q-22 distinguishes registration expiry from snapshot retention.
+
+- Revision 0.247, 2026-12-24 (Draft) - Record the need for Master cleanup when a Local never deregisters. Q-22 reopens the inactivity policy for discussion.
+
+- Revision 0.246, 2026-12-24 (Draft) - Name the Windows panel Databases, define its Local list and record the local outcome of Disconnect. Remote registration cleanup and repeat attachment remain open (Q-19 and Q-21).
+
+- Revision 0.245, 2026-12-24 (Draft) - Record startup, first cloud account selection, Disconnect with pending edits and the Windows panel for Local and Master commands. See BR-002, BR-005, BC-002 and FR-002.
 
 - Revision 0.244, 2026-12-22 (Draft) — The requesting user confirmed cloud account selection per Local, recovery and disconnection in this discussion and requested documentation. See BR-001, BR-005 and BC-002. Current local Setup and prior approval scopes remain unchanged.
 
@@ -71,7 +111,7 @@
 - Controlled revision 0.213, 2026-10-08: requesting user explicitly authorized cleanup of Local default conflict priority, no Currency.Description (CurrencyRate.Description remains), AmountPrecision/RatePrecision for calculation and display, and unrestricted Draft entry count with individually valid entries and mandatory Account. Existing automatic Draft/Confirmed state derivation remains unchanged. Existing ordering and same-Local conflict exceptions are aligned from the previously recorded decisions. This is a draft revision, not full-document approval.
 
 - Artifact: `docs/requirements/BRD.md`; consolidated BRD for core bookkeeping, synchronization and first use.
-- Status: **Draft**; version **0.241**, dated **2026-12-09**. Replaces legacy Draft 0.1 and its accumulated brainstorming updates.
+- Version **0.263**, dated **2026-12-25**. **Draft** amendment to the scoped approval for 0.262.
 - Business owner/approver: requesting user in this conversation (personal name not supplied).
 - Drafting authorization: requesting user, this conversation, 2026-09-27: **“Cool. Work with BRD”**, following the proposal to consolidate core bookkeeping, synchronization and first use with unresolved Administration details marked open.
 - Source status: discovery documents remain Draft. Individual user-confirmed decisions are evidence, not formal document approval. The current instruction authorizes this consolidated draft; no discovery approval is inferred. The requested consolidated scope/location takes precedence over the skill's default per-feature layout and preliminary approval workflow.
@@ -142,7 +182,7 @@ Source: requesting user explicitly accepted portable settings beside the executa
 
 The owner records personal finances using strict double-entry bookkeeping, works offline on registered devices and synchronizes through a cloud master. Version one serves the requesting user on Android and Windows desktop, with complete local copies. Current Setup covers Windows UI and local Master testing; separate installations may create or join different Master datasets. Azure Setup is next-iteration scope.
 
-Current local Setup requires no internet or Login/Password. Remote Setup belongs to the next iteration. Ordinary local use requires neither internet nor sign-in. Pending synchronization recovery is an explicit access exception. Active transactions balance exactly after per-entry APr rounding; unbalanced drafts do not affect calculations.
+Current local Setup requires no internet or Login/Password. Remote Setup belongs to the next iteration. Ordinary local use requires neither internet nor sign-in. Active transactions balance exactly after per-entry APr rounding; unbalanced drafts do not affect calculations.
 
 Version-one business decisions are consolidated below. Backup/restore and credential changes/recovery are version-two scope. This review version presents acceptance criteria for approval; technical mechanisms remain for the TRD.
 
@@ -199,6 +239,7 @@ Further discussion is limited to concrete Business integration gaps or contradic
 ### In Scope
 
 - Current local test Setup only: create a Master or connect an independent client installation to a selected Master; one associated LocalDb per installation, with multiple Masters allowed in the testing root (user decisions 2026-12-09).
+- Redesigned Windows Setup supports multiple Locals per installation. The user can work in a standalone Local offline and later create a cloud Master from it (BC-002).
 - Android and Windows desktop, ordinary offline use without sign-in (S/F).
 - Six hierarchies, including ReportGroup for saved reports, accounts, classifications, currencies and rates (C/U).
 - Manual transactions, incomplete or unbalanced drafts, duplication, transaction templates, group merging (C).
@@ -207,7 +248,7 @@ Further discussion is limited to concrete Business integration gaps or contradic
 
 ### Out of Scope
 
-- Collaborative ownership of a master dataset; standalone offline-created books linked to cloud later (S, rejected).
+- Collaborative ownership of a Master dataset (S, rejected).
 - Unrequested automatic balancing adjustments, tolerance-based balance acceptance, field-level conflict merging, interactive per-conflict decisions (C/S, rejected).
 - Account/Account Group report filters, drill-through and separate positive/negative subtotals (C, excluded).
 - Future work is listed under Deferred Requirements. Backup/restore is deferred to version two; Azure-side-only backup/restore is the proposed direction.
@@ -215,8 +256,8 @@ Further discussion is limited to concrete Business integration gaps or contradic
 ## Current and Target Business Process
 
 - Current process: not documented; product is defined from the owner's stated needs.
-- Target: open existing local bookkeeping offline or complete Setup against the selected Master; organize data; record balanced activity or save incomplete or unbalanced drafts; reuse templates; calculate reports; synchronize when requested/configured; complete required recovery/replacement before accessing affected data.
-- **Open/editing mode** uses a readable existing LocalDb offline. **Setup mode** applies when LocalDb is missing or critically corrupted. Local Setup lists Master Ids and offers Create / Connect / Exit without authentication; access errors use Retry / Exit instead. Schema upgrades are future scope.
+- Target: open existing local bookkeeping offline or complete Setup against the selected Master; organize data; record balanced activity or save incomplete or unbalanced drafts; reuse templates; calculate reports; synchronize when requested/configured; continue offline after an interrupted synchronization.
+- In the single-Local test flow, **open/editing mode** uses a readable existing LocalDb offline. **Setup mode** applies when LocalDb is missing or critically corrupted. Local Setup lists Master Ids and offers Create / Connect / Exit without authentication; access errors use Retry / Exit instead. Schema upgrades are future scope.
 - Current Setup behavior is defined by BR-001–004 and BC-001/002. Q-13–Q-16 distinguish current local behavior from future remote authentication/network behavior. Registration retry mechanics remain TRD work.
 
 ## Business Rules
@@ -225,11 +266,11 @@ Further discussion is limited to concrete Business integration gaps or contradic
 
 | ID | Rule | Source | Related IDs |
 | --- | --- | --- | --- |
-| BR-001 | One owner per Master dataset; multiple Masters may exist. Current local test Setup associates one LocalDb with each installation. Cloud Setup allows multiple Local databases and Owners per installation, with one database open at a time. An Owner can use several installations and own several Masters. Each linked Local has one Owner, one Master and its own registration. Independent installations on the same computer may run simultaneously and create a Master or connect to a selected existing Master. Reinstallation and Setup after corruption register a new Local copy; old registrations do not expire through inactivity. No direct device-to-device synchronization. | User Setup decisions 2026-12-09; S Ownership | BC-001, BC-002; FR-001, FR-002 |
-| BR-002 | At startup, check that LocalDb exists, opens and exposes required configuration including MasterId; do not scan all bookkeeping data. Missing or critically corrupted LocalDb opens Setup. A valid existing LocalDb opens ordinary offline use, subject to synchronization recovery restrictions. File-lock/permission errors show Retry / Exit without Setup. An incompatible schema blocks startup. Show a message, preserve LocalDb and do not enter Setup. Update is deferred. Single-instance activation is scoped to the installation folder. | User Setup decisions 2026-12-12 | BC-001, BC-002; FR-001, FR-002 |
-| BR-003 | Current local Setup lists Master Ids and offers Create / Connect / Exit without credentials. Connect requires selection and checks Master usability. If the selected Master has an incompatible schema, ask the user to update the application and return to the Master list. Create is allowed even when other Masters exist; it opens a separate creation popup requiring base currency and precisions under BR-017. Back/X/Esc reopen the list; creation fields reset on reopening. Root-access failures show Retry / Exit and disable Create/Connect; no Refresh command. Failure before LocalDb installation returns to Setup for a user-selected Create or Connect, without automatic retry. Acknowledgement failure after installation preserves LocalDb and uses synchronization recovery without Setup or new registration. Failed creation removes only its incomplete Master folder; cleanup failure also reports its path. If registration or download fails after successful Master creation, preserve that Master and reopen Setup without preselecting a Master. The user chooses manually. Complete setup only after obtaining a usable registered LocalDb. After corruption, replace/delete the damaged file only after successfully obtaining its replacement, without backup. Progress/cancellation and initial content follow the Setup section and BR-004. | User Setup decisions 2026-12-13 | BC-001, BC-002; FR-001, FR-002 |
+| BR-001 | One owner per Master dataset; multiple Masters may exist. Current local test Setup associates one LocalDb with each installation. Cloud Setup allows multiple Local databases and Owners per installation, with one database open at a time. An Owner can use several installations and own several Masters. Each linked Local has one Owner, one Master and its own registration. In redesigned Setup, Attach creates a Local and registration only if this installation has no Local linked to the selected OwnerId and MasterDatasetKey. Independent installations on the same computer may run simultaneously and create a Master or connect to a selected existing Master. Reinstallation and Setup after corruption register a new Local copy; old registrations follow the retirement rules in BR-041 and BC-002. No direct device-to-device synchronization. | User Setup decisions 2026-12-09; S Ownership | BC-001, BC-002; FR-001, FR-002 |
+| BR-002 | For redesigned Setup, reopen the last used Local in this installation. At first launch or if that Local is unavailable, offer Local selection. Preserve the affected database and apply its access and compatibility rules before granting access to it. For the single-Local test flow, at startup, check that LocalDb exists, opens and exposes required configuration including MasterId; do not scan all bookkeeping data. Missing or critically corrupted LocalDb opens Setup. A valid existing LocalDb opens ordinary offline use. File-lock/permission errors show Retry / Exit without Setup. An incompatible schema blocks startup. Show a message, preserve LocalDb and do not enter Setup. Update is deferred. Single-instance activation is scoped to the installation folder. | User Setup decisions 2026-12-12 | BC-001, BC-002; FR-001, FR-002 |
+| BR-003 | Current local Setup lists Master Ids and offers Create / Connect / Exit without credentials. Connect requires selection and checks Master usability. If the selected Master has an incompatible schema, ask the user to update the application and return to the Master list. Create is allowed even when other Masters exist; it opens a separate creation popup requiring base currency and precisions under BR-017. Back/X/Esc reopen the list; creation fields reset on reopening. Root-access failures show Retry / Exit and disable Create/Connect; no Refresh command. Failure before LocalDb installation returns to Setup for a user-selected Create or Connect, without automatic retry. Acknowledgement failure after installation preserves LocalDb and allows ordinary work and a later synchronization without Setup or new registration. Failed creation removes only its incomplete Master folder; cleanup failure also reports its path. If registration or download fails after successful Master creation, preserve that Master and reopen Setup without preselecting a Master. The user chooses manually. Complete setup only after obtaining a usable registered LocalDb. After corruption, replace/delete the damaged file only after successfully obtaining its replacement, without backup. Progress/cancellation and initial content follow the Setup section and BR-004. | User Setup decisions 2026-12-13 | BC-001, BC-002; FR-001, FR-002 |
 | BR-004 | Initial content: six required roots, selected base currency at rate 1, and one account initially named Rebalancing in the Account root group using base currency; no transactions. The permanent fixed-identity account is used for balancing and cannot be deleted. Other currencies added later. Base currency is immutable. | F Initial content; C Currency; U ReportGroup clarification 2026-10-05 | BC-001; FR-001 |
-| BR-005 | Local work requires no account. Cloud v1 selects the account by the Local being synchronized. Several Locals can share an account. No Sign Out action or local database password is planned for v1. Cloud v1 uses Microsoft Entra External ID with verified email and Email OTP only. Microsoft controls session and token lifetimes. DEHB imposes no fixed 90-day sign-in schedule and issues no synchronization token or per-Local secret. For every protected cloud operation identify the authenticated Owner and check the applicable entitlement. Only that Owner may access an existing Master. For registered copies require an active Local registration belonging to that Master. Reject cross-Owner access even when a modified client supplies valid identifiers. A Local key identifies a registration and does not prove which device sent a request. The Owner accepts the risk that impersonating another registration within the same Master can affect shared data. On authentication failure or cancellation, preserve Local data, registration and pending work. Require the original Owner before resuming synchronization. A network failure alone does not revoke access. Configure the Master URL in a local configuration file; version one has no UI editor for that address. Read this URL at startup; configuration-file changes require an application restart. If the URL is missing or invalid, show a configuration error when synchronization is requested; existing local work remains available subject to the normal recovery rules. Require HTTPS for remote Master connections, allowing HTTP only for localhost development. Never send a cached access token to a different Master address. Changing the Master address requires login again while preserving the local database and pending changes. After reauthorization to a different server address, verify that the server MasterDatasetKey matches the existing Local copy. A matching email alone does not permit merging into another dataset. Each local copy contains complete business data. Configuration has two scopes: System settings synchronize with master; Local settings do not synchronize and survive local-copy replacement. AmountPrecision and RatePrecision belong to System and govern calculation and display; no separate display-precision setting exists. `DefaultAccountName`, the Add currency naming option, sync trigger and conflict priority belong to Local. | User-confirmed cloud v1 and existing configuration rules | BC-002, BC-009–BC-011; FR-002, FR-009–FR-011 |
+| BR-005 | Local work requires no account. When the user first enables synchronization for an unlinked Local, show the saved accounts first and offer sign-in with another account. Require explicit selection even with one saved account. A linked Local uses its original Owner for synchronization. Several Locals can share an account. No Sign Out action or local database password is planned for v1. Cloud v1 uses Microsoft Entra External ID with verified email and Email OTP only. Microsoft controls session and token lifetimes. DEHB imposes no fixed 90-day sign-in schedule and issues no synchronization token or per-Local secret. For every protected cloud operation identify the authenticated Owner and check the applicable entitlement. Only that Owner may access an existing Master. For registered copies require an active Local registration belonging to that Master. Reject cross-Owner access even when a modified client supplies valid identifiers. A Local key identifies a registration and does not prove which device sent a request. The Owner accepts the risk that impersonating another registration within the same Master can affect shared data. On authentication failure or cancellation, preserve Local data, registration and pending work. Require the original Owner before resuming synchronization. A network failure alone does not revoke access. Configure the Master URL in a local configuration file; version one has no UI editor for that address. Read this URL at startup; configuration-file changes require an application restart. If the URL is missing or invalid, show a configuration error when synchronization is requested; existing local work remains available. Require HTTPS for remote Master connections, allowing HTTP only for localhost development. Never send a cached access token to a different Master address. Changing the Master address requires login again while preserving the local database and pending changes. After reauthorization to a different server address, verify that the server MasterDatasetKey matches the existing Local copy. A matching email alone does not permit merging into another dataset. Each local copy contains complete business data. Configuration has two scopes: System settings synchronize with master; Local settings do not synchronize and survive local-copy replacement. AmountPrecision and RatePrecision belong to System and govern calculation and display; no separate display-precision setting exists. `DefaultAccountName`, the Add currency naming option, sync trigger and conflict priority belong to Local. | User-confirmed cloud v1 and existing configuration rules | BC-002, BC-009–BC-011; FR-002, FR-009–FR-011 |
 
 ### Organization, accounts, currency and accounting
 
@@ -328,19 +369,20 @@ Consolidated user decisions through 2026-12-07, reconciled on 2026-12-08 against
 | BR-029 | Synchronize all business data including drafts/saved reports and System configuration bidirectionally; exclude Local configuration. Whole entity content is selected; transactions/templates include all entries, with no field/entry merge. Catalog ordering is synchronized separately: locally flagged Order changes win independently of content priority. One-sided content changes propagate regardless of priority. Both-sided content changes use Local/Master priority even if values match, except that an incoming change from the Local that produced the current accepted entity revision wins over that Local's earlier change. Business validity still overrides priority. Default Local; preference is local. | S Scope/Priority; U clarifications | BC-009; FR-009 |
 | BR-030 | Business validity overrides priority. Restore required accounts/currencies/groups/ancestor chains. Preserve account currency immutability, references, accounting and hierarchy rules. Resolve silently where valid; report corrections. If no valid resolution exists, explain issue/remedy and record diagnostics. Combined-case mechanics are TRD analysis under these rules (Q-11). | S Priority/Dependencies | BC-009, BC-012; FR-009, FR-012 |
 | BR-031 | Same-ISO currencies merge into one, remapping account use; differing values follow priority. Same currency/date rates resolve by priority. Distinct conflicting unique names remain separate: retain preferred name, repeatedly suffix other `_1`. Correct hierarchy cycles preserving preferred valid hierarchy; report. | S Uniqueness | BC-009; FR-009 |
-| BR-032 | For deletion cleanup, exclude registrations until their first acknowledgement (user decision 2026-12-12). Every copy that has completed its first acknowledgement must acknowledge the deletion before permanent removal. Skip deletion cleanup if no Local has completed its first acknowledgement. Inactive copies that have previously acknowledged remain included, and inactivity alone never permits registration removal or deletion-marker cleanup. Local deletion permanent after successful confirming sync. Failed/cancelled attempts retain pending deletions, subject to recovery. | S Deletion | BC-009–BC-011; FR-009–FR-011 |
+| BR-032 | On synchronization from any Local, Master removes its expired registrations under BR-041 before evaluating deletion markers. If no registrations remain, Master permanently removes all remaining soft-deleted records in the same cleanup. If registrations remain and none has completed a first acknowledgement, retain all deletion markers. Otherwise, permanently remove each soft-deleted record once every remaining Local that has completed a first acknowledgement has acknowledged its deletion revision or later. Local deletion becomes permanent after successful confirming sync. Failed or cancelled attempts retain pending deletions until verified installation. | S Deletion and user decisions 2026-12-12/24 | BC-009, BC-010, FR-009, FR-010 |
 | BR-033 | Delete-versus-edit follows priority only if business rules allow. Restore protected dependencies regardless of priority. If master merged/deleted a group but offline copy added an item there, restore group and keep new item there; report restoration. | S Deletion | BC-009; FR-009 |
-| BR-034 | Exactly one trigger: manual only (default), on start, on exit. Saving a changed trigger does not start synchronization immediately; on start applies at the next launch and on exit at the next actual exit. Sync button always available. The manual action is labeled Sync now when Ready and Retry recovery when Recovery required. Both open the same modal progress popup showing the current stage, including waiting for the server, with Cancel. Cancel, Esc or the popup X requests cancellation; keep the popup open until the service finishes handling cancellation, then close it. No editing during sync or waiting. One sync per master at a time; inform waiting user, allow Cancel, no queue-wait limit. | S Triggers; U UI clarification 2026-10-05 | BC-009; FR-009 |
-| BR-035 | General connectivity rule: user-initiated network actions may start on any available internet connection; automatic network actions require Wi-Fi to start. Remote initial setup is manual, so Wi-Fi or mobile data is allowed; current local Setup needs no network; the same applies to manual sync, recovery and Download. Retain the previously agreed behavior that automatic sync/recovery started on Wi-Fi may continue over mobile after Wi-Fi loss. After automatic startup synchronization, proceed to Ledger only when business access is allowed, after closing any required result popup under BR-043. Startup failure/cancellation permits ordinary offline work except pending recovery. Failed/cancelled automatic exit sync shows the latest-result summary with Retry / Exit / Cancel exit. Retry starts synchronization or required recovery again; Exit closes the app; Cancel exit cancels the exit request and keeps the app open. Pending recovery continues to block business access. Closure retains unsynced work without an inactivity deadline. No later-Wi-Fi automatic retry agreed. | S Triggers; U general rule 2026-09-27 and UI clarification 2026-10-05 | BC-001, BC-002, BC-009–BC-011; FR-001, FR-002, FR-009–FR-011 |
+| BR-034 | Exactly one trigger: manual only (default), on start, on exit. Saving a changed trigger does not start synchronization immediately; on start applies at the next launch and on exit at the next actual exit. Sync button always available. The sole manual action for a linked Local is Sync now. It opens the same modal progress popup showing the current stage, including waiting for the server, with Cancel. Cancel, Esc or the popup X requests cancellation; keep the popup open until the service finishes handling cancellation, then close it. No editing during sync or waiting. One sync per master at a time; inform waiting user, allow Cancel, no queue-wait limit. | S Triggers; U UI clarification 2026-10-05 | BC-009; FR-009 |
+| BR-035 | General connectivity rule: user-initiated network actions may start on any available internet connection; automatic network actions require Wi-Fi to start. Remote initial setup is manual, so Wi-Fi or mobile data is allowed; current local Setup needs no network; the same applies to manual sync and Download. Retain the previously agreed behavior that automatic sync started on Wi-Fi may continue over mobile after Wi-Fi loss. After automatic startup synchronization, proceed to Ledger only when business access is allowed, after closing any required result popup under BR-043. Startup failure/cancellation permits ordinary offline work. Failed/cancelled automatic exit sync shows the latest-result summary with Retry / Exit / Cancel exit. Retry starts synchronization again; Exit closes the app; Cancel exit cancels the exit request and keeps the app open. Closure retains unsynced work without an inactivity deadline. No later-Wi-Fi automatic retry agreed. | S Triggers; U general rule 2026-09-27 and UI clarification 2026-10-05 | BC-001, BC-002, BC-009–BC-011; FR-001, FR-002, FR-009–FR-011 |
 | BR-036 | Stop after 30 seconds communication inactivity, not total duration. Incoming data/still-working responses reset timer. Healthy queue wait unlimited. Cancel/timeout obey pre/post-publication rules. | S Timeout | BC-009, BC-010; FR-009, FR-010 |
-| BR-037 | Skip business transfer only when neither side changed since last completed sync. Changed master data downloads even with no local changes. Successful no-change sync records acknowledgement without starting or renewing an expiry period. | S No changes | BC-009; FR-009 |
-| BR-038 | Before master publication, failed attempts preserve original business data and outgoing local changes. After publication, local failure does not undo master results. Resolve uncertain outcome before replay/discard of outgoing changes; never apply same batch twice. If unreachable, preserve pending state without claiming success/rollback. | S Recovery | BC-010; FR-010 |
-| BR-039 | Recovery obtains latest published master including later device changes, not original interrupted result. Block all local business access/viewing/reports while pending. Attempt on startup regardless of trigger, subject to Android Wi-Fi rule; manual recovery available. Failure/cancellation leaves access blocked. | S Recovery | BC-010; FR-010 |
-| BR-040 | Confirm receipt of revision actually installed; repeat lost confirmation without duplicate business application. Interrupted downloads restart from beginning. Do not discard possibly unreceived outgoing changes while outcome uncertain. | S Recovery | BC-010; FR-010 |
-| BR-041 | Local copies and registrations have no inactivity expiration. Users may merge at any time after authorization and schema validation; preserve pending changes regardless of elapsed time. | User decision 2026-10-22 | BC-009, BC-010; FR-009, FR-010 |
-| BR-042 | Retired 2026-10-22: expiry-triggered disposal and replacement are removed. Inactivity must not delete Local data or force a new registration/download. | User decision 2026-10-22 | Former BC-011 / FR-011 retired |
+| BR-037 | Skip business transfer only when neither side changed since last completed sync. Changed master data downloads even with no local changes. Successful no-change sync records acknowledgement and counts as activity under BR-041. | S No changes | BC-009; FR-009 |
+| BR-038 | Each synchronization starts from the current saved Local. Preserve unconfirmed batches in order with their original keys and content. Append newly captured changes and submit the full pending sequence. Master skips identical batches already applied for this registration, rejects changed content under a reused key and applies each new batch once. | User decision 2026-12-25 | BC-010, FR-010 |
+| BR-039 | After an attempt ends, allow viewing, editing and reports on the usable Local, including after failure, cancellation or loss of the server response. Keep unsent work across restart. The next manual or configured synchronization starts the ordinary flow from the beginning. A definitive registration removal or Master deletion follows BR-041. | User decision 2026-12-25 | BC-010, FR-010 |
+| BR-040 | Before installing a snapshot, verify that it covers all submitted batches. Preserve the current Local and pending changes if installation fails. A successful installation replaces the Local with the verified snapshot and clears outgoing batches. Acknowledge the installed revision. A lost acknowledgement leaves the new Local usable. The next synchronization confirms the revision then installed. | User decision 2026-12-25 | BC-010, FR-010 |
+| BR-041 | At registration, tell the user that more than 90 days without synchronization ends the registration. Master checks inactivity on synchronization requests for the authorized Master, before applying changes or renewing the requesting registration. A registration remains valid at exactly 90 elapsed days. Master removes registrations older than that limit, including the caller's if expired. For an expired or previously removed registration, return a definitive registration error without applying its changes. On that response the Local automatically disconnects and keeps its database and pending edits for standalone use. A connection or authentication error alone preserves the link under BR-005. | Requesting user, 2026-12-24 | BC-002, BC-009, BC-010, FR-002, FR-009, FR-010 |
+| BR-042 | Expiry-triggered disposal and replacement of the Local database were retired in 2026. Registration expiry under BR-041 preserves local data and does not force a new registration or download. | User decisions 2026-10-22 and 2026-12-24 | BC-002, BC-009, former BC-011 and FR-011 |
 | BR-043 | Latest result opens a read-only modal popup for the latest sync report, with a Save to file button exporting the displayed summary to a TXT file. After a manual synchronization attempt ends, close progress and automatically open this summary for success, failure or cancellation. For automatic startup synchronization, show the summary after failure or cancellation, or if conflicts or corrections occurred; routine success proceeds to Ledger under BR-035. After successful automatic exit synchronization, routine success closes the app; if conflicts or corrections occurred, show the summary with Save to file available, and closing the summary completes exit. After failed or cancelled automatic exit synchronization, show this summary with Retry / Exit / Cancel exit under BR-035. Keep only latest attempt until app closes, including recovery. Show conflicts/corrections/errors and received local changes by type and created/updated/deleted counts; omit zeros/uploads. Write detailed diagnostic logs for critical unresolved failures to a log folder. Retain logs for 7 days, then automatically clean them up. Exact platform-specific folder paths belong to technical design. No Share/Export diagnostic logs action has been selected. Q-12 is resolved at business level. | S Report; U clarifications | BC-012; FR-012 |
 | BR-044 | First release supports favorite flags on currencies, groups and grouped elements (accounts, categories, correspondents, projects, templates, reports), with user filtering by favorites. IsFavorite defaults to false for newly created items. Favorite changes synchronize as ordinary entity content and use configured conflict priority. All six root groups always have IsFavorite = false and cannot be marked as favorites. Favorites filtering retains non-favorite ancestor groups, including the root when needed, only as navigation paths to favorite descendants. Ancestors remain non-favorites; showing a navigation path does not change any favorite flags. Opening a favorite group with the filter active still shows only favorite descendants and necessary ancestor navigation paths; it does not reveal all children. Favorite status does not cascade to descendants. | U clarification 2026-09-28 | BC-003/004/006/008/009; FR-003/004/006/008/009 |
+| BR-045 | After every synchronization from any Local, run cleanup for that Master, including a synchronization with no business changes. Remove obsolete database snapshots. Preserve the currently published revision and any revision still needed by an ongoing publication or download. A Local's last acknowledged revision alone does not require retaining the intervening snapshots. BR-032 separately governs deletion markers. | Requesting user, 2026-12-24 and existing Download behavior | BC-009, FR-009 |
 
 ## Main Navigation
 
@@ -350,7 +392,7 @@ Confirmed by the requesting user in this chat, 2026-10-04. The left navigation p
 | --- | --- |
 | Daily work | Ledger, Reports |
 | Catalogs | Accounts, Correspondents, Categories, Projects, Templates, Currencies |
-| Application | Synchronization, Settings, Help, Exit |
+| Application | Databases, Settings, Help, Exit |
 
 Accounts and Templates belong to Catalogs. Selecting a currency shows its exchange rates within the Currencies screen. These navigation choices organize existing capabilities; they do not change bookkeeping rules. Related capabilities: BC-003–BC-009 and BC-012. Help uses a PDF with pictures, to be written later, with modal Help/About dialogs and offline guide access under Help and About.
 
@@ -377,14 +419,14 @@ Current Setup decisions — 2026-12-09. These override conflicting earlier Setup
 - If registration succeeds but obtaining LocalDb fails, return to Setup. The user chooses whether to connect to an available Master or create a new one; do not force automatic continuation with the previous selection. Preserve any successfully created Master. A same-session retry for the same Master after a failed or cancelled Download reuses the registration identity as specified in the TRD.
 - When critical LocalDb corruption triggers Setup, show only a message that the local database is corrupted and continuing is impossible, together with the existing-Master list and the option to create a new Master. The proposed additional warning about replacement and lost unsynchronized changes was not selected. This wording does not change the confirmed replacement/deletion behavior below.
 - After successful acquisition of the replacement LocalDb, delete the damaged LocalDb rather than retaining a backup. This records the user's selection of deletion from the previously offered replace-after-success option; no earlier deletion is authorized. Unsynchronized content from the damaged file is not preserved by this replacement.
-- Setup after corruption registers a new Local copy, including when the same Master is selected. It does not reuse the damaged copy's Local registration. The existing no-inactivity-expiry rule for old registrations remains unchanged.
+- Setup after corruption registers a new Local copy, including when the same Master is selected. It does not reuse the damaged copy's Local registration. The previous registration is subject to BR-041.
 - LocalDb access-error handling and Master-root errors were confirmed by the user on 2026-12-09. Manual list Refresh was subsequently rejected. The earlier unanswered proposal to allow ordinary Download to discard potentially unsynchronized changes was not accepted; corruption recovery is the separate Setup flow above.
 
 - Selecting Create in the local Master list closes that Setup popup and opens a separate creation popup with the currency/precision fields and Create / Back buttons (user correction, 2026-12-09). Creation starts only when Create is submitted with valid required input. Before an operation starts, Back, X and Esc close the creation popup and reopen the Master list without exiting the application. Reopening creation resets its fields to initial defaults; do not retain previously entered creation settings. This replaces the earlier same-dialog creation step and input-retention behavior for this navigation. Running-operation cancellation remains governed separately.
 - New-Master creation requires a base-currency picker and amount/rate precision combos. Base currency is initially unselected and must be explicitly chosen. Each precision combo offers 0 through 4 inclusive; defaults are amount precision 2 and rate precision 4 under BR-017. Existing-Master attachment uses downloaded System configuration.
 - If the result of a creation attempt is unknown, resolve that specific attempt before retrying it to avoid duplicate creation. Do not equate the existence of another Master with success of the attempted creation; retry identity and resolution belong to TRD.
 - Creation/attachment uses a modal progress popup showing the current stage and Cancel. Setup stays blocked while the operation runs; cancellation keeps progress open until the service handles the request.
-- If a setup attempt fails or ends cancelled before LocalDb installation, return to the Master-list Setup. After successful installation, acknowledgement failure preserves LocalDb and uses existing synchronization recovery; do not reopen Setup or register another Local. Show an error for failure; retries remain manual. Preserve a successfully created Master, while allowing the user to select Connect or Create. Reopening creation uses initial field defaults.
+- If a setup attempt fails or ends cancelled before LocalDb installation, return to the Master-list Setup. After successful installation, acknowledgement failure preserves LocalDb and allows offline use and ordinary synchronization; do not reopen Setup or register another Local. Show an error for failure; retries remain manual. Preserve a successfully created Master, while allowing the user to select Connect or Create. Reopening creation uses initial field defaults.
 - When no operation is running, Exit or the setup dialog X closes the application. Successful setup closes the setup dialog and opens Ledger.
 
 ### Deferred to next version — application and schema upgrades
@@ -397,7 +439,7 @@ Update is future functionality within Setup in the Synchronization client module
 - After consent, send all pending Local changes to Master, obtain the new-schema database as a separate candidate without replacing the active LocalDb, update the application, and only then activate the candidate with a compatible application. Preserve the original LocalDb and recoverable synchronization state until safe activation; retries must not apply changes twice.
 - Acknowledge only after successful candidate activation, explicitly confirmed by the user. Downloading/staging the candidate is not installation and is not acknowledged as such.
 - Block user editing/actions at the UI level during the upgrade flow, as during synchronization, through update and activation. No additional Business-layer locking requirement is inferred from this UI decision.
-- If the user declines updating, cancel synchronization and permit continued offline use of the existing LocalDb, subject to existing recovery restrictions.
+- If the user declines updating, cancel synchronization and permit continued offline use of the existing LocalDb.
 - Deployment order: Master is updated first. An older Master relative to its clients is a delivery defect, not an intended supported upgrade sequence. No automatic downgrade is selected.
 - User design input: Master supports historical JSON versions using version-specific converters; a factory accepts the database schema version and selects the required converter. The earlier plugin-system idea remains technical input, not a requirement for dynamic plugin loading. Scope of historical support, converter interfaces, unknown-version handling and the relation between SchemaVersion and JSON FormatVersion remain for future TRD. Master cannot be presumed to interpret unknown future JSON semantics.
 - User design input: maintain an explicit mapping from application major/minor to database schema version. Illustrative mapping: 1.3 -> 4; 1.4 -> 5; 1.5 -> 6; 2.0 -> 7; 2.1 -> 8; 3.0 -> 9. These are examples, not current production version assignments. Earlier numbering idea: the next application component identifies features without schema changes and the last identifies the build.
@@ -454,17 +496,21 @@ Confirmed by the requesting user in this chat, 2026-10-05; related capabilities 
 - Navigating away or exiting with unsaved Settings changes opens a modal Save / Discard / Cancel choice. Save persists the changes and then continues the requested navigation or exit; Discard restores the saved values and continues; Cancel leaves Settings open with the pending values.
 - If saving Settings fails, keep Settings open with the entered values and an error message. Previously saved settings remain unchanged. If Save was requested while navigating away or exiting, do not continue that action after the failure.
 
-### Synchronization — screen and dialogs
+### Databases panel and synchronization dialogs
 
 Confirmed by the requesting user in this chat, 2026-10-05; related capabilities BC-009–BC-012 and requirements FR-009–FR-012, under BR-034 and BR-038–BR-043.
 
-- The Synchronization screen shows Current status, the last successful synchronization date/time, a synchronization/recovery action and Latest result. Current status uses Ready for ordinary local use or Recovery required for pending recovery under BR-038–BR-040. Label the action Sync now when Ready and Retry recovery when Recovery required.
-- Sync now and Retry recovery use the same modal progress popup showing the current stage, including waiting for the server, with Cancel. Cancel, Esc or the popup X requests cancellation; the popup stays open until the service finishes handling cancellation, then closes. Editing remains blocked during waiting, synchronization and cancellation handling under BR-034; existing cancellation/recovery rules remain applicable.
+- In the redesigned Windows main window, Databases occupies the previous Synchronization position in the left navigation. It groups Local selection, synchronization and Master commands, including connection, Disconnect and Delete Master.
+- The table lists every other Local available to open in this installation, including standalone Locals and those linked to different Owners or Masters. Each row shows the Local name and, for a linked Local, the associated account when available. Select a row and choose Open to switch to that Local.
+- The user enters the Local display name during Create Local or first Attach. Require a name unique among all Locals in this installation, including those linked to different Owners and standalone Locals. The same name can be used in a different installation. Databases uses that name for the copy in this installation. A standalone Local has a name before any Master registration exists. Opening an already linked copy uses its existing name.
+- List both Created and Active Masters for the selected Owner. Show each Master's state and whether a Local in this installation is already linked to it. For a match, show the Local name and offer `Open <Local name>`, preserving its data and unsynchronized edits. Offer `Attach` for an Active Master with no matching Local. A Created Master remains visible to another installation with Attach unavailable.
+- For a linked Local, show the installed snapshot revision, Sync now and Latest result. The revision is available offline.
+- Sync now opens a modal progress popup showing the current stage, including waiting for the server, with Cancel. Cancel, Esc or the popup X requests cancellation; the popup stays open until the service finishes handling cancellation, then closes. Editing remains blocked during waiting, synchronization and cancellation handling under BR-034; existing cancellation rules remain applicable.
 - Latest result opens a read-only modal summary of received additions/updates/deletions by entity type, plus conflicts, corrections and errors. Omit zero counts under BR-043. Include a Save to file button that saves the displayed synchronization summary to a TXT file.
 - After a manual synchronization attempt ends, close the progress popup and automatically open the latest-result summary for success, failure or cancellation.
-- After automatic startup synchronization, routine success opens Ledger. Failure, cancellation, conflicts or corrections show the latest-result summary first; after its closure, open Ledger only when business access is allowed under BR-039/041.
+- After automatic startup synchronization, routine success opens Ledger. Failure, cancellation, conflicts or corrections show the latest-result summary first; after its closure, open Ledger for the usable Local.
 - After successful automatic exit synchronization, routine success closes the app. If conflicts or corrections occurred, show the latest-result summary first with Save to file available; closing this summary completes exit.
-- After failed or cancelled automatic exit synchronization, show the latest-result summary with Retry / Exit / Cancel exit and Save to file. Retry starts synchronization or required recovery again; Exit closes the app; Cancel exit keeps the app open. Pending recovery still blocks business access; retained unsynced work has no inactivity deadline.
+- After failed or cancelled automatic exit synchronization, show the latest-result summary with Retry / Exit / Cancel exit and Save to file. Retry starts synchronization again; Exit closes the app; Cancel exit keeps the app open. Retained unsynced work has no inactivity deadline.
 - Inactivity never removes the Local copy, discards pending changes or requires a replacement download.
 
 ### Reports — main screen
@@ -773,13 +819,34 @@ Delivery scope follows the current Scope section: local Setup is current; Azure 
 
 ### BC-002 — Open LocalDb or connect an installation to a Master
 
-**Cloud Setup target (2026-12-22, BR-001, BR-005, FR-002).** The following scenarios supplement the current local test flow below.
+**Redesigned Setup target (2026-12-24, BR-001, BR-002, BR-005, FR-002).** The following scenarios supplement the current local test flow below.
 
-- ROLE-001 can create or open a standalone Local offline. Cloud discovery lists only the selected Owner's Masters. The user can attach to an existing Master or create one from a standalone Local. Neither opening a Local nor switching between Locals requires cloud sign-in.
+- ROLE-001 can create or open a standalone Local offline. Before the first upload begins, a standalone Local accepts saved bookkeeping changes locally. Its current data provide the starting state if the user later enables synchronization. Cloud discovery lists only the selected Owner's Masters. The user can attach to an existing Master or create one from a standalone Local. Neither opening a Local nor switching between Locals requires cloud sign-in.
+- The cloud service generates MasterDatasetKey when it creates a new Master. Initial and repeat Create requests carry the originating LocalDatasetKey and omit MasterDatasetKey, including after an application restart. The client uses the MasterDatasetKey returned by the service for Download and records it as the Local link on successful installation. The originating LocalDatasetKey persists across sessions. A failed or cancelled creation before successful local installation leaves the Local standalone. It accepts edits locally without outgoing JSON batches. On a new attempt use the current Local contents. A late response or download from an earlier attempt must not replace newer local edits. See the initial creation flow below.
+- Given Personal open under Owner A, Family linked to Owner B and Travel standalone in this installation, Databases offers both Family and Travel. Travel has no account. Selecting Family and choosing Open makes it the Local reopened on the next launch. Given two saved accounts and an unlinked Local, enabling synchronization shows both and the option to sign in with another account. A sole saved account still requires selection before creating the Master.
+- Given Personal already linked to the selected Owner and Master with an unsynchronized transaction, the Master list offers `Open Personal`. Opening it retains the transaction and its registration. In a separate installation with no matching Local, the same Master is visible while Created. When Active, it offers `Attach` and successful attachment creates a new Local and registration there.
+- Given an installation with a standalone Local named Travel, both Create Local and first Attach require a different Local name there. In a separate installation with no Local named Travel, that name is available.
 - With Personal linked to Owner A and Family linked to Owner C in the same installation, synchronizing Personal uses A and synchronizing Family uses C. Never use the last signed-in account merely because it is available.
-- After loss of saved credentials, keep existing links and pending work. Successful sign-in as the original Owner resumes the existing registration. Signing in as another Owner must neither transfer the link nor disclose or modify the original Master's data.
-- Disconnect requires the authenticated Owner to deactivate only the selected Local registration. Keep the Local data, Master and all other registrations. Inactivity never substitutes for Disconnect. Delete Master is a separate Owner action affecting all linked copies while preserving local data.
+- At registration show the BR-041 inactivity notice. Given a Local that returns on day 91 and receives a registration error, clear its OwnerId and MasterDatasetKey. Preserve its LocalDatasetKey, bookkeeping data and unsent edits, and allow standalone use. The other Locals remain linked. A timeout by itself does not cause this transition.
+- Given Family has an unsent transaction when another installation deletes its Master, a timeout on Family's next synchronization leaves the link and transaction intact. Once the server confirms the deletion, Family displays the notice and opens for standalone use with the transaction preserved.
+- After loss of saved credentials, keep existing links and pending work. Successful sign-in as the original Owner resumes the registration if it is still active. Signing in as another Owner must neither transfer the link nor disclose or modify the original Master's data.
+- Permit the user to request Disconnect with unsynchronized edits, including while offline. Before proceeding, require a warning and explicit confirmation that the edits stay in this Local and will not be sent to the Master by Disconnect. Cancelling leaves the link and edits intact. After confirmation, clear OwnerId and MasterDatasetKey on the Local and preserve its LocalDatasetKey and all its data. It can immediately continue standalone while offline. Synchronization to the former Master stops. Enabling synchronization again from this standalone Local creates a new Master. Disconnect preserves the former Master and its other registrations. On explicit Disconnect, make one best-effort attempt to notify the former Master for the authenticated Owner. Complete local disconnection without waiting for confirmation. Master immediately removes that registration if it receives the authorized notice. If the notice cannot be sent or is lost, the client does not queue or retry it. BR-041 removes the registration on a later synchronization once it exceeds the inactivity limit.
+- If a device is lost, its registration on an Active Master follows the 90-day inactivity rule in BR-041. Version one provides no command on another device to retire that individual registration. For example, when a desktop next synchronizes after a lost laptop has been inactive for more than 90 days, Master removes the laptop registration and the desktop continues to synchronize.
+- An authenticated Owner can select Delete Master from their Master list even when this installation has no Local linked to that Master. No attachment or download is required. Deletion ends synchronization for all linked copies. A Local that was offline learns of deletion at its next synchronization when the server definitively confirms deletion of its linked Master. Notify the user and automatically disconnect that Local. It remains usable standalone with all bookkeeping data and pending edits. A timeout or an inconclusive response leaves the link intact.
 - Separate accounts within one Windows user do not isolate different people. Anyone using that Windows session may be able to access local files and cached accounts. A local database password remains a possible later enhancement.
+
+
+#### Initial creation from a standalone Local
+
+| Master state | Behavior for the originating Local | Attachment by other Locals |
+| --- | --- | --- |
+| `New` | Creation is incomplete. On creation failure, clean up the attempt's files and its administrative Master row and return an error. A later request reconciles any interrupted incomplete work before proceeding. | Unavailable |
+| `Created` | The initial data and the originating Local registration are complete. Return creation success and allow that Local to download. A repeat Create from the same Owner and originating Local may replace this unconfirmed Master only if the submitted snapshot has a later Local edit time. An equal or earlier time leaves the stored Master intact. This comparison also applies after an application restart. | Unavailable |
+| `Active` | The originating Local uses ordinary synchronization. Repeating the activation acknowledgement is harmless. A repeat Create must never delete an Active Master. | Available to authorized Locals of the Owner |
+
+- On successful installation of the downloaded snapshot, durably record the Local link and start tracking subsequent edits for JSON synchronization. Then send Acknowledge. The first valid Acknowledge or Synchronize for that installation and creation changes Created to Active. If the acknowledgement or its response is lost, the installed Local keeps its edits and continues with Synchronize. A network error after installation does not restart standalone creation.
+- The administrative Master record stores OriginatorKey, the LocalDatasetKey of the Local that initiated creation. Find the unconfirmed Master by the authenticated Owner and OriginatorKey. Compare the Local edit time read from the submitted snapshot with the value saved for the existing Created Master. Each successful save of local bookkeeping changes advances that time once, regardless of how many rows changed. Repeating Create without editing preserves the value. For example, a new session submitting a newer Local edit may replace yesterday's unconfirmed Master. A repeat with the same Local edit time returns the existing Created Master and its key without republishing. If the service returns M1, the client uses M1 for Download and all subsequent operations for this link. The confirmed states and replacement rule apply only to initial creation. An obsolete request must not activate or overwrite a newer publication.
+- An unconfirmed Master in Created is eligible for removal after three days without contact from its originating Local about that Master. Count from entry into Created until the first such contact, then from the most recent contact. On the Owner's next Create or Master listing, reclaim eligible Created Masters. Viewing the list from another Local does not renew the period. BR-041 separately governs registration inactivity for Active Masters.
 
 **Current local test Setup**
 
@@ -787,7 +854,7 @@ Delivery scope follows the current Scope section: local Setup is current; Azure 
 - Trigger: application startup or Connect in the Master-list Setup.
 - Preconditions: existing readable LocalDb for ordinary use; missing/critically corrupted LocalDb and a selected Master for attachment.
 - Main flow: (1) Perform BR-002 startup checks. (2) Open ordinary offline use if checks pass. (3) Otherwise, for missing/corrupted LocalDb, show Setup and list Ids from Master folders containing master.db. (4) User selects a Master and Connect. (5) Check Master usability, register a new Local copy and obtain its database. (6) Install the usable LocalDb and open Ledger.
-- Alternate/error flows: file-lock/permission failures show Retry / Exit without Setup. Critical corruption shows a short cannot-continue message with Setup choices. Missing/corrupted selected Master causes an error and return to Setup without a new LocalDb. Download failure before installation returns to Setup for the user's choice. Acknowledgement failure after installation preserves LocalDb and enters synchronization recovery without a new registration. Reinstallation or recovery after corruption registers a new Local copy even for the same Master. Exit closes the application. Existing pending-recovery restrictions remain applicable. Ordinary Download is in Synchronization, not Setup.
+- Alternate/error flows: file-lock/permission failures show Retry / Exit without Setup. Critical corruption shows a short cannot-continue message with Setup choices. Missing/corrupted selected Master causes an error and return to Setup without a new LocalDb. Download failure before installation returns to Setup for the user's choice. Acknowledgement failure after installation preserves LocalDb and allows offline work and a later synchronization without a new registration. Reinstallation or recovery after corruption registers a new Local copy even for the same Master. Exit closes the application. Ordinary Download is in Synchronization, not Setup.
 - Outcome: ordinary offline work or a newly registered Local copy attached to the selected Master.
 - Linked requirements: BR-001–BR-003, BR-005 (local configuration only); FR-002; NFR-001, NFR-002; SC-001, SC-004.
 - Acceptance scenarios: Given readable LocalDb, startup needs neither internet nor sign-in. Given critical corruption, Setup opens; a file lock instead shows Retry / Exit. Given two installations, each can connect independently to one Master with a distinct Local registration. Given an unusable selected Master, Connect does not install a LocalDb. Given two launches from one installation folder, activate the existing window; different folders may run simultaneously.
@@ -862,26 +929,27 @@ Delivery scope follows the current Scope section: local Setup is current; Azure 
 - Source: S Configuration/Conflicts/Deletion/Triggers/No changes.
 - Trigger: Sync button or configured start/exit event.
 - Preconditions: registered copy, authenticated cloud access, required connectivity.
-- Main flow: (1) Prevent editing; wait/inform if another sync active. (2) Apply the deletion acknowledgement threshold under BR-032. (3) Reconcile changes by priority. (4) Enforce validity with silent permitted corrections. (5) Publish master result, obtain local result and confirm receipt. (6) Record acknowledgement; provide latest report.
+- Main flow: (1) Prevent editing and inform the user if another synchronization is active. (2) Check the requesting registration against BR-041 before accepting its work. (3) Reconcile changes by priority. (4) Enforce validity with silent permitted corrections. (5) Publish the Master result, obtain the local result and confirm receipt. (6) Record acknowledgement and provide the latest report. (7) Complete cleanup for this Master under BR-032 and BR-045, including after a successful no-change sync.
 - Alternate/error flows: no changes either side skips business transfer. Cancel allowed; healthy wait unlimited; inactivity timeout separate. Ordinary startup failure permits offline work; post-publication uncertainty BC-010. Unresolvable conflicts explain/log; combined-case mechanics belong to TRD analysis under settled policy (Q-11).
 - Outcome: reconciled business data retaining local configuration, or described failure/recovery state.
-- Linked requirements: BR-005, BR-011, BR-029–BR-038; FR-009; NFR-001–NFR-004; SC-004.
-- Proposed scenarios: Given Food renamed Groceries locally and Meals on master, when Master priority, then Meals. Given master-deleted account used in offline transaction, then restore dependency despite Master priority. Given neither side changed, then no business transfer and no expiry renewal is needed. Given AmountPrecision and RatePrecision were selected at creation, then all synchronized copies use those immutable System values for calculation and display; their Local account-name preferences remain unchanged. Given mobile-only Android, automatic sync does not start, manual may. Given authorization remembered after successful Create/Open, when normal synchronization runs, then no repeated interactive sign-in is required while cloud access remains authenticated.
+- Linked requirements: BR-005, BR-011, BR-029 through BR-038, BR-041, BR-045, FR-009, NFR-001 through NFR-004 and SC-004.
+- Proposed scenarios: Given Food renamed Groceries locally and Meals on master, when Master priority, then Meals. Given master-deleted account used in offline transaction, then restore dependency despite Master priority. Given neither side changed, successful synchronization still records activity. If another Local is past 90 days, remove its registration and all deletion markers now eligible under BR-032, retaining markers still needed by other Locals. Given AmountPrecision and RatePrecision were selected at creation, then all synchronized copies use those immutable System values for calculation and display; their Local account-name preferences remain unchanged. Given mobile-only Android, automatic sync does not start, manual may. Given authorization remembered after successful Create/Open, when normal synchronization runs, then no repeated interactive sign-in is required while cloud access remains authenticated.
+- Cleanup scenario (BR-032): A Master holds two soft-deleted records and one expired registration. When cleanup removes that last registration, it purges both records in the same pass. If a newly registered Local is still present and none of the remaining registrations has acknowledged, both records are retained.
 
-### BC-010 — Recover interrupted synchronization
+### BC-010 - Retry interrupted synchronization
 
 - Source: S Recovery/version direction.
-- Trigger: interrupted/uncertain sync or startup with pending recovery.
-- Preconditions: pending state, copy; connectivity to resolve outcome.
-- Main flow: (1) Block business access. (2) Resolve master acceptance. (3) Preserve unreceived changes or avoid replaying accepted batch. (4) Obtain latest published master including later changes. (5) Confirm installed result and complete recovery.
-- Alternate/error flows: unreachable preserves uncertainty/block. Lost receipt repeatable without duplicate application. Interrupted download starts over. Cancel/timeout leaves pending. Android automatic start requires Wi-Fi; manual may use mobile.
-- Outcome: consistent usable local data or retained pending state; no rollback of already published master result.
+- Trigger: Sync now or the configured automatic trigger after an interrupted attempt.
+- Preconditions: a linked Local with its latest installed revision and any retained changes.
+- Main flow: Save current edits, append new changes to the pending sequence and submit it. Master recognizes receipts and applies outstanding batches in order. Install the latest verified snapshot when required and acknowledge the installed revision.
+- Alternate flows: On timeout or cancellation, keep the last usable Local and permit offline work. Restart an interrupted download from the beginning on the next attempt. Apply BR-041 on definitive removal.
+- Outcome: an installed revision with its submitted changes accounted for, or a usable Local retaining the changes needed for the next attempt.
 - Linked requirements: BR-005, BR-035, BR-036, BR-038–BR-040; FR-010; NFR-002–NFR-004; SC-004.
-- Proposed scenarios: Given lost publication response, then resolve before replay/discard. Given later device publication, when recovering, then latest version obtained. Given pending recovery/no connectivity, then viewing/reports blocked.
+- Scenario: Master applies B1 and the response is lost. Edit offline, restart and submit B1 plus B2. Master skips B1 and applies B2 once. Lose the acknowledgement after installation. Subsequent synchronization includes only new changes and confirms the current revision.
 
 ### BC-011 — Retired: expired-copy replacement
 
-Removed by user decision on 2026-10-22. Local copies may merge regardless of inactivity; there is no disposal/replacement flow triggered by elapsed time.
+Forced disposal and replacement were retired on 2026-10-22. BC-002 and BC-009 cover registration expiry and continued standalone use under BR-041.
 
 ### BC-012 — Inspect latest sync result
 
@@ -901,26 +969,26 @@ All capabilities below are first-release decisions from the cited sources; their
 | ID | Capability and verifiable outcome | Priority/status | Source | Linked business capabilities/rules |
 | --- | --- | --- | --- | --- |
 | FR-001 | Select startup mode under BR-002 and create a new local-testing Master plus registered LocalDb with fixed base currency, precisions and agreed initial content. | Current Setup iteration; Draft | User 2026-12-09 | BC-001; BR-001–BR-004, BR-017 |
-| FR-002 | For cloud Setup support per-Local account selection and recovery as described in BC-002. For current local Setup open a readable LocalDb offline, or select an existing Master and register/download a new LocalDb through unauthenticated local Setup. Handle corruption separately from access errors. Azure authentication is future scope. | Current Setup iteration; Draft | User 2026-12-09 | BC-002; BR-001–BR-003, BR-005 |
+| FR-002 | For redesigned Windows Setup, support Local names unique within the installation, startup and switching, continued standalone editing before initial installation, creation retries using server-issued Master keys and activation on acknowledgement or synchronization, Owner deletion without a linked Local in the current installation, listing Created and Active Masters with local link information, use of the server-returned Master key on retry, reuse of the matching linked Local on repeat attachment, explicit first account selection, linked-account recovery, registration-time notice, automatic disconnection on a definitive registration error or confirmed Master deletion, and explicit Disconnect under BR-002, BR-005, BR-041 and BC-002. For current local Setup open a readable LocalDb offline, or select an existing Master and register/download a new LocalDb through unauthenticated local Setup. Handle corruption separately from access errors. Azure authentication is future scope. | Current Setup iteration; Draft | User 2026-12-09 | BC-002; BR-001–BR-003, BR-005 |
 | FR-003 | Maintain valid groups/classifications, including ReportGroup, roots, moves/merges/deletions, naming and favorites filtering. | First release; In Review | C/U | BC-003, BC-008; BR-006–BR-009, BR-011, BR-044 |
 | FR-004 | Maintain currencies/rates/accounts with defaults, currency immutability after first save and protected deletion. | First release; In Review | C | BC-004; BR-008–BR-015, BR-017, BR-021 |
 | FR-005 | Record/duplicate/edit/delete transactions, enforce balancing/draft rules and calculate balances. | First release; In Review | C | BC-005; BR-009, BR-011, BR-015–BR-021 |
 | FR-006 | Maintain/apply templates, create from active/draft transactions without bypassing save rules. | First release; In Review | C | BC-006; BR-008, BR-009, BR-011, BR-015, BR-022 |
 | FR-007 | Calculate classification-first Turnover and Balance reports with shared currency columns, effective dates, calendar periods, large-report confirmation and optional Turnover empty-period hiding; display and export the agreed tables. | First release; In Review | User decisions 2026-11-16–19 | BC-007; BR-010/017/019/021/023–028 |
 | FR-008 | Organize report definitions in ReportGroup trees with shared group actions and favorites; save/reopen, rename, edit, move, favorite and delete report definitions. Calculate on demand against current data/hierarchy with inherited selections and overrides. Deleting a definition does not delete bookkeeping data. | First release; In Review | C/U | BC-003, BC-008; BR-006, BR-007, BR-008, BR-024, BR-025, BR-028, BR-044 |
-| FR-009 | Configure/perform synchronization preserving validity and resolving/reporting conflicts. | First release; In Review | S | BC-009; BR-005, BR-011, BR-029–BR-038 |
-| FR-010 | Recover uncertain/partly completed sync without duplicate application/premature loss. | First release; In Review | S | BC-010; BR-005, BR-035, BR-036, BR-038–BR-040 |
-| FR-011 | Retired: inactivity expiry and forced fresh download removed. | Removed 2026-10-22 | User decision | BR-041, BR-042 |
+| FR-009 | Configure and perform synchronization, preserve validity, resolve and report conflicts, and run Master cleanup under BR-045. | First release, In Review | S and requesting user, 2026-12-24 | BC-009, BR-005, BR-011, BR-029 through BR-038, BR-041, BR-045 |
+| FR-010 | Retry interrupted synchronization without duplicate application or loss of edits. | First release; In Review | S | BC-010; BR-005, BR-035, BR-036, BR-038–BR-040 |
+| FR-011 | Retired forced replacement of an expired Local. Registration retirement with preservation of the Local is covered by FR-002 and FR-009. | Forced replacement retired 2026-10-22 | User decisions 2026-10-22 and 2026-12-24 | BR-041, BR-042 |
 | FR-012 | Present the latest sync report in a read-only modal popup with TXT summary export, and provide diagnostics for unresolved critical failures. | Latest sync report: existing delivery scope; Diagnostics: future version within Synchronization (user decision 2026-12-09); In Review | S/U | BC-012; BR-030, BR-043 |
 
 ## Business-Facing Non-Functional Requirements
 
 | ID | Expectation | Measure/target/status | Source | Linked business capabilities |
 | --- | --- | --- | --- | --- |
-| NFR-001 | Offline availability | Ordinary local work without internet/sign-in; current local Setup also needs neither. Remote Setup/cloud synchronization require connectivity in their applicable scope; recovery exceptions remain explicit. | S/F; User Setup clarification 2026-12-09 | BC-001, BC-002, BC-009 |
+| NFR-001 | Offline availability | Ordinary local work without internet/sign-in; current local Setup also needs neither. Remote Setup/cloud synchronization require connectivity in their applicable scope. | S/F; User Setup clarification 2026-12-09 | BC-001, BC-002, BC-009 |
 | NFR-002 | Ownership/accounting integrity | No cross-owner cloud access; exact-zero active rounded totals; dependencies and locks preserved | C/S confirmed | BC-002–BC-007, BC-009, BC-010 |
 | NFR-003 | Communication inactivity detection | 30 seconds without response/data, not total duration; healthy queue wait unlimited/cancellable | S confirmed | BC-009, BC-010 |
-| NFR-004 | Predictable recovery | No duplicate application; pending recovery blocks access; preserve pending changes regardless of inactivity | User confirmed 2026-10-22 | BC-009, BC-010 |
+| NFR-004 | Idempotent synchronization | Prevent duplicate application. Keep usable Local data available between attempts and preserve edits on disconnection under BR-041. | User decision 2026-12-25 | BC-009, BC-010 |
 | NFR-005 | Session-limited report | Latest attempt only, retained until closure; separate diagnostic logs retained for 7 days, then automatically cleaned up | S/U confirmed | BC-012 |
 
 No response-time, dataset-size, accessibility, uptime percentage or quantified performance target was supplied. Approval considers the stated functional acceptance criteria without inventing those targets; exact numeric bounds are reserved for the TRD under resolved Q-05.
@@ -934,12 +1002,14 @@ No response-time, dataset-size, accessibility, uptime percentage or quantified p
 | Core manual bookkeeping/templates/saved reports/merging first release | C Decisions | Requesting user, 2026-09-25–26 |
 | Sync first release on Android/Windows; ordinary use offline | S Scope/Ownership | Requesting user, 2026-09-26–27 |
 | First-use/seed content agreed; single-user personal prototype | F/U | Requesting user, 2026-09-27 |
-| Multiple masters, local-copy names and multi-user administration version two | S/F Deferred | Requesting user, 2026-09-26–27 |
+| Cloud Setup supports several Masters and named Locals. Multi-user administration remains deferred to version two. | BR-001, BC-002, Main Navigation and F | Requesting user, 2026-09-27 and 2026-12-22/24 |
 | Consolidated drafting authorized; no artifact approval inferred | U | Requesting user, 2026-09-27 |
 
 ### Assumptions
 
-No remaining unconfirmed assumption is used as an active business rule. Earlier assumptions are resolved in the decision register.
+- Working interpretation of the inactivity clock in BR-041: Master measures elapsed time from registration until the first successful acknowledgement, and from the latest successful acknowledgement thereafter. A no-change synchronization counts under BR-037.
+
+Earlier assumptions are recorded in the decision register.
 
 ### Decision register and approval item
 
@@ -947,7 +1017,7 @@ Resolved rows preserve decisions and must not be re-asked. Q-01 is the remaining
 
 | ID | Question | Decision owner | Impact on draft/approval | Affected IDs |
 | --- | --- | --- | --- | --- |
-| Q-01 | BRD 0.240 Reporting scope and the Reporting contribution to SC-002/003 approved on 2026-12-09; exact-version approval remains pending for unrelated scope and SC-001/004; historical approval of 0.32 does not approve later changes. No additional performance/capacity target was supplied; none is silently added. | Requesting user | Approval decision pending; not a missing functional requirement | SC-001–SC-004; all BCs |
+| Q-01 | Exact-version approvals are scoped: BRD 0.240 for Reporting and BRD 0.262 for Setup / Databases and related synchronization and cleanup, including their contributions to SC-001 and SC-004. | Requesting user | Resolved for the approved scopes. Other scope requires its own approval. | SC-001 through SC-004, applicable BCs |
 | Q-02 | Resolved 2026-09-28: Description is optional and visible; previous mandatory-description rejection is superseded. | Requesting user, 2026-09-27 | Closed | BR-009; FR-003, FR-004 |
 | Q-03 | Resolved: per-LocalDb `DefaultAccountName`; six field orders; one non-whitespace separator, with empty or whitespace-only textbox input defaulting to / on focus loss or Save. Initial order: Correspondent, Category, Project. Initial separator: `/`. Existing account names do not change automatically after classification renames. | Requesting user, 2026-09-27 | Closed; original order/separator decisions and the currency-checkbox default are settled | BR-012; FR-004 |
 | Q-04 | Resolved: use supplied CultureInfo/RegionInfo approach; keep one entry per ISO currency code using the first returned Name and Symbol. Superseded 2026-10-09: only Name is editable (1–6 characters), initially Code; EnglishName and Symbol remain read-only. | Requesting user, 2026-09-27 | Closed | BR-013; FR-004 |
@@ -961,10 +1031,27 @@ Resolved rows preserve decisions and must not be re-asked. Q-01 is the remaining
 | Q-12 | Resolved: write diagnostic logs to a log folder; retain for 7 days, then automatically clean up. Exact platform-specific folder paths belong to technical design. Share/Export logs was proposed but not selected. | Requesting user, 2026-09-27 | Closed at business level | BR-043; FR-012 |
 | Q-13 | Resolved: Setup errors return to the Master list; retries are manual. Preserve a successfully created Master if Local download fails; the user may Connect to an available Master or Create another. Failed Master creation cleans up only its incomplete folder and reports cleanup failures. Registration retry identity remains TRD work. | User 2026-12-09 | Closed at business level | BC-001, BC-002 |
 | Q-14 | Local Setup requires no credentials. Cloud v1 uses verified email and Email OTP under BR-005. | Requesting user | Closed for authentication method | BR-003, BR-005, FR-001, FR-002, FR-009 |
-| Q-15 | Resolved: reinstalling the app registers a new local copy; the old registration has no inactivity deadline. Retry duplicate-prevention mechanics remain later technical design. | Requesting user, 2026-09-27 | Closed for reinstallation behavior | FR-002, FR-010, FR-011 |
+| Q-15 | Reinstallation registers a new Local. BR-041 governs the old registration. | Requesting user, 2026-09-27 and 2026-12-24 | Closed for reinstallation behavior | FR-002, FR-010 |
 | Q-16 | Current local Setup requires no network. For network operations in their applicable scope, manual actions may use any internet connection; automatic actions require Wi-Fi to start. Existing continuation after Wi-Fi loss remains unchanged. | User 2026-12-09; earlier network rules | Closed | BC-001, BC-002, BC-009–BC-011 |
 | Q-17 | Resolved: add ReportGroup as the sixth hierarchy, with shared group actions/rules, report Group picker, favorites for groups/reports and report double-click Run. Search/Next/Previous is also accepted for the existing Category/Project/Correspondent checkbox trees and does not change their checkbox selections. | Requesting user, 2026-10-05 | Closed | BC-003, BC-007, BC-008; BR-006, BR-007, BR-008, BR-024, BR-028, BR-044; FR-003, FR-007, FR-008 |
 | Q-18 | Customer subscription management (status, payment, renewal, plan changes and cancellation) is deferred to v2. Cloud billing remains open. Discuss how Microsoft charges DEHB for Azure infrastructure and External ID usage separately from how DEHB charges customers for synchronization. Which costs and usage limits should inform pricing? | Product owner | Discussion only. No pricing or billing policy selected. | BR-005, BC-001, BC-002 |
+| Q-19 | How is an old registration removed after explicit Disconnect? | Requesting user | Resolved 2026-12-24. See BC-002 for the single notification attempt and BR-041 for the fallback. | BR-032, BR-041, BC-002, FR-002 |
+| Q-20 | Which other Locals should the Windows panel list and offer to open? | Requesting user | Closed. See Databases panel and BC-002. | BC-002, FR-002 |
+| Q-21 | If this installation already has a Local linked to the selected Owner and Master, should Attach open it or create another Local copy? | Requesting user | Resolved 2026-12-24. Reuse the matching linked Local under BR-001 and BC-002. | BR-001, BC-002, FR-002 |
+| Q-22 | Should an abandoned registration expire after 90 days of inactivity? | Requesting user | Resolved 2026-12-24. BR-041 sets the maximum inactivity period so an abandoned Local can cease blocking deletion cleanup under BR-032. Snapshot retention remains governed separately by BR-045. | BR-032, BR-041, BR-042, BR-045, BC-002, BC-009 |
+| Q-23 | If cleanup removes the last registration on a Master, may it purge all remaining deletion markers immediately? | Requesting user | Resolved 2026-12-24. BR-032 defines the purge for an empty registration set. | BR-032, BC-009, FR-009 |
+| Q-24 | How should a Local that was offline during Delete Master learn about the deletion and transition to standalone use? | Requesting user | Resolved 2026-12-24. BC-002 defines notification, automatic disconnection and preservation of local edits at the next synchronization. | BC-002, FR-002 |
+| Q-25 | When the first upload from a standalone Local ends with an unknown outcome, may local editing continue before the application can establish whether Master creation succeeded? | Requesting user | Resolved 2026-12-24. BC-002 permits local editing and preserves later edits while the outcome is unknown. The Databases panel specifies visibility of the newly created Master. | BC-002, FR-002 |
+| Q-26 | May the authenticated Owner delete a Master from the Owner's Master list when this installation has no Local linked to it? | Requesting user | Resolved 2026-12-24. BC-002 permits Owner deletion from the Master list without a local attachment. | BC-002, FR-002 |
+| Q-27 | How is the Local name shown in Databases assigned when a Local is created or first attached? | Requesting user | Resolved 2026-12-24. The user supplies the name during Create Local or first Attach, as specified under Databases. Physical storage belongs in the TRD. | BC-002, FR-002 |
+| Q-28 | Must a new cloud Master become visible only after its initial data and the originating Local registration are both complete? | Requesting user | Resolved 2026-12-24. The Databases panel lists Created and Active Masters with link information for this installation. Only Active Masters accept new attachments. | BC-002, FR-002 |
+| Q-29 | May two Locals in one installation have the same display name? | Requesting user | Resolved 2026-12-24. The Databases panel requires unique Local names within an installation. | BC-002, FR-002 |
+| Q-30 | Does Databases need an Owner action in this release to identify and retire a lost device's Local registration before the 90-day cleanup? | Requesting user | Resolved 2026-12-24. The user chose the existing BR-041 inactivity cleanup for lost devices in v1. See BC-002. | BR-041, BC-002, FR-002 |
+| Q-31 | When edits require a fresh initial snapshot, does the restarted flow replace the pending version under the same MasterDatasetKey or create a new logical Master? | Requesting user | Resolved 2026-12-24. BC-002 governs replacement of the earlier unconfirmed Master for the same Owner and originating Local only when the submitted Local edit time is later. Q-35 supersedes provisional client keys in all sessions. | BC-002, FR-002 |
+| Q-32 | May ordinary change tracking start once the originating Local has durably installed the initial snapshot, even if the response to its acknowledgement is lost? | Requesting user | Resolved 2026-12-24. Tracking starts after successful local installation. Acknowledge or Synchronize from that installation can activate the matching Created Master. | BC-002, BC-009, FR-002 |
+| Q-33 | When may the service reclaim a Created Master if its originating Local never acknowledges, synchronizes or retries creation? | Requesting user | Resolved 2026-12-24. BC-002 defines three days without originator contact and cleanup on the Owner's next Create or listing. | BR-041, BC-002, FR-002 |
+| Q-34 | A new session proposes a different MasterDatasetKey but the Local edit time matches that of its existing Created Master. Should Create return the existing key so the client can download it? | Requesting user | Resolved 2026-12-24. BC-002 requires the client to use the existing key returned by Create. Under Q-35 the client no longer proposes a key. | BC-002, FR-002 |
+| Q-35 | Should the server generate new MasterDatasetKeys and omit a provisional Master key from the redesigned Create request? | Requesting user | Resolved 2026-12-24. Only the server generates new cloud Master keys. The successful Create response supplies the key to the client. | BC-002, FR-002 |
 
 ### Current release preparation
 
@@ -1020,7 +1107,7 @@ public static List<CurrencyProfile> GetListOfAvailableCurrencyData()
 
 | Risk | Business impact | Mitigation/question | Owner/status |
 | --- | --- | --- | --- |
-| Inactive copies delay deletion cleanup | Previously acknowledged copies can delay deletion cleanup indefinitely under BR-032 | Preserve markers; no automatic deregistration by age | Consequence of no-expiry decision |
+| Lost Disconnect notification | The old registration can delay eligible deletion cleanup until a synchronization on that Master observes expiry. An idle Master runs no synchronization-triggered cleanup until a request arrives. | Apply BR-041 before evaluating markers under BR-032. | Requesting user, 2026-12-24 |
 | Conflict priority discards losing versions | Concurrent edits may be lost | Validity overrides/report; no edit-history promise | Owner; S confirmed |
 | Unknown sync outcome while offline | Recovery blocks bookkeeping access | Preserve pending state until resolved | Owner; S confirmed |
 | Current membership/classification affects historical reports | Earlier-period results can change | Intentional behavior; saved explicit choices retained and reapplied as agreed | Owner; confirmed |
@@ -1030,7 +1117,6 @@ public static List<CurrencyProfile> GetListOfAvailableCurrencyData()
 
 | Candidate | Source/decision | Revisit trigger/owner | Status |
 | --- | --- | --- | --- |
-| Multiple separate masters/startup choice; local-copy display names | S | Version two; owner | Deferred |
 | Multi-user administration | F refines S | Version two; owner; no shared ownership implied | Deferred |
 | Account/Account Group report grouping | C 2026-09-26 correction | Next version; owner | Deferred |
 | Database templates for initial setup | F | Future version unspecified | Deferred |
@@ -1055,7 +1141,7 @@ Backup/restore is deferred to version two (user decision, 2026-09-27). User prop
 | Reuse templates | SC-003 | BC-006 | BR-008, BR-009, BR-011, BR-015, BR-022 | FR-006 | NFR-002 | C |
 | Meaningful totals | SC-002, SC-003 | BC-007 | BR-010, BR-019, BR-021, BR-023, BR-024, BR-026, BR-027 | FR-007 | NFR-002 | C |
 | Reusable reports | SC-003 | BC-008 | BR-006, BR-007, BR-008, BR-024, BR-025, BR-028, BR-044 | FR-008 | None separately specified | C/U |
-| Reconcile work | SC-004 | BC-009 | BR-005, BR-011, BR-029–BR-038 | FR-009 | NFR-001–NFR-004 | S |
+| Reconcile work | SC-004 | BC-009 | BR-005, BR-011, BR-029 through BR-038, BR-041, BR-045 | FR-009 | NFR-002, NFR-003, NFR-004 | S and requesting user, 2026-12-24 |
 | Recover sync | SC-004 | BC-010 | BR-005, BR-035, BR-036, BR-038–BR-040 | FR-010 | NFR-002–NFR-004 | S |
 | Expired-copy replacement retired | SC-004 | BC-011 retired | BR-041, BR-042 | FR-011 retired | NFR-004 | User decision 2026-10-22 |
 | Inspect sync results | SC-004 | BC-012 | BR-030, BR-043 | FR-012 | NFR-005 | S |
@@ -1090,9 +1176,105 @@ Legacy IDs remain permanent aliases or explicitly superseded references; never r
 
 ## Clarification Log
 
+### 2026-12-24 - Lost device registration
+
+- Q-30: Does v1 need a command on another device to retire a lost Local registration before the 90-day cleanup? The requesting user declined the command and chose the existing inactivity rule (BR-041, BC-002, FR-002).
+
+### 2026-12-24 - Server-issued Master keys and unique Local names
+
+- Q-35: Should the server generate new MasterDatasetKeys and omit a provisional Master key from the redesigned Create request? The requesting user confirmed in the current Setup discussion. This supersedes session-scoped client generation in the earlier creation design (BC-002, FR-002).
+- Q-29: May two Locals in one installation have the same display name? The requesting user agreed that the name must be unique within the installation (Databases panel, BC-002, FR-002).
+
+### 2026-12-24 - Creation result, Master list and abandoned creation
+
+Source for all three answers: requesting user, current Databases discussion (BC-002, FR-002).
+
+1. Q-34: With the same last Local edit time, should a repeat Create return the existing M1? The user specified that the client must use returned M1 and drop provisional M2. The user separately suggested server generation of new keys for discussion (Q-35).
+2. Q-28: Which Masters should another installation show? The user selected both Created and Active and asked for an indication when a Local is already linked.
+3. Q-33: When should the Owner's next Create or listing remove an abandoned Created Master? The user accepted this cleanup trigger and set the threshold to three days without contact from the originating Local.
+
+### 2026-12-24 - Source of the Local edit time
+
+- In the current Setup discussion, the requesting user accepted updating LocalConfig.LastLocalEditUtc in UnitOfWork.SaveChanges() in the same transaction as the local bookkeeping changes. Create reads the value from the completed snapshot. This records the agreed technical input for BC-002 and FR-002.
+
+### 2026-12-24 - Creation origin and snapshot ordering
+
+- The requesting user confirmed New, Created and Active and chose the administrative field name OriginatorKey. For repeated Create, the user chose the last Local edit time carried by the request: overwrite only when later. This supersedes unconditional replacement of a Created Master. An attempt counter was not selected. The user asked whether this comparison needs a snapshot hash. Existing synchronization batch receipts are outside this decision (BC-002, FR-002, Q-31, Q-34).
+
+### 2026-12-24 - Initial Master creation and lost acknowledgements
+
+- Q-31: Does a restarted flow reuse the MasterDatasetKey or create a new logical Master? The requesting user chose a session-scoped client-generated key and replacement of the previous Created Master for the same originating Local, even across a key change. A failed New creation also removes its administrative row (BC-002, FR-002).
+- Q-32: When does JSON tracking begin if acknowledgement is lost? The requesting user placed the boundary at installation of the downloaded initial database. A valid Acknowledge or Synchronize activates the corresponding Created Master. Other Locals can attach only after activation. Q-28 remains open only for list visibility (BC-002, BC-009, FR-002).
+
+### 2026-12-24 - Restart initial creation after standalone edits
+
+- The requesting user chose client generation of the Master identity and specified that editing after an unanswered creation request restarts the full initial flow. The current Local remains authoritative for this pre-installation interval. The user asked whether a retry should replace the Master itself. That choice and the acknowledgement boundary remain open (BC-002, FR-002, Q-31, Q-32).
+
+### 2026-12-24 - Standalone Local accepts changes locally
+
+- The requesting user clarified that a Local with no Master link accepts its own changes. BC-002 distinguishes ordinary standalone work from edits made after the initial upload has begun. The storage location for the Local display name and the preparation of the first published copy remain technical proposals.
+
+### 2026-12-24 - Initial upload, Owner deletion and Local display names
+
+Source for all three answers: requesting user, current Setup discussion (BC-002, FR-002).
+
+1. Q-25: May local editing continue when the connection is lost before the first upload is confirmed? Yes. The user also asked how to avoid exposing a Master without its originating registration. Q-28 records that distinct question.
+2. Q-26: May the authenticated Owner delete a Master from the Owner's list when this installation has no Local linked to it? Yes.
+3. Q-27: Where does the Local name come from? The user agreed to enter the name during Create Local or first Attach and asked where it should be entered and persisted. No physical filename or storage schema was approved.
+
+### 2026-12-24 - Offline Local learns of Master deletion
+
+- Q-24 (English translation): When the server confirms Master deletion at the next synchronization of a previously offline Local, should the application notify the user and switch it to standalone use with all changes preserved, retaining the link on timeout? The requesting user confirmed in the current Setup discussion (BC-002, FR-002).
+
+### 2026-12-24 - Repeat attachment opens the existing Local
+
+- Q-21 (English translation): If this installation already has a Local for the selected Owner and Master, should `Attach to Master` offer `Open <Local name>` and create a registration only when no such copy exists? The requesting user confirmed in the current Setup discussion. Opening the existing copy preserves its pending edits (BR-001, BC-002, FR-002).
+
+### 2026-12-24 - Cleanup with zero Local registrations
+
+- Q-23: “If cleanup removes the last registration on a Master, may it purge all remaining deletion markers immediately?” The requesting user confirmed in the current Setup discussion that it must purge them (BR-032, BC-009, FR-009).
+
+### 2026-12-24 - Registration expiry and single Disconnect notification
+
+- Source: requesting user, current Setup discussion, following the explanation of soft-deletion cleanup. This later decision supersedes the no-expiry decision recorded below.
+- Q-22, “Should an abandoned registration expire after 90 days independently of snapshot storage?” Yes. Warn at registration, remove registrations idle for more than 90 days during synchronization from any Local, then remove newly eligible soft-deleted records. A day-91 synchronization returns an error and automatically disconnects the Local (BR-032, BR-037, BR-041, BC-002, BC-009, FR-002, FR-009).
+- Q-19, “How should the former registration be retired on the Master after an offline Disconnect?” Try to notify Master once. On delivery Master removes the registration immediately. On loss rely on the same inactivity cleanup. Local disconnection requires neither a retry nor confirmation (BC-002, BR-041).
+
+### 2026-12-24 - Registration has no inactivity deadline
+
+- Question (English translation): Should the 90-day registration limit remain so an abandoned Local stops blocking deletion cleanup, even when obsolete snapshots have been removed?
+- The requesting user rejected the limit because an offline Local does not require the intervening snapshots. The day-91 error, local deregistration and registration-time expiry warning proposed below are superseded. Source: current Setup discussion (Q-22, BR-032, BR-041, BR-045, BC-002).
+
+### 2026-12-24 - Snapshot cleanup and registration expiry
+
+- Source: requesting user, current Setup discussion. The user required cleanup after synchronization from any Local (BR-045, BC-009, FR-009). OP-046 in the TRD establishes which revision a download selects.
+- Question (English translation): 'On day 91, should this Local still be able to send changes to the same Master?' For a 90-day policy, the user specified an expiry error, automatic local deregistration and notice at registration (BC-002). Q-22 remains open only on applying the cutoff independently of historical snapshot storage.
+
+### 2026-12-24 - Local that never deregisters
+
+The requesting user identified a case that a deferred Disconnect request cannot cover: the Local may never contact Master again. The user recalled the former 90-day rule. Q-22 records the required cleanup case and the open policy for a returning Local with pending work (BR-032, BR-041, BC-002, BC-009).
+
+
+### 2026-12-24 - Databases panel and local disconnection
+
+Source for all three entries: requesting user, current Databases discussion. Questions are recorded in English translation.
+
+1. User accepted Databases as the name for the left navigation item replacing Synchronization (Main Navigation, BC-002).
+2. “Which Locals should the table show?” The user confirmed the full list of other Locals available to open in this installation, with name, account if linked and row selection followed by Open (Q-20, BC-002, FR-002).
+3. “What happens immediately after an offline Disconnect?” The user described clearing the Local account and Master key, continuing work and creating a new Master if synchronization is enabled again. The user asked whether to remove the former Master registration and whether a later attachment should reuse an existing linked Local. These questions remain open (Q-19, Q-21, BC-002).
+
+### 2026-12-24 - Redesigned Windows Setup
+
+Source for all four entries: requesting user, current Setup discussion. Questions are recorded in English translation.
+
+1. “What should appear at startup when there are several Locals?” The user chose reopening the last used Local (BR-002, BC-002, FR-002).
+2. “How should the Owner be selected for the first Enable synchronization?” The user accepted the account-list proposal and specified that the list is shown first (BR-005, BC-002, FR-002).
+3. “Should Disconnect be allowed when there are local changes that have not reached the Master?” The user selected allowing it, cited lack of internet and required a warning. Offline completion remains open in Q-19 (BC-002, FR-002).
+4. User-initiated requirement, with no preceding question. Combine the current synchronization controls, a table of other Locals with name, optional account and Open, and Master connection and deletion commands in the left navigation position occupied by Synchronization. The user left the label open (Main Navigation, BC-002, BC-009, BC-012).
+
 ### 2026-12-22 — Cloud account selection
 
-The requesting user selected option C over the earlier one-account-per-installation proposal. The Local determines the Owner for synchronization. Loss of credentials does not end a registration (BR-001, BR-005, BR-041, BC-002). The product owner still needs to decide how to select an account for an unlinked Local, retire a lost device and handle pending changes during Disconnect or Master deletion before cloud Setup approval.
+The requesting user selected option C over the earlier one-account-per-installation proposal. The Local determines the Owner for synchronization. Loss of credentials does not end a registration (BR-001, BR-005, BR-041, BC-002). At that revision, account selection for an unlinked Local, lost-device retirement and pending changes during Disconnect or Master deletion were open. The 2026-12-24 entries record the subsequent decisions.
 ### 2026-12-08 — Reconciliation with current Reporting TRD
 
 - Request: align BRD with the latest TRD decisions and remove cross-document contradictions.
@@ -2485,7 +2667,8 @@ Source: requesting user, explicit four answers and Make cleanup. Updated BR-005/
 
 ## Approval
 
-- Current version: **Draft 0.219**, not submitted for full-version approval. The date-rule and account-currency corrections are explicitly accepted; no full-document approval is inferred.
+- **Approved scope:** BRD **0.262**, Setup / Databases and related synchronization and cleanup. Includes BC-001/002, FR-001/002, the associated BR-001 through BR-005 and BR-017 rules, and the portions of BC-009/010, FR-009/010, SC-001/004 and shared rules that govern local edits, activation, acknowledgement, recovery, registration expiry, deletion markers and snapshot cleanup (including BR-032, BR-037 through BR-042 and BR-045).
+- **Decision owner:** requesting user (ROLE-002). **Decision date:** 2026-12-24. **Source:** explicit approval of BRD 0.262 for this scope and instruction to proceed to the TRD, in this Setup discussion. This approval authorizes technical requirements drafting. The rest of the product retains its existing approval history, including Reporting at 0.240.
 
 ### Prior approved baseline — provenance
 

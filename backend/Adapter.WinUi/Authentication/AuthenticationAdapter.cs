@@ -49,17 +49,17 @@ internal sealed class AuthenticationAdapter : IAuthenticationAdapter, IAccessTok
 		IReadOnlyList<IAccount> accounts = await ReadAccounts(cancellationToken);
 		return accounts.Select(Describe)
 			.OfType<AuthenticationAccountInfo>()
-			.GroupBy(account => account.OwnerId, StringComparer.Ordinal)
+			.GroupBy(account => account.OwnerKey, StringComparer.Ordinal)
 			.Where(group => group.Count() == 1)
 			.Select(group => group.Single())
 			.ToArray();
 	}
 
-	public async Task<AuthenticationAccountInfo> SignIn(string? expectedOwnerId, CancellationToken cancellationToken = default)
+	public async Task<AuthenticationAccountInfo> SignIn(string? expectedOwnerKey, CancellationToken cancellationToken = default)
 	{
-		if (expectedOwnerId is not null)
+		if (expectedOwnerKey is not null)
 		{
-			ArgumentException.ThrowIfNullOrWhiteSpace(expectedOwnerId);
+			ArgumentException.ThrowIfNullOrWhiteSpace(expectedOwnerKey);
 		}
 		cancellationToken.ThrowIfCancellationRequested();
 		await _cache.Value.WaitAsync(cancellationToken);
@@ -69,7 +69,7 @@ internal sealed class AuthenticationAdapter : IAuthenticationAdapter, IAccessTok
 		try
 		{
 			AuthenticationResult result = await request.ExecuteAsync(cancellationToken);
-			return Verify(result, expectedOwnerId);
+			return Verify(result, expectedOwnerKey);
 		}
 		catch (MsalClientException error) when (error.ErrorCode == MsalError.AuthenticationCanceledError)
 		{
@@ -80,11 +80,11 @@ internal sealed class AuthenticationAdapter : IAuthenticationAdapter, IAccessTok
 		}
 	}
 
-	public async Task<string> AcquireAccessToken(string ownerId, CancellationToken cancellationToken = default)
+	public async Task<string> AcquireAccessToken(string ownerKey, CancellationToken cancellationToken = default)
 	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
 		IReadOnlyList<IAccount> accounts = await ReadAccounts(cancellationToken);
-		IAccount[] matches = accounts.Where(account => Describe(account)?.OwnerId == ownerId).Take(2).ToArray();
+		IAccount[] matches = accounts.Where(account => Describe(account)?.OwnerKey == ownerKey).Take(2).ToArray();
 		if (matches.Length != 1)
 		{
 			throw new AuthenticationRequiredException("Sign in with the original Owner account.");
@@ -93,7 +93,7 @@ internal sealed class AuthenticationAdapter : IAuthenticationAdapter, IAccessTok
 		{
 			AuthenticationResult result = await _client.AcquireTokenSilent([_settings.Scope], matches[0])
 				.ExecuteAsync(cancellationToken);
-			Verify(result, ownerId);
+			Verify(result, ownerKey);
 			return result.AccessToken;
 		}
 		catch (MsalUiRequiredException error)
@@ -130,15 +130,15 @@ internal sealed class AuthenticationAdapter : IAuthenticationAdapter, IAccessTok
 		{
 			return null;
 		}
-		return new AuthenticationAccountInfo { OwnerId = oid.ToString("D"), Username = account.Username };
+		return new AuthenticationAccountInfo { OwnerKey = oid.ToString("D"), Username = account.Username };
 	}
 
-	private AuthenticationAccountInfo Verify(AuthenticationResult result, string? expectedOwnerId)
+	private AuthenticationAccountInfo Verify(AuthenticationResult result, string? expectedOwnerKey)
 	{
 		AuthenticationAccountInfo? account = result.Account is null ? null : Describe(result.Account);
 		if (account is null ||
 			!string.Equals(result.TenantId, _settings.TenantId, StringComparison.OrdinalIgnoreCase) ||
-			(expectedOwnerId is not null && account.OwnerId != expectedOwnerId))
+			(expectedOwnerKey is not null && account.OwnerKey != expectedOwnerKey))
 		{
 			throw new OwnerMismatchException("The signed-in account does not match the required tenant and Owner.");
 		}

@@ -17,5 +17,5 @@ public interface IAccessTokenProvider
 	/// Renew silently for the exact Owner. Throw AuthenticationRequiredException when interaction is necessary,
 	/// including after a Master address change. Throw OwnerMismatchException if the verified identity differs.
 	/// </summary>
-	public Task<string> AcquireAccessToken(string ownerId, CancellationToken cancellationToken = default);
+	public Task<string> AcquireAccessToken(string ownerKey, CancellationToken cancellationToken = default);
 }

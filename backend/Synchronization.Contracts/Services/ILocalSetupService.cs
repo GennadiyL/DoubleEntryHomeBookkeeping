@@ -12,6 +12,7 @@ namespace Synchronization.Contracts.Services;
 /// After a failed call the UI checks startup state again before choosing recovery.
 /// An installed Local database survives acknowledgement failure.
 /// </summary>
+[Obsolete("Use Synchronization.Contracts.Services.Databases.ILocalSetupService.")]
 public interface ILocalSetupService
 {
 	/// <summary>

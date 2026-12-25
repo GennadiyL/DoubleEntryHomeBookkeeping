@@ -2,7 +2,7 @@ namespace Security.Contracts.Authentication;
 
 /// <summary>
 /// Describes one account available to Setup or returned by sign-in.
-/// OwnerId is the nonempty identity within the configured provider and tenant.
+/// OwnerKey is the nonempty identity within the configured provider and tenant.
 /// It selects the account for a linked Local across sessions.
 /// The server independently determines ownership from the authenticated request.
 /// Username is optional display text and may differ from the verified email.
@@ -11,6 +11,6 @@ namespace Security.Contracts.Authentication;
 /// </summary>
 public sealed record AuthenticationAccountInfo
 {
-	public required string OwnerId { get; init; }
+	public required string OwnerKey { get; init; }
 	public string? Username { get; init; }
 }

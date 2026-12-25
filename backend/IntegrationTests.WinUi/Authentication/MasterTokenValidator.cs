@@ -26,7 +26,7 @@ internal sealed class MasterTokenValidator
 		_metadata = metadata;
 	}
 
-	public async Task Verify(string accessToken, string ownerId)
+	public async Task Verify(string accessToken, string ownerKey)
 	{
 		Uri scope = new(_settings.Scope);
 		TokenValidationParameters validation = new()
@@ -46,7 +46,7 @@ internal sealed class MasterTokenValidator
 		Assert.That(identity.FindFirst("tid")?.Value == _settings.TenantId, Is.True, "Unexpected tenant.");
 		Assert.That(identity.FindFirst("azp")?.Value == _settings.ClientId, Is.True, "Unexpected client.");
 		Assert.That(identity.FindFirst("ver")?.Value, Is.EqualTo("2.0"));
-		Assert.That(identity.FindFirst("oid")?.Value == ownerId, Is.True, "Unexpected Owner.");
+		Assert.That(identity.FindFirst("oid")?.Value == ownerKey, Is.True, "Unexpected Owner.");
 		Assert.That(identity.FindFirst("scp")?.Value.Split(' '), Does.Contain(scope.AbsolutePath.TrimStart('/')));
 	}
 }

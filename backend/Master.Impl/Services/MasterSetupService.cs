@@ -24,6 +24,7 @@ namespace Master.Impl.Services;
 /// The SQLite backup used for registration replaces only the main object.
 /// Download and acknowledgement remain separate Master operations.
 /// </summary>
+[Obsolete("Migrate setup operations to IMasterAdministrationService.")]
 internal sealed class MasterSetupService(
 	ISharedContext shared,
 	IUnitOfWorkFactory factory,

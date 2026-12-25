@@ -22,7 +22,7 @@ namespace Dehb.WinUi.Setups;
 /// Master selection and creation each use a fresh modal window.
 /// The progress window stays open until the service finishes handling cancellation.
 /// Startup is checked again after failures, including failed acknowledgement.
-/// An installed database requiring recovery goes to Synchronization.
+/// An installed Local remains usable if acknowledgement fails.
 /// No UI scope is reused by the normal workspace.
 /// </summary>
 internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings settings)
@@ -30,7 +30,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 	private readonly string _localKey = Guid.NewGuid().ToString("D");
 	private readonly PopupCoordinator _windows = new();
 	public Window Active => _windows.Top(owner);
-	public string? RecoveryError { get; private set; }
+	public string? PostInstallError { get; private set; }
 
 	public async Task<bool> Run()
 	{
@@ -56,7 +56,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 			}
 			if (state == StartupState.LocalAvailable)
 			{
-				RecoveryError = failure;
+				PostInstallError = failure;
 				return true;
 			}
 

@@ -150,7 +150,7 @@ internal sealed class DownloadOperation : IDownloadOperation
 			ILocalUnitOfWork localUnit = _factory.CreateLocal();
 			local = (await localUnit.LocalConfigRepo.GetAll(token)).Single();
 			SystemConfig current = (await localUnit.SystemConfigRepo.GetAll(token)).Single();
-			if (downloaded.OwnerId != current.OwnerId || downloaded.MasterDatasetKey != current.MasterDatasetKey ||
+			if (downloaded.OwnerKey != current.OwnerKey || downloaded.MasterDatasetKey != current.MasterDatasetKey ||
 				downloaded.BaseCurrencyId != current.BaseCurrencyId || downloaded.AmountPrecision != current.AmountPrecision ||
 				downloaded.RatePrecision != current.RatePrecision || local.LocalDatasetKey != command.LocalDatasetKey)
 			{

@@ -9,6 +9,7 @@ namespace Exchange.Models.Setups;
 /// The listing carries neither storage paths nor configuration records.
 /// A previously listed Master may become unavailable before Connect.
 /// </summary>
+[Obsolete("Use Exchange.Models.Databases.MasterPublicInfo.")]
 public record MasterInfo
 {
 	public required string Id { get; init; }

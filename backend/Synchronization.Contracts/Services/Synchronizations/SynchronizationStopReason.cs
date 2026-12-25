@@ -21,5 +21,7 @@ public enum SynchronizationStopReason
 	MasterBusy = 6,
 	ConnectionLost = 7,
 	Timeout = 8,
-	AcknowledgementNotAccepted = 9
+	AcknowledgementNotAccepted = 9,
+	MasterDeleted = 10,
+	RegistrationRemoved = 11
 }
