@@ -104,7 +104,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 			if (container is not null &&
 			    (container.MasterDatasetKey != system.MasterDatasetKey ||
 				container.LocalDatasetKey != local.LocalDatasetKey ||
-				container.Revision != local.SnapshotRevision))
+				container.Revision != system.CurrentRevision))
 			{
 				throw new InvalidSyncBatchException("Saved container does not match the Local dataset and installed revision.");
 			}
@@ -129,6 +129,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 				unitOfWork,
 				container,
 				system.MasterDatasetKey,
+				system.CurrentRevision,
 				local,
 				cancellationToken);
 			checkpoint = SynchronizationCheckpoint.Captured;
@@ -226,6 +227,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 		ILocalUnitOfWork unitOfWork,
 		SyncContainer? previous,
 		string masterDatasetKey,
+		long installedRevision,
 		LocalConfig local,
 		CancellationToken cancellationToken)
 	{
@@ -237,7 +239,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 			{
 				FormatVersion = SyncContainer.CurrentFormatVersion,
 				SchemaVersion = 1,
-				Revision = local.SnapshotRevision,
+				Revision = installedRevision,
 				MasterDatasetKey = masterDatasetKey,
 				LocalDatasetKey = local.LocalDatasetKey
 			};

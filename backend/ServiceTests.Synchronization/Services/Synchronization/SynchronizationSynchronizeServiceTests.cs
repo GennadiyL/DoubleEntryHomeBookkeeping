@@ -133,7 +133,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(result.Revision, Is.EqualTo(2));
 		Assert.That(Pending().Batches.Single().Added.Single().Type, Is.EqualTo(nameof(Category)));
-		await _prepare.Received(1).Prepare(Arg.Is<LocalConfig>(config => config.AccountNameSeparator == "|" && config.SnapshotRevision == 2),
+		await _prepare.Received(1).Prepare(Arg.Is<LocalConfig>(config => config.AccountNameSeparator == "|"),
 			Arg.Is<LocalJson>(row => _json.Deserialize<SyncContainer>(row.Json, null)!.Batches.Count == 0), Arg.Any<CancellationToken>());
 		await _install.Received(1).Install(Arg.Any<CancellationToken>());
 		await _validate.Received(1).Validate(Arg.Any<CancellationToken>());
@@ -318,7 +318,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 	[Test]
 	public async Task OlderMasterRevisionIsRejectedBeforeDownload()
 	{
-		_configuration.SnapshotRevision = 2;
+		(await _local.SystemConfigRepo.GetAll()).Single().CurrentRevision = 2;
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => _service.Synchronize());
 		await _master.DidNotReceiveWithAnyArgs().Download(default!, default);
 		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);

@@ -64,7 +64,7 @@ internal sealed class MasterSetupService(
 				return;
 			}
 			shared.DirectoryService.CreateDirectory(directory);
-			string template = Path.Combine(AppContext.BaseDirectory, "Assets", "master-template.db");
+			string template = Path.Combine(AppContext.BaseDirectory, "Assets", "dehb-template.db");
 			await using (FileStream source = shared.FileService.OpenRead(template))
 			await using (FileStream destination = shared.FileService.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
 			{
@@ -97,12 +97,20 @@ internal sealed class MasterSetupService(
 			IMasterUnitOfWork unit = factory.CreateMaster(key);
 			if (await unit.LocalRegistrationRepo.GetByLocalDatasetKey(local, token) is null)
 			{
-				unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = local });
+				unit.LocalRegistrationRepo.Add(new LocalRegistration
+				{
+					Id = Guid.NewGuid(),
+					LocalDatasetKey = local,
+					Registered = shared.DateTimeService.UtcNow
+				});
 				await unit.SaveChanges(token);
 				await backup.CreateSnapshot(key, token);
 				token.ThrowIfCancellationRequested();
-				await storage.UploadMaster(key, Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)),
-					access, CancellationToken.None);
+				await storage.UploadMaster(
+					key,
+					Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)),
+					access,
+					CancellationToken.None);
 			}
 			return config.CurrentRevision;
 		}

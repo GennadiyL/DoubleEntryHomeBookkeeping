@@ -81,7 +81,7 @@ internal sealed partial class BusinessHost : IDisposable
 	});
 
 	public long ReadInstalledRevision() => Call<IAppUnitOfWork, long>(async unit =>
-		(await unit.LocalConfigRepo.GetAll().ConfigureAwait(false)).Single().SnapshotRevision);
+		(await unit.SystemConfigRepo.GetAll().ConfigureAwait(false)).Single().CurrentRevision);
 
 	public SystemConfig ReadSettings() => Call<IAppUnitOfWork, SystemConfig>(async unit =>
 	{

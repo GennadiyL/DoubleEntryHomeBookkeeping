@@ -122,11 +122,12 @@ public sealed class SynchronizationWorkflowTests
 		using IServiceScope scope = _provider.CreateScope();
 		ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		LocalConfig config = (await local.LocalConfigRepo.GetAll()).Single();
-		Assert.That(config.SnapshotRevision, Is.EqualTo(2));
+		long installed = (await local.SystemConfigRepo.GetAll()).Single().CurrentRevision;
+		Assert.That(installed, Is.EqualTo(2));
 		Assert.That(config.AccountNameSeparator, Is.EqualTo("|"));
 		Assert.That((await local.CategoryRepo.GetById(_categoryId))!.EditRevision, Is.EqualTo(1));
 		Assert.That((await ReadPending())!.Batches, Is.Empty);
-		Assert.That((await ReadPending())!.Revision, Is.EqualTo(config.SnapshotRevision));
+		Assert.That((await ReadPending())!.Revision, Is.EqualTo(installed));
 		IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!);
 		Assert.That((await master.LocalRegistrationRepo.GetByLocalDatasetKey(config.LocalDatasetKey))!.SyncRevision, Is.EqualTo(2));
 	}
@@ -226,7 +227,7 @@ public sealed class SynchronizationWorkflowTests
 		Assert.ThrowsAsync<SqliteException>(() => Run());
 		Assert.That((await ReadPending())!.Batches.Count, Is.EqualTo(1));
 		using IServiceScope scope = _provider.CreateScope();
-		Assert.That((await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().LocalConfigRepo.GetAll()).Single().SnapshotRevision, Is.Zero);
+		Assert.That((await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.Zero);
 		await _adapter.DidNotReceive().Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
 	}
 
@@ -302,7 +303,7 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That((await service.Synchronize()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.ThrowsAsync<ObjectDisposedException>(async () => await before.SaveChanges());
 		Assert.That((await service.Synchronize()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		Assert.That((await factory.CreateLocal().LocalConfigRepo.GetAll()).Single().SnapshotRevision, Is.EqualTo(1));
+		Assert.That((await factory.CreateLocal().SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.EqualTo(1));
 		Assert.That(File.Exists(Path.Combine(_directory.FullName, StorageValues.CandidateFileName)), Is.False);
 	}
 
@@ -448,8 +449,8 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That(container.Batches.Count, Is.EqualTo(1));
 		Assert.That(container.Revision, Is.Zero);
 		using IServiceScope scope = _provider.CreateScope();
-		LocalConfig local = (await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().LocalConfigRepo.GetAll()).Single();
-		Assert.That(local.SnapshotRevision, Is.Zero);
+		SystemConfig local = (await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().SystemConfigRepo.GetAll()).Single();
+		Assert.That(local.CurrentRevision, Is.Zero);
 		await _adapter.DidNotReceive().Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
 	}
 
@@ -621,7 +622,7 @@ public sealed class SynchronizationWorkflowTests
 		await using (AsyncServiceScope scope = _provider.CreateAsyncScope())
 		{
 			ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
-			Assert.That((await local.LocalConfigRepo.GetAll()).Single().SnapshotRevision, Is.EqualTo(revision));
+			Assert.That((await local.SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.EqualTo(revision));
 			Assert.That(await local.CategoryRepo.GetById(_categoryId), Is.Not.Null);
 		}
 		Assert.That((await ReadPending())!.Batches.Count, Is.EqualTo(revision == 0 ? 1 : 0));

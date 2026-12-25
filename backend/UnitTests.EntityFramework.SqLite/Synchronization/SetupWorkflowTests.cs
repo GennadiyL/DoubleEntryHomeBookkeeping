@@ -135,7 +135,7 @@ public sealed class SetupWorkflowTests
 		await setup.Connect(create.MasterId, input.LocalDatasetKey);
 		Assert.That(Sql(file, "SELECT COUNT(*) FROM LocalRegistration"), Is.EqualTo(1));
 		Assert.That(Sql(file, "SELECT SyncRevision FROM LocalRegistration"), Is.EqualTo(7));
-		Assert.That(Sql(Local("client"), "SELECT SnapshotRevision FROM LocalConfig"), Is.EqualTo(7));
+		Assert.That(Sql(Local("client"), "SELECT CurrentRevision FROM SystemConfig"), Is.EqualTo(7));
 		Assert.That(await File.ReadAllBytesAsync(snapshot), Is.EqualTo(original));
 		Sql(file, "PRAGMA user_version=999");
 		Assert.ThrowsAsync<IncompatibleSchemaException>(() => master.RegisterLocal(create.MasterId, Guid.NewGuid().ToString("D")));

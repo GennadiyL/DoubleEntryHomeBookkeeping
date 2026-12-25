@@ -38,6 +38,7 @@ internal sealed class PrepareCandidateCommand : IPrepareCandidateCommand
 			throw new InvalidOperationException("Candidate preparation requires a transaction.");
 		}
 		await unit.Database.ExecuteSqlRawAsync("""
+			DELETE FROM "LocalRegistration";
 			DELETE FROM "Transaction" WHERE "DeleteRevision" IS NOT NULL;
 			DELETE FROM "Template" WHERE "DeleteRevision" IS NOT NULL;
 			DELETE FROM "Report" WHERE "DeleteRevision" IS NOT NULL;

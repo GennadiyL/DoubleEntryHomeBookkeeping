@@ -1805,5 +1805,5 @@ INSERT INTO "TransactionEntry" ("Id", "TransactionId", "AccountId", "Position", 
 INSERT INTO "Transaction" ("Id", "EditRevision", "DeleteRevision", "ModificationType", "DateTime", "State", "Description") VALUES (X'1D8055A0F04E7BF9138E2BEC1F3B5701', 0, NULL, 0, '2026-10-31 20:58:00', 3, 'Electricity payment');
 INSERT INTO "TransactionEntry" ("Id", "TransactionId", "AccountId", "Position", "CumulativeAmount", "Amount", "Rate") VALUES (X'8BBBCB7B907ED5C3B3069CFCB98478C4', X'1D8055A0F04E7BF9138E2BEC1F3B5701', X'C2621B3861CD4672CAEBEE2705E2354B', 0, 0, 198100, 10000);
 INSERT INTO "TransactionEntry" ("Id", "TransactionId", "AccountId", "Position", "CumulativeAmount", "Amount", "Rate") VALUES (X'2A85DB05B1A8B5AA24DEFE5A5B3DC0BB', X'1D8055A0F04E7BF9138E2BEC1F3B5701', X'6C2DBE4A9D308BB465DCD9AAFCA4F634', 1, 0, -198100, 10000);
-INSERT INTO "LocalRegistration" ("Id", "LocalDatasetKey", "SyncDateTime", "SyncRevision") VALUES (X'C7723FB97539B045E710BDB8148BD51C', '00000000-0000-0000-0000-000000000006', NULL, 0);
+INSERT INTO "LocalRegistration" ("Id", "LocalDatasetKey", "Registered", "SyncDateTime", "SyncRevision") VALUES (X'C7723FB97539B045E710BDB8148BD51C', '00000000-0000-0000-0000-000000000006', strftime('%Y-%m-%d %H:%M:%f0000', 'now'), NULL, 0);
 COMMIT;

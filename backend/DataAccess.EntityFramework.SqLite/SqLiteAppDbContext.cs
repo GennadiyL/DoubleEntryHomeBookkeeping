@@ -49,10 +49,9 @@ public sealed class SqLiteAppDbContext : AppDbContext
 		modelBuilder.Entity<Transaction>().ToTable(nameof(Transaction));
 		modelBuilder.Entity<TransactionEntry>().ToTable(nameof(TransactionEntry));
 		modelBuilder.Entity<SystemConfig>().ToTable(nameof(SystemConfig));
-		modelBuilder.Entity<SystemConfig>().Property(entity => entity.OwnerKey).HasColumnName("OwnerId");
 		modelBuilder.Entity<LocalConfig>().ToTable(nameof(LocalConfig));
-		modelBuilder.Entity<LocalConfig>().Ignore(entity => entity.DisplayName);
-		modelBuilder.Entity<LocalConfig>().Ignore(entity => entity.LastLocalEdit);
+		modelBuilder.Entity<LocalConfig>().Property(entity => entity.LastLocalEdit)
+			.HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 		modelBuilder.Entity<LocalJson>().ToTable(nameof(LocalJson));
 		modelBuilder.Entity<SystemConfig>().HasOne<Currency>().WithMany().HasForeignKey(config => config.BaseCurrencyId).OnDelete(DeleteBehavior.Restrict);
 		modelBuilder.Entity<Account>().HasOne(entity => entity.Currency).WithMany()
@@ -62,7 +61,8 @@ public sealed class SqLiteAppDbContext : AppDbContext
 		modelBuilder.Entity<TemplateEntry>().HasOne(entity => entity.Account).WithMany()
 			.HasForeignKey(entity => entity.AccountId).OnDelete(DeleteBehavior.Restrict);
 		modelBuilder.Entity<LocalRegistration>().ToTable(nameof(LocalRegistration));
-		modelBuilder.Entity<LocalRegistration>().Ignore(entity => entity.Registered);
+		modelBuilder.Entity<LocalRegistration>().Property(entity => entity.Registered)
+			.HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 		modelBuilder.Entity<LocalRegistration>().HasIndex(entity => entity.LocalDatasetKey).IsUnique();
 		modelBuilder.Entity<Transaction>().Property(entity => entity.DateTime)
 			.HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
@@ -70,7 +70,7 @@ public sealed class SqLiteAppDbContext : AppDbContext
 			.HasConversion(value => value, value => value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : (DateTime?)null);
 		modelBuilder.Entity<LocalSyncBatch>().ToTable(nameof(LocalSyncBatch));
 		modelBuilder.Entity<LocalSyncBatch>().HasOne(entity => entity.LocalRegistration).WithMany()
-			.HasForeignKey(entity => entity.LocalRegistrationId).OnDelete(DeleteBehavior.Restrict);
+			.HasForeignKey(entity => entity.LocalRegistrationId).OnDelete(DeleteBehavior.Cascade);
 		modelBuilder.Entity<LocalSyncBatch>().HasIndex(entity => new { entity.LocalRegistrationId, entity.SyncKey }).IsUnique();
 		foreach (IMutableEntityType entityType in modelBuilder.Model.GetEntityTypes())
 		{

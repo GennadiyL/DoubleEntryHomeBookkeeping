@@ -143,7 +143,13 @@ internal sealed class DownloadOperation : IDownloadOperation
 		LocalConfig local;
 		if (pending is null)
 		{
-			local = new LocalConfig { Id = Guid.NewGuid(), LocalDatasetKey = command.LocalDatasetKey };
+			local = new LocalConfig
+			{
+				Id = Guid.NewGuid(),
+				LocalDatasetKey = command.LocalDatasetKey,
+				DisplayName = command.LocalDatasetKey,
+				LastLocalEdit = _shared.DateTimeService.UtcNow
+			};
 		}
 		else
 		{
@@ -175,7 +181,6 @@ internal sealed class DownloadOperation : IDownloadOperation
 			FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = pending?.SchemaVersion ?? 1,
 			MasterDatasetKey = command.MasterDatasetKey, LocalDatasetKey = command.LocalDatasetKey, Revision = revision
 		};
-		local.SnapshotRevision = revision;
 		await using IUnitOfWorkTransaction transaction = await candidate.BeginTransaction(token);
 		try
 		{

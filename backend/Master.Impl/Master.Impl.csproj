@@ -5,7 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
-        <None Update="Assets\master-template.db" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Update="Assets\dehb-template.db" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <ProjectReference Include="..\Business.Contracts\Business.Contracts.csproj" />
         <ProjectReference Include="..\Master.Contracts\Master.Contracts.csproj" />
         <ProjectReference Include="..\DataAccess.Contracts\DataAccess.Contracts.csproj" />

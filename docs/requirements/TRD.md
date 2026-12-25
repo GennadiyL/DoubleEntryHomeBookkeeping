@@ -2,7 +2,7 @@
 
 ## Setup / Databases architecture for BRD 0.262
 
-**TRD 0.303 · Draft · Architecture review · 2026-12-25.** The requesting user approved BRD 0.262 for Setup / Databases and the associated synchronization and cleanup rules. The 2026-12-25 retry amendment is recorded in BRD 0.263. This draft maps that scope to Windows and the cloud service. Development handoff is pending architecture and contract review. Billing, quota values and Azure deployment are outside this review.
+**TRD 0.304 · Draft · Architecture review · 2026-12-25.** The requesting user approved BRD 0.262 for Setup / Databases and the associated synchronization and cleanup rules. The 2026-12-25 retry amendment is recorded in BRD 0.263. This draft maps that scope to Windows and the cloud service. Development handoff is pending architecture and contract review. Billing, quota values and Azure deployment are outside this review.
 
 ### Boundaries and ownership
 
@@ -68,7 +68,7 @@ Here `account` denotes the account explicitly selected for the cloud operation. 
 
 | Other Synchronization contracts | Windows use |
 | --- | --- |
-| `BusinessHost.ReadInstalledRevision()` (existing) | Read LocalConfig.SnapshotRevision offline for the selected Local. Reuse this value for the Databases panel. |
+| `BusinessHost.ReadInstalledRevision()` (existing) | Read SystemConfig.CurrentRevision offline for the selected Local. Reuse this value for the Databases panel. |
 | `ISynchronizationService.Synchronize(...)` (existing) | Run Sync now for the current linked Local, using the existing progress and cancellation contract. Definitive removal or Master deletion detaches the affected Local and preserves its data. |
 | `IDiagnosticsService.GetLatestSyncReport(...)` (existing contract) | Supply Latest result when a report is available. |
 
@@ -80,7 +80,7 @@ Use the existing ISynchronizationService.Synchronize overloads for every attempt
 
 1. Save pending edits. Capture new changes into a fresh batch and append it to the retained sequence. Persist the sequence and accept the captured changes together. Preserve previous SyncKey values and contents. Send all pending batches in order.
 2. Master checks each receipt by registration and SyncKey. Skip an identical payload, reject a different payload under the same key and process each unseen batch once. Apply ordinary conflict rules to new edits. An interrupted attempt can publish a prefix of the sequence.
-3. When a snapshot is needed, verify the dataset, revision and all submitted receipts before replacement. Failure before durable installation preserves the current Local and pending batches. On installation set SnapshotRevision and start with an empty batch list. LocalJson can hold an empty SyncContainer for the installed revision.
+3. When a snapshot is needed, verify the dataset, revision and all submitted receipts before replacement. Failure before durable installation preserves the current Local and pending batches. On installation retain the validated SystemConfig.CurrentRevision and start with an empty batch list. LocalJson can hold an empty SyncContainer for the installed revision.
 4. Acknowledge the installed revision even when no download is needed. A failure or cancellation between installation and acknowledgement leaves that revision usable. The next ordinary attempt captures subsequent edits, obtains any newer snapshot and acknowledges the revision then installed. Checkpoints describe an individual attempt only.
 
 ### Databases actions and manual review scenarios
@@ -211,10 +211,14 @@ All columns are required except the contact timestamp as specified above. Mainta
 
 For a replacement, roll back both conditional writes if either DeleteIfCreated or Publish fails. A new attempt must re-evaluate the current publication. Keep the existing SQLite and snapshot transfer coordination independent of registry writes.
 
-| SQLite table in the fresh template | Proposed change and writer |
+**Fresh database scripts (0.304).** Apply [Azure SQL 001-schema.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/001-schema.sql) once to an empty administration database. Run [verify.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/verify.sql) separately in a test database. It rolls back the sample lifecycle.
+
+From the repository root run `node backend/tools/build-master-template.mjs --test` to rebuild the empty template and the 500-transaction Local test database. Omit `--test` to rebuild only the template. [SQLite scripts](../../backend/DataAccess.EntityFramework.SqLite/Assets) 001 and 002 create schema v5 and root groups. Apply either 003 for Master or 004 for Local. The [small unit test fixtures](../../backend/UnitTests.EntityFramework.SqLite/SqlAssets) follow 001 directly. Existing databases have no migration in this release.
+
+| SQLite table in the fresh template | Change and writer |
 | --- | --- |
-| LocalConfig (PM-012) | Add required DisplayName TEXT and LastLocalEdit TEXT. Initialize edit time on Local creation. Use UTC with seven fractional digits throughout backup and registry comparison. Preserve local metadata on installation. Read the installed revision from SnapshotRevision. |
-| SystemConfig | Use nullable OwnerKey and MasterDatasetKey. The existing SQLite test schema maps OwnerKey to its original OwnerId column. Both are present for a linked cloud Local and absent for standalone use. |
+| LocalConfig (PM-012) | Add required DisplayName TEXT and LastLocalEdit TEXT. Initialize edit time on Local creation. Use UTC with seven fractional digits throughout backup and registry comparison. Preserve local metadata on installation. Read the installed revision from SystemConfig.CurrentRevision. |
+| SystemConfig | Use nullable OwnerKey and MasterDatasetKey. Both are present for a linked cloud Local and absent for standalone use. |
 | LocalRegistration (PM-014) | Add required Registered TEXT from the service clock, including for the originator. A registration retry preserves this time. Keep the unique LocalDatasetKey index. Use SyncDateTime when present and Registered otherwise for inactivity. Only a confirmed SyncDateTime makes SyncRevision eligible for marker cleanup. |
 | LocalSyncBatch | Change the LocalRegistrationId FK from RESTRICT to ON DELETE CASCADE in the fresh template. Removing a registration deletes only its receipts. Preserve the unique (LocalRegistrationId, SyncKey) index. |
 
@@ -515,12 +519,14 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - The Windows host registers AddMasterSetup alongside AddMasterModule. AddBusinessModule includes AddCurrencyCatalog. The Local service and adapter use the existing synchronization registrations.
 - Setup calls IInstallCandidateCommand.InstallInitial(bool replaceCorrupted) after a second eligibility check. It never opens the damaged Local to complete a journal. Ordinary synchronization continues to use Install with both databases available.
-- The database version comes from SQLite user_version (2). The synchronization envelope retains its existing SchemaVersion (1) and FormatVersion (2).
+- The database version comes from SQLite user_version (5). The synchronization envelope retains its existing SchemaVersion (1) and FormatVersion (2).
 - Regenerate the packaged template from the repository root with `node backend/tools/build-master-template.mjs` using Node.js 24 when the schema or root seed changes. A fresh Windows distribution includes the template and currency catalog without local.db.
 
 **Local test decision, 2026-10-22.** The in-process baseline retained registrations indefinitely. For redesigned Setup, BRD 0.262 BR-041 expires a registration after more than 90 days of inactivity. BR-042 preserves the Local and its edits. Microsoft Entra External ID separately manages cloud token lifetimes under BR-005.
 
 ## Document Control and BRD Reference
+
+- Revision 0.304, 2026-12-25 (Draft, SQL) - Define the fresh SQLite v5 and Azure SQL scripts. Use SystemConfig.CurrentRevision for the installed revision. Complete the database template portion of TD-002.
 
 - Revision 0.303, 2026-12-25 (Draft, Contract review) - Name the client projection returned by GetMasters MasterInfo.
 - Revision 0.302, 2026-12-25 (Draft, Contract review) - Name the public Master discovery types MasterPublicInfo and MasterPublicState.
@@ -667,7 +673,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.303**, 2026-12-25. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.304**, 2026-12-25. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -1345,7 +1351,7 @@ MasterDb and LocalDb have identical business database schemas, including redunda
 | DeleteRevision | int64 | Nullable | On Local, null means alive and 0 means uncaptured soft deletion; acceptance physically removes captured deletions. On Master, null means alive and a positive revision identifies accepted deletion. Candidate cleanup removes positive Master markers before installation. No separate deletion flag or timestamp. |
 | ModificationType | flags enum | Required | None = 0, Content = 1, Order = 2; bits combine. No Deletion bit. Local content edits and reorders preserve each other. Delete/restore do not alter these bits. Capture includes DeleteRevision 0 even with None; wire Deleted objects carry full content with Content set. Acceptance clears captured flags on surviving rows. Master stores None. |
 
-Signed 64-bit integer (`int64`) width is confirmed for EditRevision, DeleteRevision and all snapshot-version references, including SnapshotRevision. Scalar storage mapping remains TQ-02/TQ-04. **Revision** means the positive int64 identity of a Master database snapshot within MasterDatasetKey. Each newly accepted delta batch produces one snapshot and one Revision; merge revision and snapshot version are the same counter, not separate counters or timestamps. EditRevision and DeleteRevision both reference this counter. Existing fields named Version, PublishedVersion, InstalledVersion and SnapshotRevision refer to this same snapshot Revision; their names are retained here. An entity stores the Revision of its last accepted content change, not an entity-specific counter.
+Signed 64-bit integer (`int64`) width is confirmed for EditRevision, DeleteRevision and all snapshot-version references, including CurrentRevision. Scalar storage mapping remains TQ-02/TQ-04. **Revision** means the positive int64 identity of a Master database snapshot within MasterDatasetKey. Each newly accepted delta batch produces one snapshot and one Revision; merge revision and snapshot version are the same counter, not separate counters or timestamps. EditRevision and DeleteRevision both reference this counter. Existing fields named Version, PublishedVersion, InstalledVersion and SnapshotRevision refer to this same snapshot Revision; their names are retained here. An entity stores the Revision of its last accepted content change, not an entity-specific counter.
 
 Assignment authority: Local initializes EditRevision to null for a new entity and sets it to 0 when durably capturing a surviving new row. Added-then-deleted rows are captured in JSON and physically removed instead. Zero means that entity may exist on Master but its accepted Revision is unknown; it does not mean Master itself is unavailable. An ordinary edit to an entity with a known positive EditRevision preserves that value. Only Master assigns positive EditRevision values; Local copies them during installation. Accepted Master entities always have EditRevision >= 1. EditRevision must never be negative. DeleteRevision null is valid on both sides; only Local originates 0 and only Master originates a positive deletion Revision. Accepting deletion at Revision R sets both EditRevision and DeleteRevision to R. Accepting restoration at Revision S sets EditRevision to S and DeleteRevision to null.
 
@@ -1425,7 +1431,7 @@ This decision supersedes the legacy LocalAppUnitOfWork snapshot methods and acti
 - ICleanDataFilesCommand.CleanAll(databaseFilePath) removes a closed database and its provider-specific auxiliary files. The SQLite implementation owns the WAL, shared-memory and rollback-journal suffixes. Master and Synchronization operations inject the command and do not enumerate these suffixes.
 - StorageValues is the shared source for database filenames, revision snapshot names, directory prefixes, the Local directory configuration key. All database filenames are lowercase: local.db, master.db, candidate.db and snapshot_{Revision}.db.
 - DataAccess:LocalDirectory contains local.db and the temporary candidate.db. Download writes candidate.db, closes the transfer stream, and validates SQLite integrity, foreign keys, schema, Master identity, immutable settings and actual revision.
-- Candidate preparation copies LocalConfig, sets SnapshotRevision, and persists LocalJson after removing batches confirmed by receipts in the downloaded database. Only when pending batches exist, resolve LocalRegistration by LocalDatasetKey in the candidate and verify each receipt by LocalRegistration.Id and SyncKey. Reject installation if the required registration or any receipt is missing, or a receipt revision exceeds the downloaded revision. With no pending batches, skip this lookup and retain all other applicable checks. Cumulative amounts are rebuilt against Candidate, within the preparation transaction.
+- Candidate preparation copies LocalConfig, preserves the downloaded SystemConfig.CurrentRevision, and persists LocalJson after removing batches confirmed by receipts in the downloaded database. Only when pending batches exist, resolve LocalRegistration by LocalDatasetKey in the candidate and verify each receipt by LocalRegistration.Id and SyncKey. Reject installation if the required registration or any receipt is missing, or a receipt revision exceeds the downloaded revision. With no pending batches, skip this lookup and retain all other applicable checks. Cumulative amounts are rebuilt against Candidate, within the preparation transaction.
 - Installation completes SQLite journals, closes both units through the factory, and atomically replaces local.db with candidate.db. It does not delete local.db before replacement. Factory cache entries are removed so subsequent access creates a new context.
 - Acknowledgement occurs only after successful installation. Acknowledgement failure retains the installed Local database and its pruned JSON for retry.
 - Failed preparation or cancellation before replacement preserves the existing Local database. Candidate files and sidecars are cleaned after the Candidate connection closes; leftovers from interrupted attempts are discarded before the next download.
@@ -1464,7 +1470,7 @@ The workflow is idempotent across Local/Master boundaries and uses Local transac
 | Before the capture/acceptance transaction commits | Roll back that transaction. Existing Local changes and any previously durable pending JSON remain available for retry; the new capture is not committed. |
 | After capture commits, while submitting to Master | Keep the saved batches and original SyncKeys. Master may already have applied them even if no response is received. Retry the same identities; Master deduplicates them. |
 | During Download or Candidate preparation, before replacement | Discard the Candidate after closing its connection. Preserve the current Local database and its durable pending JSON. Retry later. |
-| Local replacement has completed | Keep the installed database. It already contains the copied LocalConfig, updated SnapshotRevision and LocalJson with confirmed batches removed. Cancellation cannot revert this installation. |
+| Local replacement has completed | Keep the installed database. It already contains the copied LocalConfig, the installed CurrentRevision and LocalJson with confirmed batches removed. Cancellation cannot revert this installation. |
 | During acknowledgement | Keep the installed Local database and its pruned JSON container. Master may or may not have recorded the receipt; repeating acknowledgement is safe. Confirmed batches are not retained until acknowledgement. |
 | Acknowledgement succeeds | Master records LocalRegistration.SyncRevision and related acknowledgement metadata. No additional Local database write or JSON cleanup is required after this response. A late Cancel request does not make the successful operation invalid. |
 
@@ -1579,7 +1585,7 @@ Progress contract, popup dismissal and summary contents are confirmed; concrete 
 
 Confirmed 2026-11-11: SystemConfig.CurrentRevision starts at 0. Each newly applied batch increments it by exactly 1 atomically with its business changes and receipt, and produces a new snapshot for that revision under the confirmed publication lifecycle. Confirmed 2026-12-12 — RegisterLocal leaves CurrentRevision and all published snapshots unchanged. Empty submissions and retries of already applied batches do not allocate another revision or create another snapshot. One synchronization may apply multiple new batches, producing one revision and snapshot per batch. Snapshot filenames are snapshot_{Revision}.db under Master_{MasterKey}/. Initial revision zero downloads the main database.
 
-LocalConfig.SnapshotRevision records the installed snapshot as required int64. Master records acknowledgement in LocalRegistration.SyncRevision, required int64 initially 0, and nullable UTC SyncDateTime. Acknowledge is monotonic and safely repeatable. Registration belongs to shared business schema, not Admin.db. Download alone does not acknowledge installation.
+SystemConfig.CurrentRevision records the installed snapshot as required int64. Master records acknowledgement in LocalRegistration.SyncRevision, required int64 initially 0, and nullable UTC SyncDateTime. Acknowledge is monotonic and safely repeatable. Registration belongs to shared business schema, not Admin.db. Download alone does not acknowledge installation.
 
 Master accepts deletion by assigning the accepted batch revision and setting DeleteRevision to the snapshot Version publishing that deletion. Local hard-deletes the accepted deleted row during installation. For deletion-marker cleanup, consider only registrations with non-null SyncDateTime. Each participating Local must have SyncRevision >= DeleteRevision before a subsequent snapshot may omit the marker. Skip deletion-marker cleanup when no registration has a non-null SyncDateTime. Download failure/missing receipt does not satisfy this condition. Winning restoration clears the marker and cancels deletion eligibility.
 
@@ -1814,7 +1820,7 @@ Shared Id/sync tracking. Referenced group/element identities are soft references
 | RatePrecision | int32 | Required | Rate fractional places; range 0–4 inclusive, default 4; selected at creation, immutable | BR-017; confirmed |
 
 
-Identifier naming convention (2026-12-25). Use Id and {Entity}Id for Guid identifiers and foreign keys. Use Key for string identifiers. The validated Entra oid is serialized as OwnerKey. The current SQLite test schema stores this value in the legacy OwnerId TEXT column. The fresh template uses OwnerKey.
+Identifier naming convention (2026-12-25). Use Id and {Entity}Id for Guid identifiers and foreign keys. Use Key for string identifiers. The validated Entra oid is serialized as OwnerKey. SQLite v5 uses OwnerKey TEXT in both the template and test data.
 
 Purpose: one initialized SystemConfig per dataset, present in Master and Local snapshots. Identity, dataset key, base currency and precisions are set at initialization. Local has no editable fields. SystemConfig has no tracking fields and is excluded from capture/acceptance and business merge. Unsupported external Local edits are not sent to Master. Only Master updates CurrentRevision; snapshot installation supplies the authoritative row to Local.
 
@@ -1827,7 +1833,7 @@ BaseCurrencyId is the sole configuration entity reference, ID-only without navig
 | Id | uuid | Required | Single LocalConfig row identity generated on Local during initialization; retained locally through database replacement; never merged | User confirmation 2026-09-30 |
 | LocalDatasetKey | string | Required | Local copy identity generated as a string at the start of Setup; stored in LocalConfiguration and registered on Master. Preserve through synchronization database replacement; a fresh installation gets a new key. Not the configuration primary key. | BR-001/005; name, type, placement and lifecycle confirmed 2026-09-29 |
 | DisplayName | string | Required for redesigned Setup | User-entered Local name, unique within this installation. Preserve on snapshot installation and Disconnect. | TQ-18, BRD 0.262 BC-002 and FR-002 |
-| SnapshotRevision | int64 | Required; default 0 | Successfully installed snapshot Version; placement here proposed | Confirmed 2026-09-27 |
+| LastLocalEdit | datetime | Required | UTC timestamp of the last Local bookkeeping edit, initialized at creation. Preserve on replacement. | Setup / Databases |
 | AccountNameOrder | enum | Required | Stored component order; AccountNameOrder values are defined in the confirmed enum table below: Undefined = 0 and six component permutations = 1–6. Default CorrespondentCategoryProject = 1. | BR-012; enum and property renamed, Undefined and numeric values confirmed 2026-09-30 |
 | AccountNameSeparator | string | Required | Stored separator; one non-whitespace character; UI empty/whitespace defaults to / on focus loss or Save; Unicode counting TQ-01 | BR-012; stored setting/name confirmed 2026-09-29; type proposed |
 | AccountNameAddCurrency | bool | Required | Local flag, default false, append selected account currency identifier | LocalConfig property name and bool type confirmed 2026-10-08; required with existing default false; BR-005/012 |
@@ -1838,7 +1844,7 @@ Confirmed account-name format (2026-09-29): derive the format from stored Accoun
 
 Default ConflictPriority is Local (user correction, 2026-09-30), matching the existing code. This changes only the initial preference; existing conflict-resolution and validity rules remain. The user reaffirmed Local as the default on 2026-10-08; BRD 0.218 BR-029 is aligned.
 
-**Technical debt — redundant SnapshotRevision.** Keep LocalConfig.SnapshotRevision for now. Download installs a snapshot whose SystemConfig.CurrentRevision equals the installed revision. Local edits leave that value unchanged. Before removing SnapshotRevision, verify this invariant for pending batches, interrupted replacement, rollback and acknowledgement retries. Then switch synchronization and UI readers to CurrentRevision and migrate the schema. Master-side LocalRegistration.SyncRevision tracks a separate acknowledgement.
+**SQLite v5.** SystemConfig.CurrentRevision identifies the installed snapshot. Pending Local edits do not advance it. Replacement installs the validated revision with the candidate. A failed replacement retains the previous database and revision. LocalRegistration.SyncRevision separately tracks Master acknowledgement.
 
 Exactly one LocalConfig row per local copy. Local generates its Id once. Preserve the row and its identity through database replacement; never merge or synchronize it with Master configuration. No login/password assumed here. Lifecycle initialize/update locally. Local settings use the confirmed single-application editing scope; transaction integrity remains TQ-02 and auditing remains unresolved. Defaults/format constraints are confirmed business rules; physical columns are proposals.
 
@@ -1871,6 +1877,7 @@ The table above is the historical combined Owner/Master proposal for the prototy
 | --- | --- | --- | --- | --- |
 | Id | uuid | Required | Registration primary key | Confirmed 2026-10-21; reaffirmed 2026-11-11 |
 | LocalDatasetKey | string | Required | Unique within dataset database | Confirmed |
+| Registered | datetime | Required | UTC registration timestamp preserved across retries. | Setup / Databases |
 | SyncDateTime | datetime | Nullable | UTC acknowledgement time; null before initial acknowledgement | Confirmed |
 | SyncRevision | int64 | Required | Initially 0; acknowledged revision never decreases | Confirmed |
 
@@ -1878,7 +1885,7 @@ Shared business schema on Master and Local, not Admin.db. No MasterDatasetKey, L
 
 ### PM-015 - Synchronization persistence
 
-Former SynchronizationState/attempt schema retired; no persistent Stage, PublishedVersion or InstalledVersion record. LocalJson stores durable SyncContainer with ordered immutable batches; LocalConfig.SnapshotRevision records installation and LocalRegistration records acknowledgement.
+Former SynchronizationState/attempt schema retired; no persistent Stage, PublishedVersion or InstalledVersion record. LocalJson stores durable SyncContainer with ordered immutable batches; SystemConfig.CurrentRevision records installation and LocalRegistration records acknowledgement.
 
 LocalSyncBatch is the durable Master receipt in shared business schema:
 
@@ -2396,7 +2403,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.303.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.304.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
@@ -2423,7 +2430,7 @@ All five `catch` blocks that construct a custom exception pass the caught except
 
 ### TD-002 - Consolidate application assets under `Assets/`
 
-**Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup--databases-architecture-for-brd-0262). Apply the template rename in the generator, packaging, runtime lookups and tests. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
+**Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup--databases-architecture-for-brd-0262). The database template rename is complete in the generator, project packaging and runtime lookup as of 2026-12-25. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
 
 ## Clarification Log
 

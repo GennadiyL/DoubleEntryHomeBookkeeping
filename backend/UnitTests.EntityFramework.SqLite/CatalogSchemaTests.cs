@@ -109,7 +109,7 @@ public sealed class CatalogSchemaTests
 		check.CommandText = "PRAGMA foreign_key_check;";
 		Assert.That(await check.ExecuteScalarAsync(), Is.Null);
 		check.CommandText = "PRAGMA user_version;";
-		Assert.That(await check.ExecuteScalarAsync(), Is.EqualTo(4L));
+		Assert.That(await check.ExecuteScalarAsync(), Is.EqualTo(StorageValues.SchemaVersion));
 	}
 
 	[TestCase(false)]
@@ -427,6 +427,8 @@ public sealed class CatalogSchemaTests
 			LocalConfig config = (await unit.LocalConfigRepo.GetAll()).Single();
 			Assert.That(config.AccountNameAddCurrency, Is.False);
 			Assert.That(config.AccountNameSeparator, Is.EqualTo("/"));
+			config.DisplayName = "Household";
+			config.LastLocalEdit = DateTime.UnixEpoch.AddTicks(7654321);
 			config.AccountNameSeparator = "|";
 			config.AccountNameOrder = AccountNameOrder.ProjectCategoryCorrespondent;
 			config.AccountNameAddCurrency = true;
@@ -437,6 +439,9 @@ public sealed class CatalogSchemaTests
 		{
 			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
 			LocalConfig config = (await unit.LocalConfigRepo.GetAll()).Single();
+			Assert.That(config.DisplayName, Is.EqualTo("Household"));
+			Assert.That(config.LastLocalEdit, Is.EqualTo(DateTime.UnixEpoch.AddTicks(7654321)));
+			Assert.That(config.LastLocalEdit.Kind, Is.EqualTo(DateTimeKind.Utc));
 			Assert.That((config.AccountNameSeparator, config.AccountNameOrder, config.AccountNameAddCurrency), Is.EqualTo(("|", AccountNameOrder.ProjectCategoryCorrespondent, true)));
 			Guid baseCurrencyId = (await unit.SystemConfigRepo.GetAll()).Single().BaseCurrencyId;
 			IAccountService accounts = scope.ServiceProvider.GetRequiredService<IAccountService>();
@@ -607,6 +612,7 @@ public sealed class CatalogSchemaTests
 		LocalRegistration registration = new()
 		{
 			Id = Guid.NewGuid(), LocalDatasetKey = "device-a",
+			Registered = new DateTime(2026, 10, 20, 12, 30, 0, DateTimeKind.Utc).AddTicks(1234567),
 			SyncDateTime = new DateTime(2026, 10, 21, 12, 30, 0, DateTimeKind.Utc), SyncRevision = 8
 		};
 		LocalSyncBatch batch = new()
@@ -630,10 +636,16 @@ public sealed class CatalogSchemaTests
 		Assert.That((loaded.LocalRegistrationId, loaded.SyncKey, loaded.Revision, loaded.PayloadHash),
 			Is.EqualTo((registration.Id, "batch-a", 9L, "payload-hash")));
 		Assert.That(loaded.LocalRegistration.Id, Is.EqualTo(registration.Id));
+		Assert.That(loaded.LocalRegistration.Registered, Is.EqualTo(registration.Registered));
+		Assert.That(loaded.LocalRegistration.Registered.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(loaded.LocalRegistration.SyncDateTime, Is.EqualTo(registration.SyncDateTime));
 		Assert.That(loaded.LocalRegistration.SyncDateTime!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(loaded.LocalRegistration.SyncRevision, Is.EqualTo(8));
 		Assert.That((await read.SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.EqualTo(long.MaxValue));
+		await using SqliteCommand delete = _lifetime.CreateCommand();
+		delete.CommandText = "DELETE FROM LocalRegistration WHERE LocalDatasetKey = 'device-a'";
+		Assert.That(await delete.ExecuteNonQueryAsync(), Is.EqualTo(1));
+		Assert.That(await read.LocalSyncBatchRepo.GetById(batch.Id), Is.Null);
 	}
 
 	[TestCase("registration")]

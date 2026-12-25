@@ -14,7 +14,7 @@ namespace Business.Models.Constants;
 /// </summary>
 public static class StorageValues
 {
-	public const int SchemaVersion = 4;
+	public const int SchemaVersion = 5;
 	public const string LocalFileName = "local.db";
 	public const string MasterFileName = "master.db";
 	public const string CandidateFileName = "candidate.db";

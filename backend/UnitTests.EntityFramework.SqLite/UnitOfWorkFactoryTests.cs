@@ -385,7 +385,6 @@ public sealed class UnitOfWorkFactoryTests
 		await ((IEntityFrameworkUnitOfWork)local).Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 		await SetRevision(local, 3);
 		LocalConfig configuration = (await local.LocalConfigRepo.GetAll()).Single();
-		configuration.SnapshotRevision = 11;
 		configuration.AccountNameSeparator = "|";
 		IPrepareCandidateCommand prepare = scope.ServiceProvider.GetRequiredService<IPrepareCandidateCommand>();
 		await scope.ServiceProvider.GetRequiredService<IValidateCandidateCommand>().Validate();
@@ -394,7 +393,6 @@ public sealed class UnitOfWorkFactoryTests
 			await prepare.Prepare(configuration, new LocalJson { Json = "{\"batches\":[]}" });
 			await candidate.CommitTransaction(transaction);
 		}
-		Assert.That((await local.LocalConfigRepo.GetAll()).Single().SnapshotRevision, Is.Zero);
 		Assert.That(await GetRevision(local), Is.EqualTo(3));
 		await using (System.Data.Common.DbCommand command = database.GetDbConnection().CreateCommand())
 		{

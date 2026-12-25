@@ -68,7 +68,8 @@ CREATE TABLE "LocalConfig" (
     "AccountNameOrder" INTEGER NOT NULL,
     "ConflictPriority" INTEGER NOT NULL,
     "SyncTrigger" INTEGER NOT NULL,
-    "SnapshotRevision" INTEGER NOT NULL,
+    "DisplayName" TEXT NOT NULL,
+    "LastLocalEdit" TEXT NOT NULL,
     "AccountNameSeparator" TEXT NOT NULL,
     "AccountNameAddCurrency" INTEGER NOT NULL
 );
@@ -235,7 +236,7 @@ CREATE TABLE "SystemConfig" (
     "Id" BLOB NOT NULL CONSTRAINT "PK_SystemConfig" PRIMARY KEY,
     "BaseCurrencyId" BLOB NOT NULL,
     "MasterDatasetKey" TEXT NULL,
-    "OwnerId" TEXT NULL,
+    "OwnerKey" TEXT NULL,
     "CurrentRevision" INTEGER NOT NULL,
     "AmountPrecision" INTEGER NOT NULL,
     "RatePrecision" INTEGER NOT NULL,
@@ -338,6 +339,7 @@ CREATE INDEX "IX_Report_GroupId" ON "Report" ("GroupId");
 CREATE TABLE "LocalRegistration" (
     "Id" BLOB NOT NULL CONSTRAINT "PK_LocalRegistration" PRIMARY KEY,
     "LocalDatasetKey" TEXT NOT NULL,
+    "Registered" TEXT NOT NULL,
     "SyncDateTime" TEXT NULL,
     "SyncRevision" INTEGER NOT NULL
 );
@@ -348,10 +350,10 @@ CREATE TABLE "LocalSyncBatch" (
     "SyncKey" TEXT NOT NULL,
     "Revision" INTEGER NOT NULL,
     "PayloadHash" TEXT NOT NULL,
-    CONSTRAINT "FK_LocalSyncBatch_LocalRegistration_LocalRegistrationId" FOREIGN KEY ("LocalRegistrationId") REFERENCES "LocalRegistration" ("Id") ON DELETE RESTRICT
+    CONSTRAINT "FK_LocalSyncBatch_LocalRegistration_LocalRegistrationId" FOREIGN KEY ("LocalRegistrationId") REFERENCES "LocalRegistration" ("Id") ON DELETE CASCADE
 );
 
 CREATE UNIQUE INDEX "IX_LocalRegistration_LocalDatasetKey" ON "LocalRegistration" ("LocalDatasetKey");
 CREATE UNIQUE INDEX "IX_LocalSyncBatch_LocalRegistrationId_SyncKey" ON "LocalSyncBatch" ("LocalRegistrationId", "SyncKey");
 
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
