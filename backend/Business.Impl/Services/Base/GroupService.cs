@@ -22,25 +22,19 @@ public abstract class GroupService<TGroup, TElement> :
 	where TElement : class, IElementEntity<TGroup, TElement>, ICatalogEntity
 {
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unitOfWork;
-	private readonly IGroupRepository<TGroup, TElement> _repository;
-	private readonly IRepository<TElement> _elementRepository;
+	protected IUnitOfWorkFactory UnitOfWorkFactory { get; }
+	protected abstract IGroupRepository<TGroup, TElement> Repository { get; }
+	protected abstract IRepository<TElement> ElementRepository { get; }
 
-	protected GroupService(
-		ISharedContext sharedContext,
-		IAppUnitOfWork unitOfWork,
-		IGroupRepository<TGroup, TElement> repository,
-		IRepository<TElement> elementRepository)
+	protected GroupService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
 	{
 		_sharedContext = sharedContext;
-		_unitOfWork = unitOfWork;
-		_repository = repository;
-		_elementRepository = elementRepository;
+		UnitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<GroupInfo> GetById(Guid id, CancellationToken cancellationToken = default)
 	{
-		TGroup? group = await _repository.GetById(id, cancellationToken);
+		TGroup? group = await Repository.GetById(id, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -48,7 +42,7 @@ public abstract class GroupService<TGroup, TElement> :
 
 		TGroup? parent = group.ParentId == group.Id
 			? group
-			: await _repository.GetById(group.ParentId, cancellationToken);
+			: await Repository.GetById(group.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new GroupNotFoundException("The parent group does not exist or is deleted.");
@@ -74,7 +68,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group name and parent identifier are required.");
 		}
 
-		TGroup? parent = await _repository.GetWithChildrenById(param.ParentId, cancellationToken);
+		TGroup? parent = await Repository.GetWithChildrenById(param.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new InvalidGroupException("The parent group does not exist or is deleted.");
@@ -106,8 +100,8 @@ public abstract class GroupService<TGroup, TElement> :
 			DeleteRevision = null,
 			ModificationType = ModificationType.None,
 		};
-		_repository.Add(group);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Add(group);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return group.Id;
 	}
 
@@ -119,7 +113,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group identifier, name, and parent identifier are required.");
 		}
 
-		TGroup? group = await _repository.GetById(entityId, cancellationToken);
+		TGroup? group = await Repository.GetById(entityId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -135,7 +129,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("Use MoveToAnotherParent to change the parent group.");
 		}
 
-		TGroup? parent = await _repository.GetWithChildrenById(group.ParentId, cancellationToken);
+		TGroup? parent = await Repository.GetWithChildrenById(group.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new InvalidGroupException("The parent group does not exist or is deleted.");
@@ -153,8 +147,8 @@ public abstract class GroupService<TGroup, TElement> :
 		group.Description = param.Description;
 		group.IsFavorite = param.IsFavorite;
 		group.SetEditedContent();
-		_repository.Update(group);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(group);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task Delete(Guid entityId, CancellationToken cancellationToken = default)
@@ -164,7 +158,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group identifier is required.");
 		}
 
-		TGroup? group = await _repository.GetWithContentsById(entityId, cancellationToken);
+		TGroup? group = await Repository.GetWithContentsById(entityId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -181,7 +175,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group with active child groups or elements cannot be deleted.");
 		}
 
-		TGroup? parent = await _repository.GetWithChildrenById(group.ParentId, cancellationToken);
+		TGroup? parent = await Repository.GetWithChildrenById(group.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new InvalidGroupException("The parent group does not exist or is deleted.");
@@ -193,7 +187,7 @@ public abstract class GroupService<TGroup, TElement> :
 			.ThenBy(child => child.Id.ToString("D"), StringComparer.Ordinal)];
 
 		group.SetDeleted();
-		_repository.Update(group);
+		Repository.Update(group);
 
 		for (int order = 0; order < survivors.Count; order++)
 		{
@@ -204,9 +198,9 @@ public abstract class GroupService<TGroup, TElement> :
 			}
 			sibling.Order = order;
 			sibling.SetEditedOrder();
-			_repository.Update(sibling);
+			Repository.Update(sibling);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetOrder(Guid entityId, int order, CancellationToken cancellationToken = default)
@@ -216,7 +210,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group identifier and a nonnegative order are required.");
 		}
 
-		TGroup? group = await _repository.GetById(entityId, cancellationToken);
+		TGroup? group = await Repository.GetById(entityId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -227,7 +221,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("The root group cannot be reordered.");
 		}
 
-		TGroup? parent = await _repository.GetWithChildrenById(group.ParentId, cancellationToken);
+		TGroup? parent = await Repository.GetWithChildrenById(group.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new GroupNotFoundException("The parent group does not exist or is deleted.");
@@ -263,9 +257,9 @@ public abstract class GroupService<TGroup, TElement> :
 		foreach (TGroup sibling in changed)
 		{
 			sibling.SetEditedOrder();
-			_repository.Update(sibling);
+			Repository.Update(sibling);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetFavoriteStatus(Guid entityId, bool isFavorite, CancellationToken cancellationToken = default)
@@ -275,7 +269,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group identifier is required.");
 		}
 
-		TGroup? group = await _repository.GetById(entityId, cancellationToken);
+		TGroup? group = await Repository.GetById(entityId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -293,8 +287,8 @@ public abstract class GroupService<TGroup, TElement> :
 
 		group.IsFavorite = isFavorite;
 		group.SetEditedContent();
-		_repository.Update(group);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(group);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task MoveToAnotherParent(Guid groupId, Guid toParentId, CancellationToken cancellationToken = default)
@@ -304,7 +298,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group identifier and destination parent identifier are required.");
 		}
 
-		TGroup? group = await _repository.GetById(groupId, cancellationToken);
+		TGroup? group = await Repository.GetById(groupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -320,7 +314,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group cannot be moved into itself.");
 		}
 
-		TGroup? destination = await _repository.GetWithChildrenById(toParentId, cancellationToken);
+		TGroup? destination = await Repository.GetWithChildrenById(toParentId, cancellationToken);
 		if (destination is null || destination.IsDeleted())
 		{
 			throw new GroupNotFoundException("The destination parent does not exist or is deleted.");
@@ -340,7 +334,7 @@ public abstract class GroupService<TGroup, TElement> :
 				break;
 			}
 
-			TGroup? next = await _repository.GetById(ancestor.ParentId, cancellationToken);
+			TGroup? next = await Repository.GetById(ancestor.ParentId, cancellationToken);
 			if (next is null || next.IsDeleted())
 			{
 				throw new GroupNotFoundException("A destination ancestor does not exist or is deleted.");
@@ -359,7 +353,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("A group with the same name already exists in the destination parent.");
 		}
 
-		TGroup? source = await _repository.GetWithChildrenById(group.ParentId, cancellationToken);
+		TGroup? source = await Repository.GetWithChildrenById(group.ParentId, cancellationToken);
 		if (source is null || source.IsDeleted())
 		{
 			throw new GroupNotFoundException("The source parent does not exist or is deleted.");
@@ -376,7 +370,7 @@ public abstract class GroupService<TGroup, TElement> :
 		group.Order = destinationSiblings.Count;
 		group.SetEditedContent();
 		group.SetEditedOrder();
-		_repository.Update(group);
+		Repository.Update(group);
 
 		foreach (List<TGroup> collection in new[] { sourceSiblings, destinationSiblings })
 		{
@@ -389,10 +383,10 @@ public abstract class GroupService<TGroup, TElement> :
 				}
 				sibling.Order = order;
 				sibling.SetEditedOrder();
-				_repository.Update(sibling);
+				Repository.Update(sibling);
 			}
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task CombineGroups(Guid toGroupId, Guid fromGroupId, CancellationToken cancellationToken = default)
@@ -407,7 +401,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("Two different group identifiers are required.");
 		}
 
-		TGroup? source = await _repository.GetWithContentsById(fromGroupId, cancellationToken);
+		TGroup? source = await Repository.GetWithContentsById(fromGroupId, cancellationToken);
 		if (source is null || source.IsDeleted())
 		{
 			throw new GroupNotFoundException("The source group does not exist or is deleted.");
@@ -418,7 +412,7 @@ public abstract class GroupService<TGroup, TElement> :
 			throw new InvalidGroupException("The root group cannot be combined into another group.");
 		}
 
-		TGroup? destination = await _repository.GetWithContentsById(toGroupId, cancellationToken);
+		TGroup? destination = await Repository.GetWithContentsById(toGroupId, cancellationToken);
 		if (destination is null || destination.IsDeleted())
 		{
 			throw new GroupNotFoundException("The destination group does not exist or is deleted.");
@@ -436,7 +430,7 @@ public abstract class GroupService<TGroup, TElement> :
 			{
 				break;
 			}
-			TGroup? next = await _repository.GetById(ancestor.ParentId, cancellationToken);
+			TGroup? next = await Repository.GetById(ancestor.ParentId, cancellationToken);
 			if (next is null || next.IsDeleted())
 			{
 				throw new GroupNotFoundException("A destination ancestor does not exist or is deleted.");
@@ -446,7 +440,7 @@ public abstract class GroupService<TGroup, TElement> :
 
 		TGroup? parent = source.ParentId == destination.Id
 			? destination
-			: await _repository.GetWithChildrenById(source.ParentId, cancellationToken);
+			: await Repository.GetWithChildrenById(source.ParentId, cancellationToken);
 		if (parent is null || parent.IsDeleted())
 		{
 			throw new GroupNotFoundException("The source parent does not exist or is deleted.");
@@ -480,7 +474,7 @@ public abstract class GroupService<TGroup, TElement> :
 			}
 			child.SetEditedContent();
 			child.SetEditedOrder();
-			_repository.Update(child);
+			Repository.Update(child);
 			destination.Children.Add(child);
 		}
 		foreach (TElement element in elements)
@@ -493,7 +487,7 @@ public abstract class GroupService<TGroup, TElement> :
 			}
 			element.SetEditedContent();
 			element.SetEditedOrder();
-			_elementRepository.Update(element);
+			ElementRepository.Update(element);
 			destination.Elements.Add(element);
 		}
 
@@ -505,7 +499,7 @@ public abstract class GroupService<TGroup, TElement> :
 				if (sibling.Order == order) { continue; }
 				sibling.Order = order;
 				sibling.SetEditedOrder();
-				_repository.Update(sibling);
+				Repository.Update(sibling);
 			}
 		}
 		for (int order = 0; order < liveDestinationElements.Count; order++)
@@ -514,14 +508,14 @@ public abstract class GroupService<TGroup, TElement> :
 			if (element.Order == order) { continue; }
 			element.Order = order;
 			element.SetEditedOrder();
-			_elementRepository.Update(element);
+			ElementRepository.Update(element);
 		}
 
 		source.Children.Clear();
 		source.Elements.Clear();
 		source.SetDeleted();
-		_repository.Update(source);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(source);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	private static string GetUniqueCombinedName(string name, HashSet<string> names)
@@ -535,7 +529,7 @@ public abstract class GroupService<TGroup, TElement> :
 
 	public async Task<List<GroupInfo>> GetAllGroups(CancellationToken cancellationToken = default)
 	{
-		ICollection<TGroup> groups = await _repository.GetAll(cancellationToken);
+		ICollection<TGroup> groups = await Repository.GetAll(cancellationToken);
 		Dictionary<Guid, TGroup> activeGroups = groups.Where(group => !group.IsDeleted())
 			.ToDictionary(group => group.Id);
 		List<GroupInfo> result = new(activeGroups.Count);
@@ -568,7 +562,7 @@ public abstract class GroupService<TGroup, TElement> :
 		TreeInfo result = new();
 		result.Groups.AddRange(await GetAllGroups(cancellationToken));
 		Dictionary<Guid, GroupInfo> groups = result.Groups.ToDictionary(group => group.Id);
-		ICollection<TElement> elements = await _elementRepository.GetAll(cancellationToken);
+		ICollection<TElement> elements = await ElementRepository.GetAll(cancellationToken);
 		foreach (TElement element in elements.Where(element => !element.IsDeleted())
 			.OrderBy(element => element.Order)
 			.ThenBy(element => element.Id))

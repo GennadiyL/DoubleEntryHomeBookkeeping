@@ -57,7 +57,7 @@ public sealed class SetupWorkflowTests
 		services.AddSingleton(configuration);
 		services.AddSharedModule();
 		services.AddCurrencyCatalog();
-		services.AddLocalDataAccessSqLiteModule(configuration);
+		services.AddEntityFrameworkSqLiteModule();
 		services.AddMasterModule();
 		services.AddMasterSetup();
 		services.AddSynchronizationModule();

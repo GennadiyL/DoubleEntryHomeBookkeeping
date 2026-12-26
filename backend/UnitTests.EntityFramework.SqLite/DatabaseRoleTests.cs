@@ -8,7 +8,7 @@ using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
 using DataAccess.EntityFramework;
-using DataAccess.EntityFramework.Contracts;
+using DataAccess.Core.EntityFramework.Contracts;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using DataAccess.EntityFramework.SqLite;
 using Microsoft.Data.Sqlite;

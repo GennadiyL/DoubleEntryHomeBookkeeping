@@ -31,11 +31,13 @@ public sealed class ReportDefinitionValidatorSubstitutionTests
 		IReportDefinitionValidator validator = Substitute.For<IReportDefinitionValidator>();
 		InvalidReportDefinitionException failure = new("Substituted validation failure.");
 		validator.When(item => item.Validate(Arg.Any<ReportDefinitionInfo>())).Do(_ => throw failure);
-		IAppUnitOfWork unit = Substitute.For<IAppUnitOfWork>();
+		ILocalUnitOfWork unit = Substitute.For<ILocalUnitOfWork>();
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddReportingModule();
-		services.AddScoped<IAppUnitOfWork>(_ => unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		services.AddScoped<IReportDefinitionValidator>(_ => validator);
 		await using ServiceProvider provider = services.BuildServiceProvider(true);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();

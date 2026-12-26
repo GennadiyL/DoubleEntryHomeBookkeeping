@@ -35,7 +35,7 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddSharedModule();
 		services.AddAdapterWinUiModule();
 		services.AddBusinessModule();
-		services.AddLocalDataAccessSqLiteModule(configuration);
+		services.AddEntityFrameworkSqLiteModule();
 		services.AddMasterModule();
 		services.AddMasterSetup();
 		services.AddSynchronizationModule();
@@ -80,12 +80,12 @@ internal sealed partial class BusinessHost : IDisposable
 		return await service.Synchronize(progress, cancellationToken).ConfigureAwait(false);
 	});
 
-	public long ReadInstalledRevision() => Call<IAppUnitOfWork, long>(async unit =>
-		(await unit.SystemConfigRepo.GetAll().ConfigureAwait(false)).Single().CurrentRevision);
+	public long ReadInstalledRevision() => Call<IUnitOfWorkFactory, long>(async factory =>
+		(await factory.CreateLocal().SystemConfigRepo.GetAll().ConfigureAwait(false)).Single().CurrentRevision);
 
-	public SystemConfig ReadSettings() => Call<IAppUnitOfWork, SystemConfig>(async unit =>
+	public SystemConfig ReadSettings() => Call<IUnitOfWorkFactory, SystemConfig>(async factory =>
 	{
-		SystemConfig settings = (await unit.SystemConfigRepo.GetAll().ConfigureAwait(false)).Single();
+		SystemConfig settings = (await factory.CreateLocal().SystemConfigRepo.GetAll().ConfigureAwait(false)).Single();
 		if (settings.BaseCurrencyId == Guid.Empty || settings.AmountPrecision is < 0 or > AppValues.MaxPrecision || settings.RatePrecision is < 0 or > AppValues.MaxPrecision)
 		{
 			throw new InvalidDataException("Invalid database precision settings.");
@@ -100,7 +100,7 @@ internal sealed partial class BusinessHost : IDisposable
 	});
 	public T Atomic<TS, T>(Func<TS, Task<T>> operation) where TS : notnull => Call<IServiceProvider, T>(async provider =>
 	{
-		IAppUnitOfWork unit = provider.GetRequiredService<IAppUnitOfWork>();
+		ILocalUnitOfWork unit = provider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		await using IUnitOfWorkTransaction transaction = await unit.BeginTransaction().ConfigureAwait(false);
 		try
 		{

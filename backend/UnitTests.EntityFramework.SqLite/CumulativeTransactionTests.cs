@@ -1,3 +1,5 @@
+using DataAccess.Core.EntityFramework.Contracts;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Business.Contracts.Services;
 using Business.Contracts.Services.Transactions;
 using Business.Impl;
@@ -59,13 +61,14 @@ public sealed class CumulativeTransactionTests
 		await _databaseLifetime.OpenAsync();
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
 			new Dictionary<string, string?> { [StorageValues.LocalDirectoryConfigurationKey] = _directory }).Build();
-		services.AddLocalDataAccessSqLiteModule(configuration);
+		services.AddSingleton<IConfiguration>(configuration);
+		services.AddEntityFrameworkSqLiteModule();
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateScope();
-		_context = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
+		_context = GetLocalContext(_scope.ServiceProvider);
 		await _context.Database.OpenConnectionAsync();
 		await _context.Database.EnsureCreatedAsync();
-		_unitOfWork = _scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+		_unitOfWork = _scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		_service = _scope.ServiceProvider.GetRequiredService<ITransactionService>();
 		_cumulative = _scope.ServiceProvider.GetRequiredService<ICumulativeService>();
 		Currency currency = new() { Id = Guid.NewGuid(), EnglishName = "Euro", Code = "EUR", Name = "Euro", Symbol = "€" };
@@ -80,6 +83,12 @@ public sealed class CumulativeTransactionTests
 		_unitOfWork.AccountRepo.Add(_account);
 		_unitOfWork.AccountRepo.Add(_other);
 		_unitOfWork.AccountRepo.Add(_destination);
+		_unitOfWork.LocalConfigRepo.Add(new LocalConfig
+		{
+			Id = Guid.NewGuid(),
+			LocalDatasetKey = Guid.NewGuid().ToString("D"),
+			DisplayName = "Test"
+		});
 		_unitOfWork.SystemConfigRepo.Add(new SystemConfig { Id = Guid.NewGuid(), BaseCurrencyId = currency.Id, AmountPrecision = 4 });
 		await _unitOfWork.SaveChanges();
 		_context.ChangeTracker.Clear();
@@ -444,8 +453,8 @@ public sealed class CumulativeTransactionTests
 		Assert.ThrowsAsync<ObjectDisposedException>(async () => await _context.SaveChangesAsync());
 		_scope.Dispose();
 		_scope = _provider.CreateScope();
-		_context = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
-		_unitOfWork = _scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+		_context = GetLocalContext(_scope.ServiceProvider);
+		_unitOfWork = _scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		_service = _scope.ServiceProvider.GetRequiredService<ITransactionService>();
 		_cumulative = _scope.ServiceProvider.GetRequiredService<ICumulativeService>();
 	}
@@ -476,5 +485,11 @@ public sealed class CumulativeTransactionTests
 				Amount = entries[index].Amount, Rate = 1m, Position = index, CumulativeAmount = 77m
 			});
 		}
+	}
+
+	private static AppDbContext GetLocalContext(IServiceProvider provider)
+	{
+		ILocalUnitOfWork unit = provider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
+		return (AppDbContext)((IEntityFrameworkUnitOfWork)unit).Database.GetService<ICurrentDbContext>().Context;
 	}
 }

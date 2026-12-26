@@ -1,5 +1,5 @@
 using Business.Models.Constants;
-using Shared.Contracts.Config;
+using Shared.Contracts;
 using DataAccess.Contracts;
 using DataAccess.EntityFramework.SqLite.Interceptors;
 using Microsoft.Data.Sqlite;
@@ -15,36 +15,32 @@ namespace DataAccess.EntityFramework.SqLite;
 /// Each cache entry owns one directly instantiated AppDbContext.
 /// Repositories are created lazily using the current scoped service provider.
 /// Synchronous and asynchronous disposal release every owned context.
-/// Disposal does not commit changes or delete database files.
+/// Each cached unit owns and disposes its context.
 /// Instances and their contexts are intended for sequential operation use.
 /// </summary>
 internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyncDisposable
 {
 	private readonly IServiceProvider _serviceProvider;
-	private readonly string _localDirectory;
-	private readonly IConfigurationService _configurationService;
-	private readonly Dictionary<(Type Role, string Path, long Revision), (IAppUnitOfWork Unit, AppDbContext Context)> _units = new();
+	private readonly Lazy<string> _localDirectory;
+	private readonly ISharedContext _sharedContext;
+	private readonly Dictionary<(Type Role, string Path, long Revision), AppUnitOfWork> _units = new();
 	private bool _disposed;
 
 	public UnitOfWorkFactory(
 		IServiceProvider serviceProvider,
 		IConfiguration configuration,
-		IConfigurationService configurationService)
+		ISharedContext sharedContext)
 	{
 		_serviceProvider = serviceProvider;
-		_localDirectory = GetDirectory(configuration, StorageValues.LocalDirectoryConfigurationKey);
-		_configurationService = configurationService;
+		_localDirectory = new Lazy<string>(() => GetDirectory(configuration, StorageValues.LocalDirectoryConfigurationKey));
+		_sharedContext = sharedContext;
 	}
 
-	public ILocalUnitOfWork CreateLocal() =>
-		GetOrCreate(
-			typeof(ILocalUnitOfWork),
-			0,
-			Path.Combine(_localDirectory, StorageValues.LocalFileName),
-			(context, provider) => new LocalUnitOfWork(context, provider));
-
 	public IMasterUnitOfWork CreateMaster(string masterDatasetKey) =>
-		CreateMaster(masterDatasetKey, Path.Combine(_configurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
+		CreateMaster(masterDatasetKey, Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
+
+	public Task CloseMaster(string masterDatasetKey) =>
+		CloseMaster(masterDatasetKey, Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
 
 	public IMasterUnitOfWork CreateMaster(string masterDatasetKey, string directoryPath)
 	{
@@ -59,46 +55,6 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 				masterDatasetKey));
 	}
 
-	public ISnapshotUnitOfWork CreateSnapshot(string masterDatasetKey, long revision)
-	{
-		ValidateKey(masterDatasetKey);
-		ArgumentOutOfRangeException.ThrowIfNegative(revision);
-		return GetOrCreate(
-			typeof(ISnapshotUnitOfWork),
-			revision,
-			Path.Combine(
-				_configurationService.GetTempDirectory(),
-				StorageValues.MasterDirectoryName(masterDatasetKey),
-				StorageValues.SnapshotFileName(revision)),
-			(context, provider) => new SnapshotUnitOfWork(
-				context,
-				provider,
-				masterDatasetKey,
-				revision));
-	}
-
-	public ICandidateUnitOfWork CreateCandidate() =>
-		GetOrCreate(
-			typeof(ICandidateUnitOfWork),
-			0,
-			Path.Combine(_localDirectory, StorageValues.CandidateFileName),
-			(context, provider) => new CandidateUnitOfWork(context, provider));
-
-	public Task CloseLocal() =>
-		Close(
-			typeof(ILocalUnitOfWork),
-			Path.Combine(_localDirectory, StorageValues.LocalFileName),
-			0);
-
-	public Task CloseCandidate() =>
-		Close(
-			typeof(ICandidateUnitOfWork),
-			Path.Combine(_localDirectory, StorageValues.CandidateFileName),
-			0);
-
-	public Task CloseMaster(string masterDatasetKey) =>
-		CloseMaster(masterDatasetKey, Path.Combine(_configurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
-
 	public Task CloseMaster(string masterDatasetKey, string directoryPath)
 	{
 		ValidateKey(masterDatasetKey);
@@ -108,6 +64,24 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			0);
 	}
 
+	public ISnapshotUnitOfWork CreateSnapshot(string masterDatasetKey, long revision)
+	{
+		ValidateKey(masterDatasetKey);
+		ArgumentOutOfRangeException.ThrowIfNegative(revision);
+		return GetOrCreate(
+			typeof(ISnapshotUnitOfWork),
+			revision,
+			Path.Combine(
+				_sharedContext.ConfigurationService.GetTempDirectory(),
+				StorageValues.MasterDirectoryName(masterDatasetKey),
+				StorageValues.SnapshotFileName(revision)),
+			(context, provider) => new SnapshotUnitOfWork(
+				context,
+				provider,
+				masterDatasetKey,
+				revision));
+	}
+
 	public Task CloseSnapshot(string masterDatasetKey, long revision)
 	{
 		ValidateKey(masterDatasetKey);
@@ -115,11 +89,43 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		return Close(
 			typeof(ISnapshotUnitOfWork),
 			Path.Combine(
-				_configurationService.GetTempDirectory(),
+				_sharedContext.ConfigurationService.GetTempDirectory(),
 				StorageValues.MasterDirectoryName(masterDatasetKey),
 				StorageValues.SnapshotFileName(revision)),
 			revision);
 	}
+
+	public ILocalUnitOfWork CreateLocal() =>
+		GetOrCreate(
+			typeof(ILocalUnitOfWork),
+			0,
+			Path.Combine(_localDirectory.Value, StorageValues.LocalFileName),
+			(context, provider) => new LocalUnitOfWork(
+				context,
+				provider,
+				_sharedContext));
+
+	public Task CloseLocal() =>
+		Close(
+			typeof(ILocalUnitOfWork),
+			Path.Combine(_localDirectory.Value, StorageValues.LocalFileName),
+			0);
+
+
+	public ICandidateUnitOfWork CreateCandidate() =>
+		GetOrCreate(
+			typeof(ICandidateUnitOfWork),
+			0,
+			Path.Combine(_localDirectory.Value, StorageValues.CandidateFileName),
+			(context, provider) => new CandidateUnitOfWork(context, provider));
+
+
+	public Task CloseCandidate() =>
+		Close(
+			typeof(ICandidateUnitOfWork),
+			Path.Combine(_localDirectory.Value, StorageValues.CandidateFileName),
+			0);
+
 
 	private async Task Close(
 		Type role,
@@ -127,9 +133,9 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		long revision)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		if (_units.TryGetValue((role, path, revision), out (IAppUnitOfWork Unit, AppDbContext Context) entry))
+		if (_units.TryGetValue((role, path, revision), out AppUnitOfWork? entry))
 		{
-			await entry.Unit.DisposeAsync();
+			await entry.DisposeAsync();
 			_units.Remove((role, path, revision));
 		}
 	}
@@ -138,12 +144,12 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		Type role,
 		long revision,
 		string path,
-		Func<AppDbContext, IServiceProvider, TUnit> create) where TUnit : IAppUnitOfWork
+		Func<AppDbContext, IServiceProvider, TUnit> create) where TUnit : AppUnitOfWork
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		if (_units.TryGetValue((role, path, revision), out (IAppUnitOfWork Unit, AppDbContext Context) cached))
+		if (_units.TryGetValue((role, path, revision), out AppUnitOfWork? cached))
 		{
-			return (TUnit)cached.Unit;
+			return (TUnit)cached;
 		}
 		string connectionString = new SqliteConnectionStringBuilder
 		{
@@ -162,7 +168,7 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		try
 		{
 			TUnit unit = create(context, _serviceProvider);
-			_units.Add((role, path, revision), (unit, context));
+			_units.Add((role, path, revision), unit);
 			return unit;
 		}
 		catch
@@ -202,11 +208,11 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		}
 		_disposed = true;
 		List<Exception> errors = new();
-		foreach ((IAppUnitOfWork Unit, AppDbContext Context) entry in _units.Values)
+		foreach (AppUnitOfWork entry in _units.Values)
 		{
 			try
 			{
-				entry.Context.Dispose();
+				entry.Dispose();
 			}
 			catch (Exception exception)
 			{
@@ -228,11 +234,11 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 		}
 		_disposed = true;
 		List<Exception> errors = new();
-		foreach ((IAppUnitOfWork Unit, AppDbContext Context) entry in _units.Values)
+		foreach (AppUnitOfWork entry in _units.Values)
 		{
 			try
 			{
-				await entry.Context.DisposeAsync();
+				await entry.DisposeAsync();
 			}
 			catch (Exception exception)
 			{

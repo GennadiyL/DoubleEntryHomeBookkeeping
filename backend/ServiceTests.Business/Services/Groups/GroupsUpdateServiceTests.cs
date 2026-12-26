@@ -37,7 +37,7 @@ public sealed class GroupsUpdateServiceTests<TGroup, TElement, TService, TReposi
 	private AsyncServiceScope _scope;
 	private TService _service = null!;
 	private TRepository _repository = null!;
-	private IAppUnitOfWork _unitOfWork = null!;
+	private ILocalUnitOfWork _unitOfWork = null!;
 	private TGroup _parent = null!;
 	private TGroup _group = null!;
 	private GroupParam _param = null!;
@@ -46,7 +46,7 @@ public sealed class GroupsUpdateServiceTests<TGroup, TElement, TService, TReposi
 	public void SetUp()
 	{
 		_repository = Substitute.For<TRepository>();
-		_unitOfWork = Substitute.For<IAppUnitOfWork>();
+		_unitOfWork = Substitute.For<ILocalUnitOfWork>();
 		switch (_repository)
 		{
 			case IAccountGroupRepository repository: _unitOfWork.AccountGroupRepo.Returns(repository); break;
@@ -60,7 +60,9 @@ public sealed class GroupsUpdateServiceTests<TGroup, TElement, TService, TReposi
 		services.AddSharedModule();
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unitOfWork);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<TService>();
@@ -303,7 +305,7 @@ public sealed class GroupsUpdateServiceTests<TGroup, TElement, TService, TReposi
 		_repository.DidNotReceive().Add(Arg.Any<TGroup>());
 		_repository.DidNotReceive().Update(Arg.Any<TGroup>());
 		Assert.That(_unitOfWork.ReceivedCalls().Any(call =>
-			call.GetMethodInfo().Name == nameof(IAppUnitOfWork.SaveChanges)), Is.False);
+			call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.SaveChanges)), Is.False);
 		Assert.Multiple(() =>
 		{
 			Assert.That(_group.Name, Is.EqualTo("Old name"));

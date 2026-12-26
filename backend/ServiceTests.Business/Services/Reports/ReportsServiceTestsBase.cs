@@ -27,7 +27,7 @@ public abstract class ReportsServiceTestsBase
 {
 	protected IReportService Service { get; private set; } = null!;
 	protected IReportGroupService Groups { get; private set; } = null!;
-	protected IAppUnitOfWork Unit { get; private set; } = null!;
+	protected ILocalUnitOfWork Unit { get; private set; } = null!;
 	protected IReportRepository Repo { get; private set; } = null!;
 	protected IReportGroupRepository GroupRepo { get; private set; } = null!;
 	protected ReportGroup Group { get; private set; } = null!;
@@ -39,7 +39,7 @@ public abstract class ReportsServiceTestsBase
 	[SetUp]
 	public void SetUp()
 	{
-		Unit = Substitute.For<IAppUnitOfWork>();
+		Unit = Substitute.For<ILocalUnitOfWork>();
 		Repo = Substitute.For<IReportRepository>();
 		GroupRepo = Substitute.For<IReportGroupRepository>();
 		Unit.ReportRepo.Returns(Repo);
@@ -48,7 +48,9 @@ public abstract class ReportsServiceTestsBase
 		services.AddSharedModule();
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => Unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(Unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateScope();
 		Service = _scope.ServiceProvider.GetRequiredService<IReportService>();

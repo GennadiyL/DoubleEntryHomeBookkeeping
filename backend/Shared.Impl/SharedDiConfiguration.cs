@@ -28,11 +28,12 @@ public static class SharedDiConfiguration
 		services.AddSingleton<IDateTimeService, DateTimeService>();
 		services.AddSingleton<IDirectoryService, DirectoryService>();
 		services.AddSingleton<IFileService, FileService>();
-		services.AddLocalStorageModule();
 		services.AddSingleton<IZipService, ZipService>();
 		services.AddSingleton<ITlsService, TlsService>();
 		services.AddSingleton<IXmlService, XmlService>();
 		services.AddSingleton<IJsonService, JsonService>();
+
+		services.AddLocalStorageModule();
 
 		services.AddSingleton<ILogService, NullLogService>();
 		services.AddSingleton<IMessageService, InProcessBusMessageService>();

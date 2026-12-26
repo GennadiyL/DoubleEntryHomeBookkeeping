@@ -2,7 +2,7 @@
 
 ## Setup / Databases architecture for BRD 0.262
 
-**TRD 0.304 · Draft · Architecture review · 2026-12-25.** The requesting user approved BRD 0.262 for Setup / Databases and the associated synchronization and cleanup rules. The 2026-12-25 retry amendment is recorded in BRD 0.263. This draft maps that scope to Windows and the cloud service. Development handoff is pending architecture and contract review. Billing, quota values and Azure deployment are outside this review.
+**TRD 0.309 · Draft · Architecture review · 2026-12-26.** The requesting user approved BRD 0.262 for Setup / Databases and the associated synchronization and cleanup rules. The 2026-12-25 retry amendment is recorded in BRD 0.263. This draft maps that scope to Windows and the cloud service. Development handoff is pending architecture and contract review. Billing, quota values and Azure deployment are outside this review.
 
 ### Boundaries and ownership
 
@@ -188,7 +188,7 @@ The contract pass also covers Local discovery, install and restart durability, a
 
 **Draft 0.303.** Setup, synchronization and registry timestamps use UTC by default. Only local-time values require an explicit time-zone suffix. The following choices are proposed for BC-001/002 and the related synchronization flows. Review the C# declarations in [the Rider solution](../../backend/DoubleEntryHomeBookkeeping.slnx). The requesting user will edit them in Rider before the final TRD pass. The local-test implementation remains the running baseline.
 
-**Contract review 02 (0.295).** Start with [IAdministrationUnitOfWork](../../backend/Administration.DataAccess.Contracts/IAdministrationUnitOfWork.cs), [registry models](../../backend/Business.Models/Entities/Administration), [Master repository](../../backend/Administration.DataAccess.Contracts/Repositories/IMasterRepository.cs), [IMasterAdministrationService](../../backend/Master.Contracts/Services/IMasterAdministrationService.cs), [exchange types](../../backend/Exchange.Models/Databases), [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/Databases/IMasterAdapter.cs) and [client services](../../backend/Synchronization.Contracts/Services/Databases). The Databases namespaces isolate the proposed signatures from the running local-test callers. The SQLite test mapping temporarily excludes the new LocalConfig and LocalRegistration properties until the fresh template ships. Include these properties and the receipt FK change when implementing that schema.
+**Contract review 02 (0.295).** Start with [IAdministrationUnitOfWork](../../backend/Administration.DataAccess.Contracts/IAdministrationUnitOfWork.cs), [registry models](../../backend/Business.Models/Entities/Administration), [Master repository](../../backend/Administration.DataAccess.Contracts/Repositories/IMasterRepository.cs), [IMasterAdministrationService](../../backend/Master.Contracts/Services/IMasterAdministrationService.cs), [exchange types](../../backend/Exchange.Models/Databases), [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/Databases/IMasterAdapter.cs) and [client services](../../backend/Synchronization.Contracts/Services/Databases). The Databases namespaces isolate the proposed signatures from the running local-test callers. SQLite v5 maps the LocalConfig and LocalRegistration fields and cascades receipt deletion.
 
 | Azure SQL table | Proposed columns and constraints | Lookup and lifecycle |
 | --- | --- | --- |
@@ -210,6 +210,14 @@ All columns are required except the contact timestamp as specified above. Mainta
 | DeleteIfNew | Remove only the failed staging attempt while still New. |
 
 For a replacement, roll back both conditional writes if either DeleteIfCreated or Publish fails. A new attempt must re-evaluate the current publication. Keep the existing SQLite and snapshot transfer coordination independent of registry writes.
+
+**DAL implementation (0.307).** Both DALs use UnitOfWork<TContext> in DataAccess.Core.EntityFramework. Each unit owns its DbContext, resolves a Func<TContext, TRepository> on first access and caches the result by repository type. IEntityFrameworkUnitOfWork exposes the Database facade for EF commands. Synchronous disposal, asynchronous disposal and rollback share one disposal guard. The SQLite factory caches units by role, path and revision and disposes the units on close. Neither provider registers an independently disposable DbContext in DI.
+
+WinUI, WebApi and Master.Azure use AddEntityFrameworkSqLiteModule. The host supplies IConfiguration. Tests can use ConfigurationBuilder with AddInMemoryCollection. The scoped IUnitOfWorkFactory resolves DataAccess:LocalDirectory on the first Local or Candidate operation. Master and Snapshot operations do not require this setting. Business and Reporting call CreateLocal() inline at the point of use. They retain only the factory across calls so that closing and reopening a Local in the same scope replaces the repositories. SQLite registers repository factories only. IAppUnitOfWork remains the shared role contract without a default DI binding.
+
+The host supplies the connection string to AddAdministrationAzureSqlModule. The module creates one AdministrationUnitOfWork per scope with its own AdministrationDbContext. DI registers only repository factories. Consumers access registry repositories through IAdministrationUnitOfWork. The service must explicitly begin a registry transaction before combining conditional writes or saving deletion evidence. After rollback, use a fresh scope because the shared unit of work disposes the context. Registration does not create or migrate a database.
+
+LocalUnitOfWork.SaveChanges uses the current transaction or starts one before reading the stored LastLocalEdit. For tracked bookkeeping rows and transaction or template entries, it saves the later of the UTC clock and the previous timestamp plus one tick. A metadata-only update cannot overwrite the stored timestamp. Master, Candidate and Snapshot units do not advance it.
 
 **Fresh database scripts (0.304).** Apply [Azure SQL 001-schema.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/001-schema.sql) once to an empty administration database. Run [verify.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/verify.sql) separately in a test database. It rolls back the sample lifecycle.
 
@@ -526,6 +534,16 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 ## Document Control and BRD Reference
 
+- Revision 0.309, 2026-12-26 (Draft, DAL) - Align Administration and SQLite repository registration.
+
+- Revision 0.308, 2026-12-26 (Draft, DAL) - Resolve Local inline in Business and Reporting. Record the Download directory overload review as TD-003.
+
+- Revision 0.307, 2026-12-26 (Draft, DAL) - Use one SQLite registration for all hosts and resolve the current Local via IUnitOfWorkFactory in Business and Reporting.
+
+- Revision 0.306, 2026-12-25 (Draft, DAL) - Centralize repository creation, caching, EF access and context disposal in UnitOfWork<TContext>.
+
+- Revision 0.305, 2026-12-25 (Draft, DAL) - Implement the administration registry repositories and scoped Azure SQL provider. Advance Local edit time atomically with bookkeeping saves.
+
 - Revision 0.304, 2026-12-25 (Draft, SQL) - Define the fresh SQLite v5 and Azure SQL scripts. Use SystemConfig.CurrentRevision for the installed revision. Complete the database template portion of TD-002.
 
 - Revision 0.303, 2026-12-25 (Draft, Contract review) - Name the client projection returned by GetMasters MasterInfo.
@@ -673,7 +691,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.304**, 2026-12-25. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.309**, 2026-12-26. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -2403,7 +2421,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.304.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.309.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
@@ -2431,6 +2449,10 @@ All five `catch` blocks that construct a custom exception pass the caught except
 ### TD-002 - Consolidate application assets under `Assets/`
 
 **Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup--databases-architecture-for-brd-0262). The database template rename is complete in the generator, project packaging and runtime lookup as of 2026-12-25. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
+
+### TD-003 - Review the Master working directory overloads used by Download
+
+**Open, 2026-12-26.** MasterService.Download uses CreateMaster(string masterDatasetKey, string directoryPath) and the matching CloseMaster overload to isolate its downloaded master.db in a request directory. Verify whether each Download runs in a dedicated DI scope with its own temporary directory across server and in-process callers. Check repeated downloads, an already open working copy for the same key, cancellation and cleanup. If the standard directory provides equivalent isolation, switch Download to the single-key methods and remove both directoryPath overloads. Otherwise retain them and document the scenario requiring isolation.
 
 ## Clarification Log
 

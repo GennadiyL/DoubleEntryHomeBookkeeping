@@ -28,7 +28,7 @@ public sealed class ReportHandlingSaveCsvServiceTests
 {
 	private ServiceProvider _provider = null!;
 	private AsyncServiceScope _scope;
-	private IAppUnitOfWork _unit = null!;
+	private ILocalUnitOfWork _unit = null!;
 	private IReportHandlingService _service = null!;
 	private ReportCalculationInfo _result = null!;
 	private readonly Guid _uah = Guid.NewGuid();
@@ -37,11 +37,13 @@ public sealed class ReportHandlingSaveCsvServiceTests
 	[SetUp]
 	public void SetUp()
 	{
-		_unit = Substitute.For<IAppUnitOfWork>();
+		_unit = Substitute.For<ILocalUnitOfWork>();
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddReportingModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IReportHandlingService>();

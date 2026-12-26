@@ -2,15 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Repositories;
 using DataAccess.Core.EntityFramework.Entities;
-using DataAccess.EntityFramework.Contracts;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace DataAccess.EntityFramework;
 
 /// <summary>
 /// Shares repository access and transaction behavior between database roles.
-/// Derived units supply their factory-owned context.
+/// Derived units supply their role-specific context.
 /// Repositories are resolved lazily through the current scoped service provider.
 /// Factory-created units cache repositories constructed with their own context.
 /// Repository writes and unit-of-work saves use the same role-specific context.
@@ -18,41 +15,15 @@ namespace DataAccess.EntityFramework;
 /// This base does not choose connection strings or create service providers.
 /// Shared disposal closes the context for every database role.
 /// </summary>
-public abstract class AppUnitOfWork : UnitOfWork<AppDbContext>, IAppUnitOfWork, IEntityFrameworkUnitOfWork, IDisposable
+public abstract class AppUnitOfWork : UnitOfWork<AppDbContext>, IAppUnitOfWork
 {
-	private readonly Dictionary<Type, object> _repositories = new();
-
 	protected AppUnitOfWork(AppDbContext context, IServiceProvider serviceProvider) :
-		base(context, new Lazy<IServiceProvider>(() => serviceProvider))
+		base(context, serviceProvider)
 	{
 	}
 
 	public Task<int> GetSchemaVersion(CancellationToken cancellationToken = default) =>
 		Context.SchemaVersion.SingleAsync(cancellationToken);
-
-	private TRepository GetRepository<TRepository>() where TRepository : class
-	{
-		if (!_repositories.TryGetValue(typeof(TRepository), out object? repository))
-		{
-			Func<AppDbContext, TRepository> create = ServiceProvider.Value.GetRequiredService<Func<AppDbContext, TRepository>>();
-			repository = create(Context);
-			_repositories.Add(typeof(TRepository), repository);
-		}
-		return (TRepository)repository;
-	}
-	public DatabaseFacade Database => Context.Database;
-
-	public void Dispose()
-	{
-		Context.Dispose();
-		GC.SuppressFinalize(this);
-	}
-
-	public async ValueTask DisposeAsync()
-	{
-		await Context.DisposeAsync();
-		GC.SuppressFinalize(this);
-	}
 
 	public IAccountRepository AccountRepo => GetRepository<IAccountRepository>();
 	public IAccountGroupRepository AccountGroupRepo => GetRepository<IAccountGroupRepository>();

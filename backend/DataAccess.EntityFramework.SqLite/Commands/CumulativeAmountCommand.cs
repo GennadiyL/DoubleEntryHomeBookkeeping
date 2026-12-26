@@ -1,6 +1,6 @@
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
-using DataAccess.EntityFramework.Contracts;
+using DataAccess.Core.EntityFramework.Contracts;
 using DataAccess.EntityFramework.SqLite.Utils;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 

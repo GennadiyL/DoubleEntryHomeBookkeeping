@@ -34,7 +34,7 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 	private TService _service = null!;
 	private TRepository _repository = null!;
 	private TGroupRepository _groupRepository = null!;
-	private IAppUnitOfWork _unitOfWork = null!;
+	private ILocalUnitOfWork _unitOfWork = null!;
 	private TGroup _group = null!;
 	private TElement _element = null!;
 
@@ -43,7 +43,7 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 	{
 		_repository = Substitute.For<TRepository>();
 		_groupRepository = Substitute.For<TGroupRepository>();
-		_unitOfWork = Substitute.For<IAppUnitOfWork>();
+		_unitOfWork = Substitute.For<ILocalUnitOfWork>();
 		switch (_repository)
 		{
 			case ICategoryRepository repository:
@@ -63,7 +63,9 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 		services.AddSharedModule();
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unitOfWork);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<TService>();
@@ -179,5 +181,5 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 
 	private void AssertNoSave() =>
 		Assert.That(_unitOfWork.ReceivedCalls().Any(call =>
-			call.GetMethodInfo().Name == nameof(IAppUnitOfWork.SaveChanges)), Is.False);
+			call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.SaveChanges)), Is.False);
 }

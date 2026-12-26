@@ -18,11 +18,11 @@ namespace Business.Impl.Operations.Config;
 /// </summary>
 internal sealed class ConfigOperation : IConfigOperation
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 
-	public ConfigOperation(IAppUnitOfWork unitOfWork)
+	public ConfigOperation(IUnitOfWorkFactory unitOfWorkFactory)
 	{
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<ConfigurationInfo> GetConfiguration(CancellationToken cancellationToken = default)
@@ -44,7 +44,7 @@ internal sealed class ConfigOperation : IConfigOperation
 
 	public async Task<SystemConfig> GetSystemConfig(CancellationToken cancellationToken = default)
 	{
-		ICollection<SystemConfig> configurations = await _unitOfWork.SystemConfigRepo.GetAll(cancellationToken);
+		ICollection<SystemConfig> configurations = await _unitOfWorkFactory.CreateLocal().SystemConfigRepo.GetAll(cancellationToken);
 		if (configurations.Count != 1)
 		{
 			throw new InvalidOperationException("The System configuration singleton is missing or invalid.");
@@ -69,7 +69,7 @@ internal sealed class ConfigOperation : IConfigOperation
 
 	public async Task<LocalConfig> GetLocalConfig(CancellationToken cancellationToken = default)
 	{
-		ICollection<LocalConfig> configurations = await _unitOfWork.LocalConfigRepo.GetAll(cancellationToken);
+		ICollection<LocalConfig> configurations = await _unitOfWorkFactory.CreateLocal().LocalConfigRepo.GetAll(cancellationToken);
 		if (configurations.Count != 1)
 		{
 			throw new InvalidOperationException("The Local configuration singleton is missing or invalid.");

@@ -9,16 +9,16 @@ namespace Business.Impl.Services;
 
 internal sealed class CorrespondentService : ElementService<CorrespondentGroup, Correspondent>, ICorrespondentService
 {
-	private readonly IAccountRepository _accountRepository;
+	protected override ICorrespondentRepository Repository => UnitOfWorkFactory.CreateLocal().CorrespondentRepo;
+	protected override ICorrespondentGroupRepository GroupRepository => UnitOfWorkFactory.CreateLocal().CorrespondentGroupRepo;
 
-	public CorrespondentService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
-		: base(sharedContext, unitOfWork, unitOfWork.CorrespondentRepo, unitOfWork.CorrespondentGroupRepo)
+	public CorrespondentService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
+		: base(sharedContext, unitOfWorkFactory)
 	{
-		_accountRepository = unitOfWork.AccountRepo;
 	}
 
 	protected override Task<ICollection<Account>> GetReferencingAccounts(Guid elementId, CancellationToken cancellationToken = default) =>
-		_accountRepository.GetByCorrespondentId(elementId, cancellationToken);
+		UnitOfWorkFactory.CreateLocal().AccountRepo.GetByCorrespondentId(elementId, cancellationToken);
 
 	protected override void ReplaceAccountReference(Account account, Correspondent destination)
 	{

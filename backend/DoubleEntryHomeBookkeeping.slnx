@@ -88,6 +88,7 @@
       <Build Project="true" />
     </Project>
     <Project Path="UnitTests.Business/UnitTests.Business.csproj" />
+    <Project Path="UnitTests.Administration.DataAccess/UnitTests.Administration.DataAccess.csproj" />
     <Project Path="UnitTests.EntityFramework.SqLite/UnitTests.EntityFramework.SqLite.csproj" />
   </Folder>
 </Solution>

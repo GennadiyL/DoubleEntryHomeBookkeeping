@@ -70,7 +70,6 @@ public sealed class SynchronizationWorkflowTests
 		ServiceCollection services = new();
 		services.AddSingleton(configuration);
 		services.AddSharedModule();
-		services.AddLocalDataAccessSqLiteModule(configuration);
 		services.AddMasterModule();
 		services.AddEntityFrameworkSqLiteModule();
 		services.AddSynchronizationModule();

@@ -1,8 +1,9 @@
+using DataAccess.Contracts.Repositories;
 using Business.Models.Constants;
 using Business.Models.Entities.Synchronizations;
 using Shared.Contracts;
 using NSubstitute;
-using DataAccess.EntityFramework.Contracts;
+using DataAccess.Core.EntityFramework.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Shared.Impl;
 using Shared.Contracts.Config;
@@ -165,6 +166,43 @@ public sealed class UnitOfWorkFactoryTests
 	public void TearDown()
 	{
 		Directory.Delete(_directory, true);
+	}
+
+	[Test]
+	public async Task MasterOnly_RequiresNoLocalDirectory()
+	{
+		ServiceCollection services = new();
+		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+		services.AddSharedModule();
+		services.AddSingleton<IConfigurationService>(new MockConfigurationService(_directory));
+		services.AddEntityFrameworkSqLiteModule();
+		await using ServiceProvider provider = services.BuildServiceProvider(true);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
+		Assert.That(await GetRevision(factory.CreateMaster("alpha")), Is.Zero);
+		Assert.Throws<InvalidOperationException>(() => factory.CreateLocal());
+		Assert.Throws<InvalidOperationException>(() => factory.CreateCandidate());
+	}
+
+	[Test]
+	public async Task ReopeningLocal_ResolvesRepositoriesFromTheNewUnit()
+	{
+		await using ServiceProvider provider = CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
+		ILocalUnitOfWork first = factory.CreateLocal();
+		Assert.That(scope.ServiceProvider.GetService<IAppUnitOfWork>(), Is.Null);
+		Assert.That(scope.ServiceProvider.GetService<IAccountRepository>(), Is.Null);
+		IAccountRepository original = first.AccountRepo;
+		Assert.That(original, Is.SameAs(first.AccountRepo));
+
+		await factory.CloseLocal();
+		Assert.Throws<ObjectDisposedException>(() => _ = first.AccountRepo);
+		IAccountRepository reopened = factory.CreateLocal().AccountRepo;
+		Assert.That(reopened, Is.Not.SameAs(original));
+		Assert.That(reopened, Is.SameAs(factory.CreateLocal().AccountRepo));
+		await first.DisposeAsync();
+		Assert.That(await reopened.GetAll(), Is.Not.Empty);
 	}
 
 	[Test]

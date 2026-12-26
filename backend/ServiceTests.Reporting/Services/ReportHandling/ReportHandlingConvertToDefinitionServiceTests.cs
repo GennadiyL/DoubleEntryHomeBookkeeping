@@ -28,7 +28,7 @@ public sealed class ReportHandlingConvertToDefinitionServiceTests
 {
 	private ServiceProvider _provider = null!;
 	private AsyncServiceScope _scope;
-	private IAppUnitOfWork _unit = null!;
+	private ILocalUnitOfWork _unit = null!;
 	private IReportHandlingService _service = null!;
 	private const string ValidJson = """
 		{"MetadataInfo":{"Type":1,"Grouping":1,"Period":3},"Category":{},"Correspondent":{},"Project":{}}
@@ -37,11 +37,13 @@ public sealed class ReportHandlingConvertToDefinitionServiceTests
 	[SetUp]
 	public void SetUp()
 	{
-		_unit = Substitute.For<IAppUnitOfWork>();
+		_unit = Substitute.For<ILocalUnitOfWork>();
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddReportingModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IReportHandlingService>();

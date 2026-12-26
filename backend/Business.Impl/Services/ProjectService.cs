@@ -9,16 +9,16 @@ namespace Business.Impl.Services;
 
 internal sealed class ProjectService : ElementService<ProjectGroup, Project>, IProjectService
 {
-	private readonly IAccountRepository _accountRepository;
+	protected override IProjectRepository Repository => UnitOfWorkFactory.CreateLocal().ProjectRepo;
+	protected override IProjectGroupRepository GroupRepository => UnitOfWorkFactory.CreateLocal().ProjectGroupRepo;
 
-	public ProjectService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
-		: base(sharedContext, unitOfWork, unitOfWork.ProjectRepo, unitOfWork.ProjectGroupRepo)
+	public ProjectService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
+		: base(sharedContext, unitOfWorkFactory)
 	{
-		_accountRepository = unitOfWork.AccountRepo;
 	}
 
 	protected override Task<ICollection<Account>> GetReferencingAccounts(Guid elementId, CancellationToken cancellationToken = default) =>
-		_accountRepository.GetByProjectId(elementId, cancellationToken);
+		UnitOfWorkFactory.CreateLocal().AccountRepo.GetByProjectId(elementId, cancellationToken);
 
 	protected override void ReplaceAccountReference(Account account, Project destination)
 	{

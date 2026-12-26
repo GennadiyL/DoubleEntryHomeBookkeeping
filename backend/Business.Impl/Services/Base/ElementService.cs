@@ -21,27 +21,24 @@ public abstract class ElementService<TGroup, TElement> :
 	where TElement : ElementEntity<TGroup, TElement>, new()
 {
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unitOfWork;
-	private readonly IElementRepository<TGroup, TElement> _repository;
-	private readonly IGroupRepository<TGroup, TElement> _groupRepository;
+	protected IUnitOfWorkFactory UnitOfWorkFactory { get; }
+	protected abstract IElementRepository<TGroup, TElement> Repository { get; }
+	protected abstract IGroupRepository<TGroup, TElement> GroupRepository { get; }
 
-	protected ElementService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork,
-		IElementRepository<TGroup, TElement> repository, IGroupRepository<TGroup, TElement> groupRepository)
+	protected ElementService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
 	{
 		_sharedContext = sharedContext;
-		_unitOfWork = unitOfWork;
-		_repository = repository;
-		_groupRepository = groupRepository;
+		UnitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<ElementInfo> GetById(Guid id, CancellationToken cancellationToken = default)
 	{
-		TElement? element = await _repository.GetById(id, cancellationToken);
+		TElement? element = await Repository.GetById(id, cancellationToken);
 		if (element is null || element.IsDeleted())
 		{
 			throw new ElementNotFoundException("The element does not exist or is deleted.");
 		}
-		TGroup? group = await _groupRepository.GetById(element.GroupId, cancellationToken);
+		TGroup? group = await GroupRepository.GetById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -72,7 +69,7 @@ public abstract class ElementService<TGroup, TElement> :
 			throw new InvalidElementException("A group identifier is required.");
 		}
 
-		TGroup? group = await _groupRepository.GetWithContentsById(param.GroupId, cancellationToken);
+		TGroup? group = await GroupRepository.GetWithContentsById(param.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -98,8 +95,8 @@ public abstract class ElementService<TGroup, TElement> :
 			DeleteRevision = null,
 			ModificationType = ModificationType.None,
 		};
-		_repository.Add(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Add(element);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return element.Id;
 	}
 
@@ -117,7 +114,7 @@ public abstract class ElementService<TGroup, TElement> :
 			throw new InvalidElementException("Use MoveToAnotherGroup to change the group.");
 		}
 
-		TGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		TGroup? group = await GroupRepository.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -127,8 +124,8 @@ public abstract class ElementService<TGroup, TElement> :
 		element.Description = param.Description;
 		element.IsFavorite = param.IsFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(element);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task Delete(Guid entityId, CancellationToken cancellationToken = default)
@@ -141,9 +138,9 @@ public abstract class ElementService<TGroup, TElement> :
 		}
 		TGroup group = await GetActiveGroup(element.GroupId, cancellationToken);
 		element.SetDeleted();
-		_repository.Update(element);
+		Repository.Update(element);
 		NormalizeElements(group.Elements.Where(item => item.Id != element.Id && !item.IsDeleted()));
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetOrder(Guid entityId, int order, CancellationToken cancellationToken = default)
@@ -154,7 +151,7 @@ public abstract class ElementService<TGroup, TElement> :
 		}
 
 		TElement element = await GetActiveElement(entityId, cancellationToken);
-		TGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		TGroup? group = await GroupRepository.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -184,9 +181,9 @@ public abstract class ElementService<TGroup, TElement> :
 		foreach (TElement sibling in changed)
 		{
 			sibling.SetEditedOrder();
-			_repository.Update(sibling);
+			Repository.Update(sibling);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetFavoriteStatus(Guid entityId, bool isFavorite, CancellationToken cancellationToken = default)
@@ -199,8 +196,8 @@ public abstract class ElementService<TGroup, TElement> :
 
 		element.IsFavorite = isFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(element);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task MoveToAnotherGroup(Guid entityId, Guid toGroupId, CancellationToken cancellationToken = default)
@@ -211,7 +208,7 @@ public abstract class ElementService<TGroup, TElement> :
 		}
 
 		TElement element = await GetActiveElement(entityId, cancellationToken);
-		TGroup? destination = await _groupRepository.GetWithContentsById(toGroupId, cancellationToken);
+		TGroup? destination = await GroupRepository.GetWithContentsById(toGroupId, cancellationToken);
 		if (destination is null || destination.IsDeleted())
 		{
 			throw new InvalidElementException("The destination group does not exist or is deleted.");
@@ -231,8 +228,8 @@ public abstract class ElementService<TGroup, TElement> :
 		element.Order = destinationElements.Count;
 		element.SetEditedContent();
 		element.SetEditedOrder();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		Repository.Update(element);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task CombineElements(Guid toElementId, Guid fromElementId, CancellationToken cancellationToken = default)
@@ -254,18 +251,18 @@ public abstract class ElementService<TGroup, TElement> :
 		{
 			ReplaceAccountReference(account, destination);
 			account.SetEditedContent();
-			_unitOfWork.AccountRepo.Update(account);
+			UnitOfWorkFactory.CreateLocal().AccountRepo.Update(account);
 		}
 
 		source.SetDeleted();
-		_repository.Update(source);
+		Repository.Update(source);
 		NormalizeElements(group.Elements.Where(item => item.Id != source.Id && !item.IsDeleted()));
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await UnitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	private async Task<TGroup> GetActiveGroup(Guid groupId, CancellationToken cancellationToken = default)
 	{
-		TGroup? group = await _groupRepository.GetWithContentsById(groupId, cancellationToken);
+		TGroup? group = await GroupRepository.GetWithContentsById(groupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -286,7 +283,7 @@ public abstract class ElementService<TGroup, TElement> :
 			}
 			item.Order = index;
 			item.SetEditedOrder();
-			_repository.Update(item);
+			Repository.Update(item);
 		}
 	}
 
@@ -297,7 +294,7 @@ public abstract class ElementService<TGroup, TElement> :
 			throw new InvalidElementException("An element identifier is required.");
 		}
 
-		TElement? element = await _repository.GetById(entityId, cancellationToken);
+		TElement? element = await Repository.GetById(entityId, cancellationToken);
 		if (element is null || element.IsDeleted())
 		{
 			throw new ElementNotFoundException("The element does not exist or is deleted.");

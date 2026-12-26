@@ -24,14 +24,16 @@ public sealed class ConfigOperationTests
 	[Test]
 	public async Task SystemRead_PreservesRevisionAndDoesNotReadBalancingAccount()
 	{
-		IAppUnitOfWork unit = Substitute.For<IAppUnitOfWork>();
+		ILocalUnitOfWork unit = Substitute.For<ILocalUnitOfWork>();
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(unit);
 		SystemConfig stored = new()
 		{
 			Id = Guid.NewGuid(), BaseCurrencyId = Guid.NewGuid(), MasterDatasetKey = "dataset",
 			AmountPrecision = 3, RatePrecision = 4, CurrentRevision = long.MaxValue
 		};
 		unit.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new List<SystemConfig> { stored });
-		ConfigOperation operation = new(unit);
+		ConfigOperation operation = new(factory);
 		using CancellationTokenSource cancellation = new();
 		SystemConfig result = await operation.GetSystemConfig(cancellation.Token);
 		Assert.That(result, Is.Not.SameAs(stored));
@@ -50,19 +52,23 @@ public sealed class ConfigOperationTests
 	[Test]
 	public void SystemRead_RejectsNegativeRevision()
 	{
-		IAppUnitOfWork unit = Substitute.For<IAppUnitOfWork>();
+		ILocalUnitOfWork unit = Substitute.For<ILocalUnitOfWork>();
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(unit);
 		unit.SystemConfigRepo.GetAll().Returns(new List<SystemConfig> { new() { BaseCurrencyId = Guid.NewGuid(), CurrentRevision = -1 } });
-		Assert.ThrowsAsync<InvalidOperationException>(async () => await new ConfigOperation(unit).GetSystemConfig());
+		Assert.ThrowsAsync<InvalidOperationException>(async () => await new ConfigOperation(factory).GetSystemConfig());
 	}
 
 	[Test]
 	public async Task CombinedRead_ContainsCurrentLocalNamingSettings()
 	{
-		IAppUnitOfWork unit = Substitute.For<IAppUnitOfWork>();
+		ILocalUnitOfWork unit = Substitute.For<ILocalUnitOfWork>();
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(unit);
 		unit.SystemConfigRepo.GetAll().Returns(new List<SystemConfig> { new() { BaseCurrencyId = Guid.NewGuid() } });
 		LocalConfig local = new() { AccountNameSeparator = "|", AccountNameOrder = AccountNameOrder.ProjectCategoryCorrespondent, AccountNameAddCurrency = true };
 		unit.LocalConfigRepo.GetAll().Returns(new List<LocalConfig> { local });
-		ConfigOperation operation = new(unit);
+		ConfigOperation operation = new(factory);
 		ConfigurationInfo result = await operation.GetConfiguration();
 		Assert.That((result.AccountNameOrder, result.AccountNameSeparator, result.AccountNameAddCurrency),
 			Is.EqualTo((local.AccountNameOrder, "|", true)));

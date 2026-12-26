@@ -48,7 +48,8 @@ public sealed class ReportCatalogTests
 		services.AddBusinessModule();
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
 			new Dictionary<string, string?> { [StorageValues.LocalDirectoryConfigurationKey] = _directory }).Build();
-		services.AddLocalDataAccessSqLiteModule(configuration);
+		services.AddSingleton<IConfiguration>(configuration);
+		services.AddEntityFrameworkSqLiteModule();
 		_provider = services.BuildServiceProvider(true);
 		foreach (string file in new[] { "001-schema.sql", "002-initial-data.sql", "003-test-data.sql" })
 		{
@@ -114,7 +115,7 @@ public sealed class ReportCatalogTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			Report saved = (await unit.ReportRepo.GetById(reportId))!;
 			Assert.That(saved.Json, Is.EqualTo(json));
 			Assert.That(saved.GroupId, Is.EqualTo(RootsIds.ReportGroupId));
@@ -150,7 +151,7 @@ public sealed class ReportCatalogTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			Report saved = (await scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>().ReportRepo.GetById(id))!;
+			Report saved = (await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().ReportRepo.GetById(id))!;
 			Assert.That(saved.Json, Is.EqualTo("changed"));
 			Assert.That(saved.DeleteRevision, Is.EqualTo(0));
 		}
@@ -165,7 +166,7 @@ public sealed class ReportCatalogTests
 		Guid deletedReportId = Guid.NewGuid();
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			unit.ReportGroupRepo.Add(new ReportGroup { Id = groupId, ParentId = RootsIds.ReportGroupId, Name = "Live" });
 			unit.ReportGroupRepo.Add(new ReportGroup { Id = deletedGroupId, ParentId = RootsIds.ReportGroupId, Name = "Deleted", DeleteRevision = 0 });
 			unit.ReportRepo.Add(new Report { Id = reportId, GroupId = groupId, Name = "Live", Json = "instructions" });
@@ -179,7 +180,7 @@ public sealed class ReportCatalogTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			List<(Guid Id, Guid ParentId)> groups = await unit.ReportGroupRepo.GetHierarchy();
 			List<(Guid Id, Guid GroupId)> elements = await unit.ReportRepo.GetGroupAssignments();
 			Assert.That(groups, Does.Contain((RootsIds.ReportGroupId, RootsIds.ReportGroupId)));
@@ -198,7 +199,7 @@ public sealed class ReportCatalogTests
 		DateTime expected = DateTime.SpecifyKind(DateTime.Parse("2020-01-03", System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			Guid currencyId = (await unit.CurrencyRepo.GetAll()).First().Id;
 			unit.CategoryRepo.Add(new Business.Models.Entities.Category { Id = categoryId, GroupId = RootsIds.CategoryGroupId, Name = "Preparation category" });
 			unit.AccountRepo.Add(new Business.Models.Entities.Account { Id = accountId, GroupId = RootsIds.AccountGroupId, CurrencyId = currencyId, CategoryId = categoryId, Name = "Preparation account" });
@@ -222,7 +223,7 @@ public sealed class ReportCatalogTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			List<Guid> ids = await unit.AccountRepo.GetIdsByClassifications(
 				new List<Guid?> { categoryId },
 				new List<Guid?> { null },
@@ -264,7 +265,7 @@ public sealed class ReportCatalogTests
 		DateTime date = DateTime.SpecifyKind(DateTime.Parse("2026-09-10", System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			currencyId = (await unit.CurrencyRepo.GetAll()).First().Id;
 			foreach (Guid id in new[] { accountId, emptyAccountId })
 			{
@@ -293,7 +294,7 @@ public sealed class ReportCatalogTests
 		}
 		using (IServiceScope scope = _provider.CreateScope())
 		{
-			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAppUnitOfWork>();
+			IAppUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 			List<Guid> ids = [accountId, emptyAccountId];
 			List<ReportAccountInfo> accounts = await unit.AccountRepo.GetForReport(
 				null,

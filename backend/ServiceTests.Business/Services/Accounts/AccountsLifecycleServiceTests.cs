@@ -38,7 +38,7 @@ public sealed class AccountsLifecycleServiceTests
 	private IAccountService _service = null!;
 	private IAccountRepository _repository = null!;
 	private IAccountGroupRepository _groupRepository = null!;
-	private IAppUnitOfWork _unitOfWork = null!;
+	private ILocalUnitOfWork _unitOfWork = null!;
 	private AccountGroup _group = null!;
 	private ICurrencyRepository _currencyRepository = null!;
 	private Currency _currency = null!;
@@ -55,7 +55,7 @@ public sealed class AccountsLifecycleServiceTests
 	{
 		_repository = Substitute.For<IAccountRepository>();
 		_groupRepository = Substitute.For<IAccountGroupRepository>();
-		_unitOfWork = Substitute.For<IAppUnitOfWork>();
+		_unitOfWork = Substitute.For<ILocalUnitOfWork>();
 		_currencyRepository = Substitute.For<ICurrencyRepository>();
 		_unitOfWork.CurrencyRepo.Returns(_currencyRepository);
 		_currency = new Currency { Id = Guid.NewGuid(), EnglishName = "US Dollar", Code = "USD", Symbol = "$", Name = "US Dollar" };
@@ -67,7 +67,9 @@ public sealed class AccountsLifecycleServiceTests
 		services.AddBusinessModule();
 		services.AddScoped<ICumulativeAmountCommand>(_ => Substitute.For<ICumulativeAmountCommand>());
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unitOfWork);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IAccountService>();
@@ -497,7 +499,7 @@ public sealed class AccountsLifecycleServiceTests
 	public void Combine_BalancingAccountAsSource_RejectsBeforeTransaction()
 	{
 		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.CombineElements(_account.Id, EntitiesIds.BalancingAccountId));
-		Assert.That(_unitOfWork.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IAppUnitOfWork.BeginTransaction)), Is.False);
+		Assert.That(_unitOfWork.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.BeginTransaction)), Is.False);
 		AssertNoWrites();
 	}
 
@@ -524,6 +526,6 @@ public sealed class AccountsLifecycleServiceTests
 		_unitOfWork.SystemConfigRepo.DidNotReceive().Update(Arg.Any<SystemConfig>());
 		_unitOfWork.TransactionEntryRepo.DidNotReceive().Update(Arg.Any<TransactionEntry>());
 		_unitOfWork.TemplateEntryRepo.DidNotReceive().Update(Arg.Any<TemplateEntry>());
-		Assert.That(_unitOfWork.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IAppUnitOfWork.SaveChanges)), Is.False);
+		Assert.That(_unitOfWork.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.SaveChanges)), Is.False);
 	}
 }

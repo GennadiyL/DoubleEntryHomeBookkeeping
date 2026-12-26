@@ -6,18 +6,19 @@ using Business.Contracts.Services.Trees;
 using Business.Models.Exceptions;
 using Business.Models.Entities;
 using DataAccess.Contracts;
+using DataAccess.Contracts.Repositories;
 using Shared.Contracts;
 
 namespace Business.Impl.Services;
 
 internal sealed class AccountGroupService : GroupService<AccountGroup, Account>, IAccountGroupService
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	protected override IAccountGroupRepository Repository => UnitOfWorkFactory.CreateLocal().AccountGroupRepo;
+	protected override IAccountRepository ElementRepository => UnitOfWorkFactory.CreateLocal().AccountRepo;
 
-	public AccountGroupService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
-		: base(sharedContext, unitOfWork, unitOfWork.AccountGroupRepo, unitOfWork.AccountRepo)
+	public AccountGroupService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
+		: base(sharedContext, unitOfWorkFactory)
 	{
-		_unitOfWork = unitOfWork;
 	}
 
 	public async Task<AccountTreeInfo> GetAccountsTree(CancellationToken cancellationToken = default)
@@ -25,8 +26,8 @@ internal sealed class AccountGroupService : GroupService<AccountGroup, Account>,
 		AccountTreeInfo result = new();
 		result.Groups.AddRange(await GetAllGroups(cancellationToken));
 		Dictionary<Guid, GroupInfo> groups = result.Groups.ToDictionary(group => group.Id);
-		ICollection<Account> accounts = await _unitOfWork.AccountRepo.GetAll(cancellationToken);
-		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Account> accounts = await UnitOfWorkFactory.CreateLocal().AccountRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await UnitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		Dictionary<Guid, Currency> activeCurrencies = currencies.Where(currency => !currency.IsDeleted()).ToDictionary(currency => currency.Id);
 		foreach (Account account in accounts.Where(account => !account.IsDeleted())
 			.OrderBy(account => account.Order).ThenBy(account => account.Id.ToString("D"), StringComparer.Ordinal))

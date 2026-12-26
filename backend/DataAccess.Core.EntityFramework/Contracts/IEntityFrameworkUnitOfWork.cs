@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
-namespace DataAccess.EntityFramework.Contracts;
+namespace DataAccess.Core.EntityFramework.Contracts;
 
 public interface IEntityFrameworkUnitOfWork
 {

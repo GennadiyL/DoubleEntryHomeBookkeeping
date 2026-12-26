@@ -28,18 +28,18 @@ namespace Reporting.Impl.Operations.ReportCalculate;
 internal sealed class ReportCalculateOperation : IReportCalculateOperation
 {
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unit;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly IConvertToDefinitionOperation _convert;
 	private readonly IReportSelectionOperation _selection;
 
 	public ReportCalculateOperation(
 		ISharedContext sharedContext,
-		IAppUnitOfWork unit,
+		IUnitOfWorkFactory unitOfWorkFactory,
 		IConvertToDefinitionOperation convert,
 		IReportSelectionOperation selection)
 	{
 		_sharedContext = sharedContext;
-		_unit = unit;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_convert = convert;
 		_selection = selection;
 	}
@@ -56,13 +56,13 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		{
 			throw new InvalidReportDefinitionException("The report start date must not follow its end date.");
 		}
-		Report? report = await _unit.ReportRepo.GetById(command.ReportId, cancellationToken);
+		Report? report = await _unitOfWorkFactory.CreateLocal().ReportRepo.GetById(command.ReportId, cancellationToken);
 		if (report is null || report.DeleteRevision.HasValue)
 		{
 			throw new ElementNotFoundException("The report does not exist or is deleted.");
 		}
 		ReportDefinitionInfo definition = await _convert.ConvertToDefinition(report.Json, cancellationToken);
-		ICollection<SystemConfig> configs = await _unit.SystemConfigRepo.GetAll(cancellationToken);
+		ICollection<SystemConfig> configs = await _unitOfWorkFactory.CreateLocal().SystemConfigRepo.GetAll(cancellationToken);
 		if (configs.Count != 1)
 		{
 			throw new InvalidOperationException("The System configuration singleton is missing or invalid.");
@@ -80,28 +80,28 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		};
 		List<Guid?>? categories = _selection.Select(
 			definition.Category,
-			await _unit.CategoryGroupRepo.GetHierarchy(cancellationToken),
-			await _unit.CategoryRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		List<Guid?>? correspondents = _selection.Select(
 			definition.Correspondent,
-			await _unit.CorrespondentGroupRepo.GetHierarchy(cancellationToken),
-			await _unit.CorrespondentRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		List<Guid?>? projects = _selection.Select(
 			definition.Project,
-			await _unit.ProjectGroupRepo.GetHierarchy(cancellationToken),
-			await _unit.ProjectRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		List<ReportAccountInfo> accounts = categories?.Count == 0 || correspondents?.Count == 0 || projects?.Count == 0
-			? new() : await _unit.AccountRepo.GetForReport(
+			? new() : await _unitOfWorkFactory.CreateLocal().AccountRepo.GetForReport(
 				categories,
 				correspondents,
 				projects,
 				cancellationToken);
 		HashSet<Guid> currencyIds = accounts.Select(account => account.CurrencyId).ToHashSet();
 		currencyIds.Add(config.BaseCurrencyId);
-		ICollection<Currency> currencies = await _unit.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		foreach (Currency currency in currencies.Where(currency => currency.DeleteRevision == null && currencyIds.Contains(currency.Id))
 			.OrderBy(currency => currency.Order).ThenBy(currency => currency.Id))
 		{
@@ -112,7 +112,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 			throw new InvalidOperationException("A report currency is missing or deleted.");
 		}
 		List<Guid> accountIds = accounts.Select(account => account.AccountId).ToList();
-		DateTime? first = accounts.Count == 0 ? null : await _unit.TransactionEntryRepo.GetFirstConfirmedDate(accountIds, cancellationToken);
+		DateTime? first = accounts.Count == 0 ? null : await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetFirstConfirmedDate(accountIds, cancellationToken);
 		DateOnly? firstDate = first.HasValue ? DateOnly.FromDateTime(DateTime.SpecifyKind(first.Value, DateTimeKind.Utc).ToLocalTime()) : null;
 		result.MetadataInfo.From ??= firstDate;
 		if (!firstDate.HasValue || result.MetadataInfo.From > to || firstDate > to)
@@ -123,11 +123,11 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		DateOnly from = result.MetadataInfo.From!.Value;
 		DateTime start = Midnight(from);
 		DateTime? before = to == DateOnly.MaxValue ? null : Midnight(to.AddDays(1));
-		List<ReportAccountBalanceInfo> opening = await _unit.TransactionEntryRepo.GetOpeningForReport(
+		List<ReportAccountBalanceInfo> opening = await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetOpeningForReport(
 			accountIds,
 			start,
 			cancellationToken);
-		List<ReportEntryInfo> entries = await _unit.TransactionEntryRepo.GetEntriesForReport(
+		List<ReportEntryInfo> entries = await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetEntriesForReport(
 			accountIds,
 			start,
 			before,
@@ -227,7 +227,7 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		CancellationToken cancellationToken)
 	{
 		List<Guid> ids = result.Currencies.Where(currency => !currency.IsBase).Select(currency => currency.CurrencyId).ToList();
-		ICollection<CurrencyRate> source = ids.Count == 0 ? new List<CurrencyRate>() : await _unit.CurrencyRateRepo.GetForReport(
+		ICollection<CurrencyRate> source = ids.Count == 0 ? new List<CurrencyRate>() : await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetForReport(
 			ids,
 			dates[^1],
 			cancellationToken);
@@ -423,21 +423,21 @@ internal sealed class ReportCalculateOperation : IReportCalculateOperation
 		switch (grouping)
 		{
 			case ReportGrouping.Category:
-				groups = (await _unit.CategoryGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				groups = (await _unitOfWorkFactory.CreateLocal().CategoryGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.ParentId, item.Order)).ToList();
-				elements = (await _unit.CategoryRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				elements = (await _unitOfWorkFactory.CreateLocal().CategoryRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.GroupId, item.Order, item.Name)).ToList();
 				break;
 			case ReportGrouping.Correspondent:
-				groups = (await _unit.CorrespondentGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				groups = (await _unitOfWorkFactory.CreateLocal().CorrespondentGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.ParentId, item.Order)).ToList();
-				elements = (await _unit.CorrespondentRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				elements = (await _unitOfWorkFactory.CreateLocal().CorrespondentRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.GroupId, item.Order, item.Name)).ToList();
 				break;
 			default:
-				groups = (await _unit.ProjectGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				groups = (await _unitOfWorkFactory.CreateLocal().ProjectGroupRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.ParentId, item.Order)).ToList();
-				elements = (await _unit.ProjectRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
+				elements = (await _unitOfWorkFactory.CreateLocal().ProjectRepo.GetAll(cancellationToken)).Where(item => item.DeleteRevision == null)
 					.Select(item => (item.Id, item.GroupId, item.Order, item.Name)).ToList();
 				break;
 		}

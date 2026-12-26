@@ -1,6 +1,6 @@
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
-using DataAccess.EntityFramework.Contracts;
+using DataAccess.Core.EntityFramework.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Shared.Contracts;

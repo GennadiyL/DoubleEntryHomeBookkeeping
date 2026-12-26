@@ -1,6 +1,3 @@
-using DataAccess.EntityFramework.Contracts;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using DataAccess.Contracts;
 using DataAccess.Contracts.Repositories;
 using DataAccess.EntityFramework.Repositories;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,8 +8,7 @@ namespace DataAccess.EntityFramework;
 /// Registers shared EF repository factories for all database roles.
 /// Each unit creates repositories bound to its own AppDbContext.
 /// Repository delegates receive the context selected by the unit of work.
-/// Existing unkeyed repository consumers resolve Local.
-/// Master registrations never replace these Local aliases.
+/// Repository instances are available through the selected unit of work.
 /// Provider modules register concrete units of work, contexts and connection options.
 /// No service provider or nested container is built during registration.
 /// </summary>
@@ -20,45 +16,27 @@ public static class EntityFrameworkDiConfiguration
 {
 	public static void AddEntityFrameworkModule(this IServiceCollection services)
 	{
-		AddRepositories(services);
-	}
-
-	private static void AddRepositories(IServiceCollection services)
-	{
-		AddRepository<IAccountRepository>(services, context => new AccountRepository(context));
-		AddRepository<IAccountGroupRepository>(services, context => new AccountGroupRepository(context));
-		AddRepository<ICategoryRepository>(services, context => new CategoryRepository(context));
-		AddRepository<ICategoryGroupRepository>(services, context => new CategoryGroupRepository(context));
-		AddRepository<ICorrespondentRepository>(services, context => new CorrespondentRepository(context));
-		AddRepository<ICorrespondentGroupRepository>(services, context => new CorrespondentGroupRepository(context));
-		AddRepository<ICurrencyRepository>(services, context => new CurrencyRepository(context));
-		AddRepository<ICurrencyRateRepository>(services, context => new CurrencyRateRepository(context));
-		AddRepository<IProjectRepository>(services, context => new ProjectRepository(context));
-		AddRepository<IReportRepository>(services, context => new ReportRepository(context));
-		AddRepository<IReportGroupRepository>(services, context => new ReportGroupRepository(context));
-		AddRepository<IProjectGroupRepository>(services, context => new ProjectGroupRepository(context));
-		AddRepository<ITemplateRepository>(services, context => new TemplateRepository(context));
-		AddRepository<ITemplateEntryRepository>(services, context => new TemplateEntryRepository(context));
-		AddRepository<ITemplateGroupRepository>(services, context => new TemplateGroupRepository(context));
-		AddRepository<ITransactionRepository>(services, context => new TransactionRepository(context));
-		AddRepository<ITransactionEntryRepository>(services, context => new TransactionEntryRepository(context));
-		AddRepository<ISystemConfigRepository>(services, context => new SystemConfigRepository(context));
-		AddRepository<ILocalJsonRepository>(services, context => new LocalJsonRepository(context));
-		AddRepository<ILocalConfigRepository>(services, context => new LocalConfigRepository(context));
-		AddRepository<ILocalRegistrationRepository>(services, context => new LocalRegistrationRepository(context));
-		AddRepository<ILocalSyncBatchRepository>(services, context => new LocalSyncBatchRepository(context));
-	}
-
-	private static void AddRepository<TRepository>(
-		IServiceCollection services,
-		Func<AppDbContext, TRepository> factory)
-		where TRepository : class
-	{
-		services.AddSingleton(factory);
-		services.AddScoped<TRepository>(provider =>
-			factory(
-				(AppDbContext)((IEntityFrameworkUnitOfWork)provider
-					.GetRequiredService<IUnitOfWorkFactory>().CreateLocal())
-				.Database.GetService<ICurrentDbContext>().Context));
+		services.AddSingleton<Func<AppDbContext, IAccountRepository>>(context => new AccountRepository(context));
+		services.AddSingleton<Func<AppDbContext, IAccountGroupRepository>>(context => new AccountGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICategoryRepository>>(context => new CategoryRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICategoryGroupRepository>>(context => new CategoryGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICorrespondentRepository>>(context => new CorrespondentRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICorrespondentGroupRepository>>(context => new CorrespondentGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICurrencyRepository>>(context => new CurrencyRepository(context));
+		services.AddSingleton<Func<AppDbContext, ICurrencyRateRepository>>(context => new CurrencyRateRepository(context));
+		services.AddSingleton<Func<AppDbContext, IProjectRepository>>(context => new ProjectRepository(context));
+		services.AddSingleton<Func<AppDbContext, IReportRepository>>(context => new ReportRepository(context));
+		services.AddSingleton<Func<AppDbContext, IReportGroupRepository>>(context => new ReportGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, IProjectGroupRepository>>(context => new ProjectGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, ITemplateRepository>>(context => new TemplateRepository(context));
+		services.AddSingleton<Func<AppDbContext, ITemplateEntryRepository>>(context => new TemplateEntryRepository(context));
+		services.AddSingleton<Func<AppDbContext, ITemplateGroupRepository>>(context => new TemplateGroupRepository(context));
+		services.AddSingleton<Func<AppDbContext, ITransactionRepository>>(context => new TransactionRepository(context));
+		services.AddSingleton<Func<AppDbContext, ITransactionEntryRepository>>(context => new TransactionEntryRepository(context));
+		services.AddSingleton<Func<AppDbContext, ISystemConfigRepository>>(context => new SystemConfigRepository(context));
+		services.AddSingleton<Func<AppDbContext, ILocalJsonRepository>>(context => new LocalJsonRepository(context));
+		services.AddSingleton<Func<AppDbContext, ILocalConfigRepository>>(context => new LocalConfigRepository(context));
+		services.AddSingleton<Func<AppDbContext, ILocalRegistrationRepository>>(context => new LocalRegistrationRepository(context));
+		services.AddSingleton<Func<AppDbContext, ILocalSyncBatchRepository>>(context => new LocalSyncBatchRepository(context));
 	}
 }

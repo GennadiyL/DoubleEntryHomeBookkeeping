@@ -6,7 +6,6 @@ using Business.Models.Entities.Reporting;
 using Business.Models.Enums;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
-using DataAccess.Contracts.Repositories;
 using Shared.Contracts;
 
 namespace Business.Impl.Services;
@@ -24,16 +23,12 @@ namespace Business.Impl.Services;
 internal sealed class ReportService : IReportService
 {
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unitOfWork;
-	private readonly IReportRepository _repository;
-	private readonly IReportGroupRepository _groupRepository;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 
-	public ReportService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
+	public ReportService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
 	{
 		_sharedContext = sharedContext;
-		_unitOfWork = unitOfWork;
-		_repository = unitOfWork.ReportRepo;
-		_groupRepository = unitOfWork.ReportGroupRepo;
+		_unitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<Guid> Add(ReportParam param, CancellationToken cancellationToken = default)
@@ -43,7 +38,7 @@ internal sealed class ReportService : IReportService
 			throw new InvalidElementException("An element name, group identifier and Json are required.");
 		}
 
-		ReportGroup? group = await _groupRepository.GetWithContentsById(param.GroupId, cancellationToken);
+		ReportGroup? group = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetWithContentsById(param.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -70,8 +65,8 @@ internal sealed class ReportService : IReportService
 			DeleteRevision = null,
 			ModificationType = ModificationType.None,
 		};
-		_repository.Add(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().ReportRepo.Add(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return element.Id;
 	}
 
@@ -89,7 +84,7 @@ internal sealed class ReportService : IReportService
 			throw new InvalidElementException("Use MoveToAnotherGroup to change the group.");
 		}
 
-		ReportGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		ReportGroup? group = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -100,8 +95,8 @@ internal sealed class ReportService : IReportService
 		element.Description = param.Description;
 		element.IsFavorite = param.IsFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().ReportRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task Delete(Guid entityId, CancellationToken cancellationToken = default)
@@ -109,9 +104,9 @@ internal sealed class ReportService : IReportService
 		Report element = await GetActiveElement(entityId, cancellationToken);
 		ReportGroup group = await GetActiveGroup(element.GroupId, cancellationToken);
 		element.SetDeleted();
-		_repository.Update(element);
+		_unitOfWorkFactory.CreateLocal().ReportRepo.Update(element);
 		NormalizeElements(group.Elements.Where(item => item.Id != element.Id && !item.IsDeleted()));
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetOrder(Guid entityId, int order, CancellationToken cancellationToken = default)
@@ -122,7 +117,7 @@ internal sealed class ReportService : IReportService
 		}
 
 		Report element = await GetActiveElement(entityId, cancellationToken);
-		ReportGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		ReportGroup? group = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -152,9 +147,9 @@ internal sealed class ReportService : IReportService
 		foreach (Report sibling in changed)
 		{
 			sibling.SetEditedOrder();
-			_repository.Update(sibling);
+			_unitOfWorkFactory.CreateLocal().ReportRepo.Update(sibling);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetFavoriteStatus(Guid entityId, bool isFavorite, CancellationToken cancellationToken = default)
@@ -167,8 +162,8 @@ internal sealed class ReportService : IReportService
 
 		element.IsFavorite = isFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().ReportRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task MoveToAnotherGroup(Guid entityId, Guid toGroupId, CancellationToken cancellationToken = default)
@@ -179,7 +174,7 @@ internal sealed class ReportService : IReportService
 		}
 
 		Report element = await GetActiveElement(entityId, cancellationToken);
-		ReportGroup? destination = await _groupRepository.GetWithContentsById(toGroupId, cancellationToken);
+		ReportGroup? destination = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetWithContentsById(toGroupId, cancellationToken);
 		if (destination is null || destination.IsDeleted())
 		{
 			throw new InvalidElementException("The destination group does not exist or is deleted.");
@@ -199,8 +194,8 @@ internal sealed class ReportService : IReportService
 		element.Order = destinationElements.Count;
 		element.SetEditedContent();
 		element.SetEditedOrder();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().ReportRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public Task CombineElements(Guid toElementId, Guid fromElementId, CancellationToken cancellationToken = default) =>
@@ -208,7 +203,7 @@ internal sealed class ReportService : IReportService
 
 	private async Task<ReportGroup> GetActiveGroup(Guid groupId, CancellationToken cancellationToken = default)
 	{
-		ReportGroup? group = await _groupRepository.GetWithContentsById(groupId, cancellationToken);
+		ReportGroup? group = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetWithContentsById(groupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -229,7 +224,7 @@ internal sealed class ReportService : IReportService
 			}
 			item.Order = index;
 			item.SetEditedOrder();
-			_repository.Update(item);
+			_unitOfWorkFactory.CreateLocal().ReportRepo.Update(item);
 		}
 	}
 
@@ -240,7 +235,7 @@ internal sealed class ReportService : IReportService
 			throw new InvalidElementException("An element identifier is required.");
 		}
 
-		Report? element = await _repository.GetById(entityId, cancellationToken);
+		Report? element = await _unitOfWorkFactory.CreateLocal().ReportRepo.GetById(entityId, cancellationToken);
 		if (element is null || element.IsDeleted())
 		{
 			throw new ElementNotFoundException("The element does not exist or is deleted.");
@@ -251,7 +246,7 @@ internal sealed class ReportService : IReportService
 	public async Task<ReportInfo> GetById(Guid id, CancellationToken cancellationToken = default)
 	{
 		Report report = await GetActiveElement(id, cancellationToken);
-		ReportGroup? group = await _groupRepository.GetById(report.GroupId, cancellationToken);
+		ReportGroup? group = await _unitOfWorkFactory.CreateLocal().ReportGroupRepo.GetById(report.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The report group does not exist or is deleted.");

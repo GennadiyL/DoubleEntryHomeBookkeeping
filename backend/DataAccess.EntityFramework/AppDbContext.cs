@@ -14,26 +14,26 @@ public abstract class AppDbContext : DbContext
 
 	public abstract IQueryable<int> SchemaVersion { get; }
 
-	internal DbSet<Account> Accounts { get; set; } = null!;
-	internal DbSet<AccountGroup> AccountGroups { get; set; } = null!;
-	internal DbSet<Category> Categories { get; set; } = null!;
-	internal DbSet<CategoryGroup> CategoryGroups { get; set; } = null!;
-	internal DbSet<Correspondent> Correspondents { get; set; } = null!;
-	internal DbSet<CorrespondentGroup> CorrespondentGroups { get; set; } = null!;
-	internal DbSet<Currency> Currencies { get; set; } = null!;
-	internal DbSet<CurrencyRate> CurrencyRates { get; set; } = null!;
-	internal DbSet<Report> Reports { get; set; } = null!;
-	internal DbSet<ReportGroup> ReportGroups { get; set; } = null!;
-	internal DbSet<Project> Projects { get; set; } = null!;
-	internal DbSet<ProjectGroup> ProjectGroups { get; set; } = null!;
-	internal DbSet<Template> Templates { get; set; } = null!;
-	internal DbSet<TemplateEntry> TemplateEntries { get; set; } = null!;
-	internal DbSet<TemplateGroup> TemplateGroups { get; set; } = null!;
-	internal DbSet<Transaction> Transactions { get; set; } = null!;
-	internal DbSet<TransactionEntry> TransactionEntries { get; set; } = null!;
-	internal DbSet<SystemConfig> SystemConfigs { get; set; } = null!;
-	internal DbSet<LocalJson> LocalJsons { get; set; } = null!;
-	internal DbSet<LocalConfig> LocalConfigs { get; set; } = null!;
-	internal DbSet<LocalRegistration> LocalRegistrations { get; set; } = null!;
-	internal DbSet<LocalSyncBatch> LocalSyncBatches { get; set; } = null!;
+	internal DbSet<Account> Accounts => Set<Account>();
+	internal DbSet<AccountGroup> AccountGroups => Set<AccountGroup>();
+	internal DbSet<Category> Categories => Set<Category>();
+	internal DbSet<CategoryGroup> CategoryGroups => Set<CategoryGroup>();
+	internal DbSet<Correspondent> Correspondents => Set<Correspondent>();
+	internal DbSet<CorrespondentGroup> CorrespondentGroups => Set<CorrespondentGroup>();
+	internal DbSet<Currency> Currencies => Set<Currency>();
+	internal DbSet<CurrencyRate> CurrencyRates => Set<CurrencyRate>();
+	internal DbSet<Report> Reports => Set<Report>();
+	internal DbSet<ReportGroup> ReportGroups => Set<ReportGroup>();
+	internal DbSet<Project> Projects => Set<Project>();
+	internal DbSet<ProjectGroup> ProjectGroups => Set<ProjectGroup>();
+	internal DbSet<Template> Templates => Set<Template>();
+	internal DbSet<TemplateEntry> TemplateEntries => Set<TemplateEntry>();
+	internal DbSet<TemplateGroup> TemplateGroups => Set<TemplateGroup>();
+	internal DbSet<Transaction> Transactions => Set<Transaction>();
+	internal DbSet<TransactionEntry> TransactionEntries => Set<TransactionEntry>();
+	internal DbSet<SystemConfig> SystemConfigs => Set<SystemConfig>();
+	internal DbSet<LocalJson> LocalJsons => Set<LocalJson>();
+	internal DbSet<LocalConfig> LocalConfigs => Set<LocalConfig>();
+	internal DbSet<LocalRegistration> LocalRegistrations => Set<LocalRegistration>();
+	internal DbSet<LocalSyncBatch> LocalSyncBatches => Set<LocalSyncBatch>();
 }

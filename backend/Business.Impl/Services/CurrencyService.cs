@@ -25,14 +25,17 @@ namespace Business.Impl.Services;
 /// </summary>
 internal sealed class CurrencyService : ICurrencyService
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly IConfigOperation _configOperation;
 	private readonly ICurrencyCatalogService _currencyCatalog;
 
-	public CurrencyService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork,
-		IConfigOperation configOperation, ICurrencyCatalogService currencyCatalog)
+	public CurrencyService(
+		ISharedContext sharedContext,
+		IUnitOfWorkFactory unitOfWorkFactory,
+		IConfigOperation configOperation,
+		ICurrencyCatalogService currencyCatalog)
 	{
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_configOperation = configOperation;
 		_currencyCatalog = currencyCatalog;
 	}
@@ -40,7 +43,7 @@ internal sealed class CurrencyService : ICurrencyService
 	public async Task<Guid> Add(Guid currencyId, decimal initialRate, CancellationToken cancellationToken = default)
 	{
 		CurrencyProfile profile = await _currencyCatalog.GetById(currencyId, cancellationToken);
-		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		if (currencies.Any(currency => !currency.IsDeleted() && string.Equals(currency.Code, profile.Code, StringComparison.OrdinalIgnoreCase)))
 		{
 			throw new InvalidCurrencyException("A currency with this ISO code already exists.");
@@ -66,11 +69,11 @@ internal sealed class CurrencyService : ICurrencyService
 		{
 			throw new InvalidCurrencyException("The base-currency rate must be one.");
 		}
-		CurrencyRate? initial = await _unitOfWork.CurrencyRateRepo.GetByCurrencyAndDate(profile.Id, AppValues.InitialDate, cancellationToken);
+		CurrencyRate? initial = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetByCurrencyAndDate(profile.Id, AppValues.InitialDate, cancellationToken);
 		bool created = currency is null;
 		ICollection<CurrencyRate> retainedRates = created
 			? new List<CurrencyRate>()
-			: await _unitOfWork.CurrencyRateRepo.GetAllByCurrencyId(profile.Id, cancellationToken);
+			: await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetAllByCurrencyId(profile.Id, cancellationToken);
 		currency ??= new Currency
 		{
 			Id = profile.Id, Code = profile.Code, Name = profile.Code, Symbol = profile.Symbol, EnglishName = profile.EnglishName,
@@ -79,7 +82,7 @@ internal sealed class CurrencyService : ICurrencyService
 		};
 		if (created)
 		{
-			_unitOfWork.CurrencyRepo.Add(currency);
+			_unitOfWorkFactory.CreateLocal().CurrencyRepo.Add(currency);
 		}
 		else
 		{
@@ -89,7 +92,7 @@ internal sealed class CurrencyService : ICurrencyService
 				currency.Order = maxOrder + 1;
 				currency.SetEditedOrder();
 			}
-			_unitOfWork.CurrencyRepo.Update(currency);
+			_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(currency);
 		}
 		if (initial is null)
 		{
@@ -100,24 +103,24 @@ internal sealed class CurrencyService : ICurrencyService
 				EditRevision = null, DeleteRevision = null, ModificationType = ModificationType.None
 			};
 			currency.Rates.Add(initial);
-			_unitOfWork.CurrencyRateRepo.Add(initial);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Add(initial);
 		}
 		else if (created && (initial.IsDeleted() || initial.Rate != rate))
 		{
 			initial.SetAlive();
 			initial.Rate = rate;
 			initial.SetEditedContent();
-			_unitOfWork.CurrencyRateRepo.Update(initial);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Update(initial);
 		}
 		foreach (CurrencyRate retained in retainedRates)
 		{
 			if (retained.IsDeleted())
 			{
 				retained.SetAlive();
-				_unitOfWork.CurrencyRateRepo.Update(retained);
+				_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Update(retained);
 			}
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return currency.Id;
 	}
 
@@ -127,8 +130,8 @@ internal sealed class CurrencyService : ICurrencyService
 		ValidateMetadata(param);
 		currency.Name = param.Name.Trim();
 		currency.SetEditedContent();
-		_unitOfWork.CurrencyRepo.Update(currency);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(currency);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task Delete(Guid currencyId, CancellationToken cancellationToken = default)
@@ -139,21 +142,21 @@ internal sealed class CurrencyService : ICurrencyService
 		{
 			throw new InvalidCurrencyException("The base currency cannot be deleted.");
 		}
-		if (await _unitOfWork.AccountRepo.HasByCurrencyId(currencyId, cancellationToken))
+		if (await _unitOfWorkFactory.CreateLocal().AccountRepo.HasByCurrencyId(currencyId, cancellationToken))
 		{
 			throw new InvalidCurrencyException("The currency is referenced by an account.");
 		}
-		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		List<Currency> survivors = [.. currencies.Where(item => item.Id != currencyId && !item.IsDeleted())
 			.OrderBy(item => item.Order).ThenBy(item => item.Id.ToString("D"), StringComparer.Ordinal)];
-		ICollection<CurrencyRate> rates = await _unitOfWork.CurrencyRateRepo.GetAllByCurrencyId(currencyId, cancellationToken);
+		ICollection<CurrencyRate> rates = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetAllByCurrencyId(currencyId, cancellationToken);
 		foreach (CurrencyRate owned in rates)
 		{
 			owned.SetDeleted();
-			_unitOfWork.CurrencyRateRepo.Update(owned);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Update(owned);
 		}
 		currency.SetDeleted();
-		_unitOfWork.CurrencyRepo.Update(currency);
+		_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(currency);
 		for (int index = 0; index < survivors.Count; index++)
 		{
 			Currency survivor = survivors[index];
@@ -163,9 +166,9 @@ internal sealed class CurrencyService : ICurrencyService
 			}
 			survivor.Order = index;
 			survivor.SetEditedOrder();
-			_unitOfWork.CurrencyRepo.Update(survivor);
+			_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(survivor);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetOrder(Guid entityId, int order, CancellationToken cancellationToken = default)
@@ -175,7 +178,7 @@ internal sealed class CurrencyService : ICurrencyService
 			throw new InvalidCurrencyException("A non-negative currency order is required.");
 		}
 		await GetActiveCurrency(entityId, cancellationToken);
-		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		List<Currency> ordered = [.. currencies.Where(currency => !currency.IsDeleted())
 			.OrderBy(currency => currency.Order).ThenBy(currency => currency.Id.ToString("D"), StringComparer.Ordinal)];
 		Currency? target = ordered.SingleOrDefault(currency => currency.Id == entityId);
@@ -198,9 +201,9 @@ internal sealed class CurrencyService : ICurrencyService
 		foreach (Currency currency in changed)
 		{
 			currency.SetEditedOrder();
-			_unitOfWork.CurrencyRepo.Update(currency);
+			_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(currency);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetFavoriteStatus(Guid entityId, bool isFavorite, CancellationToken cancellationToken = default)
@@ -212,8 +215,8 @@ internal sealed class CurrencyService : ICurrencyService
 		}
 		currency.IsFavorite = isFavorite;
 		currency.SetEditedContent();
-		_unitOfWork.CurrencyRepo.Update(currency);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().CurrencyRepo.Update(currency);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task<CurrencyInfo> GetById(Guid id, CancellationToken cancellationToken = default) =>
@@ -221,14 +224,14 @@ internal sealed class CurrencyService : ICurrencyService
 
 	public async Task<List<CurrencyInfo>> GetAllCurrencies(CancellationToken cancellationToken = default)
 	{
-		ICollection<Currency> currencies = await _unitOfWork.CurrencyRepo.GetAll(cancellationToken);
+		ICollection<Currency> currencies = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetAll(cancellationToken);
 		return [.. currencies.Where(currency => !currency.IsDeleted()).OrderBy(currency => currency.Order)
 			.ThenBy(currency => currency.Id.ToString("D"), StringComparer.Ordinal).Select(GetInfo)];
 	}
 
 	private async Task<Currency> GetActiveCurrency(Guid currencyId, CancellationToken cancellationToken = default)
 	{
-		Currency? currency = await _unitOfWork.CurrencyRepo.GetById(currencyId, cancellationToken);
+		Currency? currency = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetById(currencyId, cancellationToken);
 		if (currency is null || currency.IsDeleted())
 		{
 			throw new CurrencyNotFoundException("The currency does not exist or is deleted.");

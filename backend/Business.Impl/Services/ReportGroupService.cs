@@ -6,6 +6,7 @@ using Business.Impl.Services.Base;
 using Business.Models.Entities.Reporting;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
+using DataAccess.Contracts.Repositories;
 using Shared.Contracts;
 
 namespace Business.Impl.Services;
@@ -22,12 +23,12 @@ namespace Business.Impl.Services;
 /// </summary>
 internal sealed class ReportGroupService : GroupService<ReportGroup, Report>, IReportGroupService
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	protected override IReportGroupRepository Repository => UnitOfWorkFactory.CreateLocal().ReportGroupRepo;
+	protected override IReportRepository ElementRepository => UnitOfWorkFactory.CreateLocal().ReportRepo;
 
-	public ReportGroupService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
-		: base(sharedContext, unitOfWork, unitOfWork.ReportGroupRepo, unitOfWork.ReportRepo)
+	public ReportGroupService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
+		: base(sharedContext, unitOfWorkFactory)
 	{
-		_unitOfWork = unitOfWork;
 	}
 
 	public async Task<ReportTreeInfo> GetReportsTree(CancellationToken cancellationToken = default)
@@ -35,7 +36,7 @@ internal sealed class ReportGroupService : GroupService<ReportGroup, Report>, IR
 		ReportTreeInfo result = new();
 		result.Groups.AddRange(await GetAllGroups(cancellationToken));
 		Dictionary<Guid, GroupInfo> groups = result.Groups.ToDictionary(group => group.Id);
-		List<Report> reports = await _unitOfWork.ReportRepo.GetLiveWithoutJson(cancellationToken);
+		List<Report> reports = await UnitOfWorkFactory.CreateLocal().ReportRepo.GetLiveWithoutJson(cancellationToken);
 		foreach (Report report in reports.OrderBy(item => item.Order)
 			.ThenBy(item => item.Id.ToString("D"), StringComparer.Ordinal))
 		{

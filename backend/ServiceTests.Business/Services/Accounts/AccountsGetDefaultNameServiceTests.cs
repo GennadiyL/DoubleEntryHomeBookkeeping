@@ -29,7 +29,7 @@ public sealed class AccountsGetDefaultNameServiceTests
 {
 	private ServiceProvider _provider = null!;
 	private AsyncServiceScope _scope;
-	private IAppUnitOfWork _unit = null!;
+	private ILocalUnitOfWork _unit = null!;
 	private IAccountService _service = null!;
 	private LocalConfig _config = null!;
 	private Currency _currency = null!;
@@ -37,7 +37,7 @@ public sealed class AccountsGetDefaultNameServiceTests
 	[SetUp]
 	public void SetUp()
 	{
-		_unit = Substitute.For<IAppUnitOfWork>();
+		_unit = Substitute.For<ILocalUnitOfWork>();
 		_config = new LocalConfig { AccountNameAddCurrency = true };
 		_currency = new Currency { Id = Guid.NewGuid(), EnglishName = "Ukrainian Hryvnia", Code = "UAH", Name = "Hryvnia", Symbol = "₴" };
 		_unit.LocalConfigRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new List<LocalConfig> { _config });
@@ -46,7 +46,9 @@ public sealed class AccountsGetDefaultNameServiceTests
 		services.AddSharedModule();
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		services.AddScoped<ICumulativeAmountCommand>(_ => Substitute.For<ICumulativeAmountCommand>());
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();

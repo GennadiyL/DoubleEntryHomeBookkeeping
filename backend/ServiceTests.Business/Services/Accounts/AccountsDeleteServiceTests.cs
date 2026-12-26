@@ -25,7 +25,7 @@ public sealed class AccountsDeleteServiceTests
 	private IAccountService _service = null!;
 	private IAccountRepository _repository = null!;
 	private IAccountGroupRepository _groupRepository = null!;
-	private IAppUnitOfWork _unitOfWork = null!;
+	private ILocalUnitOfWork _unitOfWork = null!;
 	private AccountGroup _group = null!;
 	private Account _element = null!;
 
@@ -34,7 +34,7 @@ public sealed class AccountsDeleteServiceTests
 	{
 		_repository = Substitute.For<IAccountRepository>();
 		_groupRepository = Substitute.For<IAccountGroupRepository>();
-		_unitOfWork = Substitute.For<IAppUnitOfWork>();
+		_unitOfWork = Substitute.For<ILocalUnitOfWork>();
 		_unitOfWork.SystemConfigRepo.GetAll().Returns(new List<SystemConfig> { new() { Id = Guid.NewGuid(), BaseCurrencyId = Guid.NewGuid() } });
 		_unitOfWork.AccountRepo.Returns(_repository);
 		_unitOfWork.AccountGroupRepo.Returns(_groupRepository);
@@ -43,7 +43,9 @@ public sealed class AccountsDeleteServiceTests
 		services.AddBusinessModule();
 		services.AddScoped<ICumulativeAmountCommand>(_ => Substitute.For<ICumulativeAmountCommand>());
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unitOfWork);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unitOfWork);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		_service = _scope.ServiceProvider.GetRequiredService<IAccountService>();
@@ -147,5 +149,5 @@ public sealed class AccountsDeleteServiceTests
 
 	private void AssertNoSave() =>
 		Assert.That(_unitOfWork.ReceivedCalls().Any(call =>
-			call.GetMethodInfo().Name == nameof(IAppUnitOfWork.SaveChanges)), Is.False);
+			call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.SaveChanges)), Is.False);
 }

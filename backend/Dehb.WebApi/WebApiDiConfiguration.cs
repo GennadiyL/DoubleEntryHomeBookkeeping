@@ -22,7 +22,7 @@ public static class WebApiDiConfiguration
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddSharedModule();
 		services.AddBusinessModule();
-		services.AddLocalDataAccessSqLiteModule(configuration);
+		services.AddEntityFrameworkSqLiteModule();
 		services.AddMessagingInProcessBusModule();
 	}
 

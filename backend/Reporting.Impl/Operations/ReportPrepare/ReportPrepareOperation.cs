@@ -26,18 +26,18 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 {
 	internal const int ReportMaxPeriods = 60;
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly IConvertToDefinitionOperation _convert;
 	private readonly IReportSelectionOperation _selection;
 
 	public ReportPrepareOperation(
 		ISharedContext sharedContext,
-		IAppUnitOfWork unitOfWork,
+		IUnitOfWorkFactory unitOfWorkFactory,
 		IConvertToDefinitionOperation convert,
 		IReportSelectionOperation selection)
 	{
 		_sharedContext = sharedContext;
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_convert = convert;
 		_selection = selection;
 	}
@@ -54,7 +54,7 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 		{
 			throw new InvalidReportDefinitionException("The report start date must not follow its end date.");
 		}
-		Report? report = await _unitOfWork.ReportRepo.GetById(command.ReportId, cancellationToken);
+		Report? report = await _unitOfWorkFactory.CreateLocal().ReportRepo.GetById(command.ReportId, cancellationToken);
 		if (report is null || report.DeleteRevision.HasValue)
 		{
 			throw new ElementNotFoundException("The report does not exist or is deleted.");
@@ -63,18 +63,18 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 		ReportPreparationInfo result = new() { EffectiveFrom = command.From, EffectiveTo = to };
 		List<Guid?>? categories = _selection.Select(
 			definition.Category,
-			await _unitOfWork.CategoryGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CategoryRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		List<Guid?>? correspondents = _selection.Select(
 			definition.Correspondent,
-			await _unitOfWork.CorrespondentGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CorrespondentRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		List<Guid?>? projects = _selection.Select(
 			definition.Project,
-			await _unitOfWork.ProjectGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.ProjectRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		if (categories?.Count == 0 || correspondents?.Count == 0 || projects?.Count == 0)
 		{
@@ -82,12 +82,12 @@ internal sealed class ReportPrepareOperation : IReportPrepareOperation
 			result.Warnings.Add("No matching data: a classification filter selects no elements or unassigned accounts.");
 			return result;
 		}
-		List<Guid> accounts = await _unitOfWork.AccountRepo.GetIdsByClassifications(
+		List<Guid> accounts = await _unitOfWorkFactory.CreateLocal().AccountRepo.GetIdsByClassifications(
 			categories,
 			correspondents,
 			projects,
 			cancellationToken);
-		DateTime? first = accounts.Count == 0 ? null : await _unitOfWork.TransactionEntryRepo.GetFirstConfirmedDate(accounts, cancellationToken);
+		DateTime? first = accounts.Count == 0 ? null : await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetFirstConfirmedDate(accounts, cancellationToken);
 		if (!first.HasValue)
 		{
 			result.NoMatchingData = true;

@@ -15,12 +15,12 @@ namespace Business.Impl.Operations.Cumulative;
 /// </summary>
 internal sealed class CumulativeOperation : ICumulativeOperation
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly ICumulativeAmountCommand _command;
 
-	public CumulativeOperation(IAppUnitOfWork unitOfWork, ICumulativeAmountCommand command)
+	public CumulativeOperation(IUnitOfWorkFactory unitOfWorkFactory, ICumulativeAmountCommand command)
 	{
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_command = command;
 	}
 
@@ -29,7 +29,7 @@ internal sealed class CumulativeOperation : ICumulativeOperation
 
 	public async Task Recalculate(Guid accountId, DateTime fromDateTime, CancellationToken cancellationToken = default)
 	{
-		decimal? previous = await _unitOfWork.TransactionEntryRepo.GetPrevious(accountId, fromDateTime, cancellationToken);
+		decimal? previous = await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetPrevious(accountId, fromDateTime, cancellationToken);
 		await _command.Recalculate(accountId, fromDateTime, previous ?? 0m, cancellationToken);
 	}
 }

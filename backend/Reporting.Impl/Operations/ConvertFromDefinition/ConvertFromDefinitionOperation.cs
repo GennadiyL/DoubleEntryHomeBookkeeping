@@ -22,16 +22,16 @@ internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOpe
 {
 	private readonly ISharedContext _sharedContext;
 	private readonly IReportDefinitionValidator _validator;
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 
 	public ConvertFromDefinitionOperation(
 		ISharedContext sharedContext,
-		IAppUnitOfWork unitOfWork,
+		IUnitOfWorkFactory unitOfWorkFactory,
 		IReportDefinitionValidator validator)
 	{
 		_sharedContext = sharedContext;
 		_validator = validator;
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<string> ConvertFromDefinition(
@@ -58,18 +58,18 @@ internal sealed class ConvertFromDefinitionOperation : IConvertFromDefinitionOpe
 		cancellationToken.ThrowIfCancellationRequested();
 		ReportSelectionInfo category = Clean(
 			definition.Category,
-			await _unitOfWork.CategoryGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CategoryRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CategoryRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		ReportSelectionInfo correspondent = Clean(
 			definition.Correspondent,
-			await _unitOfWork.CorrespondentGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.CorrespondentRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().CorrespondentRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		ReportSelectionInfo project = Clean(
 			definition.Project,
-			await _unitOfWork.ProjectGroupRepo.GetHierarchy(cancellationToken),
-			await _unitOfWork.ProjectRepo.GetGroupAssignments(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectGroupRepo.GetHierarchy(cancellationToken),
+			await _unitOfWorkFactory.CreateLocal().ProjectRepo.GetGroupAssignments(cancellationToken),
 			cancellationToken);
 		return new ReportDefinitionInfo
 		{

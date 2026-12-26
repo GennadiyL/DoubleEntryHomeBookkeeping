@@ -28,7 +28,7 @@ namespace ServiceTests.Business.Services.Templates;
 public abstract class TemplatesServiceTestsBase
 {
 	protected ITemplateService Service { get; private set; } = null!;
-	protected IAppUnitOfWork UnitOfWork { get; private set; } = null!;
+	protected ILocalUnitOfWork UnitOfWork { get; private set; } = null!;
 	protected ITemplateRepository Repository { get; private set; } = null!;
 	protected ITemplateGroupRepository GroupRepository { get; private set; } = null!;
 	protected ITemplateEntryRepository EntryRepository { get; private set; } = null!;
@@ -46,7 +46,7 @@ public abstract class TemplatesServiceTestsBase
 	[SetUp]
 	public void SetUp()
 	{
-		UnitOfWork = Substitute.For<IAppUnitOfWork>();
+		UnitOfWork = Substitute.For<ILocalUnitOfWork>();
 		Repository = Substitute.For<ITemplateRepository>();
 		GroupRepository = Substitute.For<ITemplateGroupRepository>();
 		EntryRepository = Substitute.For<ITemplateEntryRepository>();
@@ -60,7 +60,9 @@ public abstract class TemplatesServiceTestsBase
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
 		services.AddScoped<IDateTimeService>(_ => clock);
-		services.AddScoped<IAppUnitOfWork>(_ => UnitOfWork);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(UnitOfWork);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		Service = _scope.ServiceProvider.GetRequiredService<ITemplateService>();

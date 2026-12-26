@@ -2,7 +2,7 @@ using Business.Models.Constants;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
-using DataAccess.EntityFramework.Contracts;
+using DataAccess.Core.EntityFramework.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;

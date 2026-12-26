@@ -25,7 +25,7 @@ namespace ServiceTests.Business.Services.CurrencyRates;
 public abstract class CurrencyRatesServiceTestsBase
 {
 	protected ICurrencyRateService Service { get; private set; } = null!;
-	protected IAppUnitOfWork Unit { get; private set; } = null!;
+	protected ILocalUnitOfWork Unit { get; private set; } = null!;
 	protected Currency Currency { get; private set; } = null!;
 	protected Account Account { get; private set; } = null!;
 	protected SystemConfig Config { get; private set; } = null!;
@@ -36,7 +36,7 @@ public abstract class CurrencyRatesServiceTestsBase
 	[SetUp]
 	public void SetUp()
 	{
-		Unit = Substitute.For<IAppUnitOfWork>();
+		Unit = Substitute.For<ILocalUnitOfWork>();
 		Currency = new Currency { Id = Guid.NewGuid(), EnglishName = "Euro", Code = "EUR", Name = "Euro", Symbol = "EUR" };
 		Account = new Account { Id = Guid.NewGuid(), Name = "Cash", CurrencyId = Currency.Id, Currency = Currency };
 		Config = new SystemConfig { Id = Guid.NewGuid(), BaseCurrencyId = Guid.NewGuid(), RatePrecision = 4 };
@@ -47,7 +47,9 @@ public abstract class CurrencyRatesServiceTestsBase
 		services.AddSharedModule();
 		services.AddBusinessModule();
 		services.AddSharedMockModule();
-		services.AddScoped<IAppUnitOfWork>(_ => Unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(Unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		Service = _scope.ServiceProvider.GetRequiredService<ICurrencyRateService>();

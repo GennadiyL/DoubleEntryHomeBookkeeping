@@ -12,7 +12,6 @@ using Business.Models.Entities.Config;
 using Business.Models.Enums;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
-using DataAccess.Contracts.Repositories;
 using DataAccess.Core.Behaviors;
 using Shared.Contracts;
 
@@ -23,40 +22,40 @@ internal sealed class AccountService : IAccountService
 	private readonly IConfigOperation _configOperation;
 	private readonly ICumulativeOperation _cumulativeOperation;
 	private readonly ISharedContext _sharedContext;
-	private readonly IAppUnitOfWork _unitOfWork;
-	private readonly IAccountRepository _repository;
-	private readonly IAccountGroupRepository _groupRepository;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 
-	public AccountService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork, IConfigOperation configOperation, ICumulativeOperation cumulativeOperation)
+	public AccountService(
+		ISharedContext sharedContext,
+		IUnitOfWorkFactory unitOfWorkFactory,
+		IConfigOperation configOperation,
+		ICumulativeOperation cumulativeOperation)
 	{
 		_configOperation = configOperation;
 		_cumulativeOperation = cumulativeOperation;
 		_sharedContext = sharedContext;
-		_unitOfWork = unitOfWork;
-		_repository = unitOfWork.AccountRepo;
-		_groupRepository = unitOfWork.AccountGroupRepo;
+		_unitOfWorkFactory = unitOfWorkFactory;
 	}
 
 	public async Task<AccountInfo> GetById(Guid id, CancellationToken cancellationToken = default)
 	{
-		Account? account = await _repository.GetById(id, cancellationToken);
+		Account? account = await _unitOfWorkFactory.CreateLocal().AccountRepo.GetById(id, cancellationToken);
 		if (account is null || account.IsDeleted())
 		{
 			throw new ElementNotFoundException("The account does not exist or is deleted.");
 		}
-		AccountGroup? group = await _groupRepository.GetById(account.GroupId, cancellationToken);
+		AccountGroup? group = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetById(account.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
 		}
-		Currency? currency = await _unitOfWork.CurrencyRepo.GetById(account.CurrencyId, cancellationToken);
+		Currency? currency = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetById(account.CurrencyId, cancellationToken);
 		if (currency is null || currency.IsDeleted())
 		{
 			throw new CurrencyNotFoundException("The currency does not exist or is deleted.");
 		}
-		Category? category = await GetOptionalReference(account.CategoryId, _unitOfWork.CategoryRepo, cancellationToken);
-		Correspondent? correspondent = await GetOptionalReference(account.CorrespondentId, _unitOfWork.CorrespondentRepo, cancellationToken);
-		Project? project = await GetOptionalReference(account.ProjectId, _unitOfWork.ProjectRepo, cancellationToken);
+		Category? category = await GetOptionalReference(account.CategoryId, _unitOfWorkFactory.CreateLocal().CategoryRepo, cancellationToken);
+		Correspondent? correspondent = await GetOptionalReference(account.CorrespondentId, _unitOfWorkFactory.CreateLocal().CorrespondentRepo, cancellationToken);
+		Project? project = await GetOptionalReference(account.ProjectId, _unitOfWorkFactory.CreateLocal().ProjectRepo, cancellationToken);
 		return new AccountInfo
 		{
 			Id = account.Id,
@@ -84,7 +83,7 @@ internal sealed class AccountService : IAccountService
 			throw new InvalidElementException("An account name, group identifier, and currency identifier are required.");
 		}
 
-		AccountGroup? group = await _groupRepository.GetWithContentsById(param.GroupId, cancellationToken);
+		AccountGroup? group = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetWithContentsById(param.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -119,8 +118,8 @@ internal sealed class AccountService : IAccountService
 			DeleteRevision = null,
 			ModificationType = ModificationType.None,
 		};
-		_repository.Add(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().AccountRepo.Add(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return element.Id;
 	}
 
@@ -138,7 +137,7 @@ internal sealed class AccountService : IAccountService
 			throw new InvalidElementException("Use MoveToAnotherGroup to change the group.");
 		}
 
-		AccountGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		AccountGroup? group = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new InvalidElementException("The group does not exist or is deleted.");
@@ -162,8 +161,8 @@ internal sealed class AccountService : IAccountService
 		element.Description = param.Description;
 		element.IsFavorite = param.IsFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().AccountRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task Delete(Guid entityId, CancellationToken cancellationToken = default)
@@ -173,17 +172,17 @@ internal sealed class AccountService : IAccountService
 			throw new InvalidElementException("The balancing account cannot be deleted.");
 		}
 		Account element = await GetActiveElement(entityId, cancellationToken);
-		if (await _unitOfWork.TransactionEntryRepo.HasByAccountId(entityId, cancellationToken) ||
-			(await _unitOfWork.TemplateEntryRepo.GetByAccountId(entityId, cancellationToken)).Count != 0)
+		if (await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.HasByAccountId(entityId, cancellationToken) ||
+			(await _unitOfWorkFactory.CreateLocal().TemplateEntryRepo.GetByAccountId(entityId, cancellationToken)).Count != 0)
 		{
 			throw new InvalidElementException("The account is referenced by a transaction or template.");
 		}
 
 		AccountGroup group = await GetActiveGroup(element.GroupId, cancellationToken);
 		element.SetDeleted();
-		_repository.Update(element);
+		_unitOfWorkFactory.CreateLocal().AccountRepo.Update(element);
 		NormalizeAccounts(group.Elements.Where(item => item.Id != element.Id && !item.IsDeleted()));
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetOrder(Guid entityId, int order, CancellationToken cancellationToken = default)
@@ -194,7 +193,7 @@ internal sealed class AccountService : IAccountService
 		}
 
 		Account element = await GetActiveElement(entityId, cancellationToken);
-		AccountGroup? group = await _groupRepository.GetWithContentsById(element.GroupId, cancellationToken);
+		AccountGroup? group = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetWithContentsById(element.GroupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -224,9 +223,9 @@ internal sealed class AccountService : IAccountService
 		foreach (Account sibling in changed)
 		{
 			sibling.SetEditedOrder();
-			_repository.Update(sibling);
+			_unitOfWorkFactory.CreateLocal().AccountRepo.Update(sibling);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task SetFavoriteStatus(Guid entityId, bool isFavorite, CancellationToken cancellationToken = default)
@@ -239,8 +238,8 @@ internal sealed class AccountService : IAccountService
 
 		element.IsFavorite = isFavorite;
 		element.SetEditedContent();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().AccountRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task MoveToAnotherGroup(Guid entityId, Guid toGroupId, CancellationToken cancellationToken = default)
@@ -251,7 +250,7 @@ internal sealed class AccountService : IAccountService
 		}
 
 		Account element = await GetActiveElement(entityId, cancellationToken);
-		AccountGroup? destination = await _groupRepository.GetWithContentsById(toGroupId, cancellationToken);
+		AccountGroup? destination = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetWithContentsById(toGroupId, cancellationToken);
 		if (destination is null || destination.IsDeleted())
 		{
 			throw new InvalidElementException("The destination group does not exist or is deleted.");
@@ -270,8 +269,8 @@ internal sealed class AccountService : IAccountService
 		element.Order = destinationAccounts.Count;
 		element.SetEditedContent();
 		element.SetEditedOrder();
-		_repository.Update(element);
-		await _unitOfWork.SaveChanges(cancellationToken);
+		_unitOfWorkFactory.CreateLocal().AccountRepo.Update(element);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task CombineElements(Guid toElementId, Guid fromElementId, CancellationToken cancellationToken = default)
@@ -290,7 +289,7 @@ internal sealed class AccountService : IAccountService
 			throw new InvalidElementException("The balancing account cannot be combined into another account.");
 		}
 
-		IUnitOfWorkTransaction transactionScope = await _unitOfWork.BeginTransaction(cancellationToken);
+		IUnitOfWorkTransaction transactionScope = await _unitOfWorkFactory.CreateLocal().BeginTransaction(cancellationToken);
 		try
 		{
 			Account source = await GetActiveElement(fromElementId, cancellationToken);
@@ -301,12 +300,12 @@ internal sealed class AccountService : IAccountService
 			}
 	
 			AccountGroup group = await GetActiveGroup(source.GroupId, cancellationToken);
-			ICollection<TransactionEntry> transactionEntries = await _unitOfWork.TransactionEntryRepo.GetByAccountId(fromElementId, cancellationToken);
-			ICollection<TemplateEntry> templateEntries = await _unitOfWork.TemplateEntryRepo.GetByAccountId(fromElementId, cancellationToken);
+			ICollection<TransactionEntry> transactionEntries = await _unitOfWorkFactory.CreateLocal().TransactionEntryRepo.GetByAccountId(fromElementId, cancellationToken);
+			ICollection<TemplateEntry> templateEntries = await _unitOfWorkFactory.CreateLocal().TemplateEntryRepo.GetByAccountId(fromElementId, cancellationToken);
 			List<Transaction> transactions = [];
 			foreach (Guid id in transactionEntries.Select(entry => entry.TransactionId).Distinct())
 			{
-				Transaction? transaction = await _unitOfWork.TransactionRepo.GetById(id, cancellationToken);
+				Transaction? transaction = await _unitOfWorkFactory.CreateLocal().TransactionRepo.GetById(id, cancellationToken);
 				if (transaction is null)
 				{
 					throw new InvalidOperationException("A referenced transaction is missing.");
@@ -316,7 +315,7 @@ internal sealed class AccountService : IAccountService
 			List<Template> templates = [];
 			foreach (Guid id in templateEntries.Select(entry => entry.TemplateId).Distinct())
 			{
-				Template? template = await _unitOfWork.TemplateRepo.GetById(id, cancellationToken);
+				Template? template = await _unitOfWorkFactory.CreateLocal().TemplateRepo.GetById(id, cancellationToken);
 				if (template is null)
 				{
 					throw new InvalidOperationException("A referenced template is missing.");
@@ -328,42 +327,42 @@ internal sealed class AccountService : IAccountService
 			{
 				entry.AccountId = destination.Id;
 				entry.Account = destination;
-				_unitOfWork.TransactionEntryRepo.Update(entry);
+				_unitOfWorkFactory.CreateLocal().TransactionEntryRepo.Update(entry);
 			}
 			foreach (TemplateEntry entry in templateEntries)
 			{
 				entry.AccountId = destination.Id;
 				entry.Account = destination;
-				_unitOfWork.TemplateEntryRepo.Update(entry);
+				_unitOfWorkFactory.CreateLocal().TemplateEntryRepo.Update(entry);
 			}
 			foreach (Transaction transaction in transactions)
 			{
 				transaction.SetEditedContent();
-				_unitOfWork.TransactionRepo.Update(transaction);
+				_unitOfWorkFactory.CreateLocal().TransactionRepo.Update(transaction);
 			}
 			foreach (Template template in templates)
 			{
 				template.SetEditedContent();
-				_unitOfWork.TemplateRepo.Update(template);
+				_unitOfWorkFactory.CreateLocal().TemplateRepo.Update(template);
 			}
 	
 			source.SetDeleted();
-			_repository.Update(source);
+			_unitOfWorkFactory.CreateLocal().AccountRepo.Update(source);
 			NormalizeAccounts(group.Elements.Where(item => item.Id != source.Id && !item.IsDeleted()));
-			await _unitOfWork.SaveChanges(cancellationToken);
+			await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 			await _cumulativeOperation.Recalculate(destination.Id, cancellationToken);
-			await _unitOfWork.CommitTransaction(transactionScope, cancellationToken);
+			await _unitOfWorkFactory.CreateLocal().CommitTransaction(transactionScope, cancellationToken);
 		}
 		catch
 		{
-			await _unitOfWork.RollbackTransaction(transactionScope, CancellationToken.None);
+			await _unitOfWorkFactory.CreateLocal().RollbackTransaction(transactionScope, CancellationToken.None);
 			throw;
 		}
 	}
 
 	private async Task<AccountGroup> GetActiveGroup(Guid groupId, CancellationToken cancellationToken = default)
 	{
-		AccountGroup? group = await _groupRepository.GetWithContentsById(groupId, cancellationToken);
+		AccountGroup? group = await _unitOfWorkFactory.CreateLocal().AccountGroupRepo.GetWithContentsById(groupId, cancellationToken);
 		if (group is null || group.IsDeleted())
 		{
 			throw new GroupNotFoundException("The group does not exist or is deleted.");
@@ -384,7 +383,7 @@ internal sealed class AccountService : IAccountService
 			}
 			item.Order = index;
 			item.SetEditedOrder();
-			_repository.Update(item);
+			_unitOfWorkFactory.CreateLocal().AccountRepo.Update(item);
 		}
 	}
 
@@ -395,7 +394,7 @@ internal sealed class AccountService : IAccountService
 			throw new InvalidElementException("An element identifier is required.");
 		}
 
-		Account? element = await _repository.GetById(entityId, cancellationToken);
+		Account? element = await _unitOfWorkFactory.CreateLocal().AccountRepo.GetById(entityId, cancellationToken);
 		if (element is null || element.IsDeleted())
 		{
 			throw new ElementNotFoundException("The element does not exist or is deleted.");
@@ -405,15 +404,15 @@ internal sealed class AccountService : IAccountService
 
 	private async Task<(Currency Currency, Category? Category, Correspondent? Correspondent, Project? Project)> ResolveReferences(AccountParam param, CancellationToken cancellationToken = default)
 	{
-		Currency? currency = await _unitOfWork.CurrencyRepo.GetById(param.CurrencyId, cancellationToken);
+		Currency? currency = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetById(param.CurrencyId, cancellationToken);
 		if (currency is null || currency.IsDeleted())
 		{
 			throw new CurrencyNotFoundException("The currency does not exist or is deleted.");
 		}
 
-		Category? category = await GetOptionalReference(param.CategoryId, _unitOfWork.CategoryRepo, cancellationToken);
-		Correspondent? correspondent = await GetOptionalReference(param.CorrespondentId, _unitOfWork.CorrespondentRepo, cancellationToken);
-		Project? project = await GetOptionalReference(param.ProjectId, _unitOfWork.ProjectRepo, cancellationToken);
+		Category? category = await GetOptionalReference(param.CategoryId, _unitOfWorkFactory.CreateLocal().CategoryRepo, cancellationToken);
+		Correspondent? correspondent = await GetOptionalReference(param.CorrespondentId, _unitOfWorkFactory.CreateLocal().CorrespondentRepo, cancellationToken);
+		Project? project = await GetOptionalReference(param.ProjectId, _unitOfWorkFactory.CreateLocal().ProjectRepo, cancellationToken);
 		return (currency, category, correspondent, project);
 	}
 
@@ -441,9 +440,9 @@ internal sealed class AccountService : IAccountService
 	{
 		LocalConfig config = await _configOperation.GetLocalConfig(cancellationToken);
 
-		Correspondent? correspondent = await GetOptionalReference(correspondentId, _unitOfWork.CorrespondentRepo, cancellationToken);
-		Category? category = await GetOptionalReference(categoryId, _unitOfWork.CategoryRepo, cancellationToken);
-		Project? project = await GetOptionalReference(projectId, _unitOfWork.ProjectRepo, cancellationToken);
+		Correspondent? correspondent = await GetOptionalReference(correspondentId, _unitOfWorkFactory.CreateLocal().CorrespondentRepo, cancellationToken);
+		Category? category = await GetOptionalReference(categoryId, _unitOfWorkFactory.CreateLocal().CategoryRepo, cancellationToken);
+		Project? project = await GetOptionalReference(projectId, _unitOfWorkFactory.CreateLocal().ProjectRepo, cancellationToken);
 		string[] names = config.AccountNameOrder switch
 		{
 			AccountNameOrder.CorrespondentCategoryProject => [correspondent?.Name ?? "", category?.Name ?? "", project?.Name ?? ""],
@@ -463,7 +462,7 @@ internal sealed class AccountService : IAccountService
 		{
 			throw new InvalidCurrencyException("A currency is required when the account name includes currency.");
 		}
-		Currency? currency = await _unitOfWork.CurrencyRepo.GetById(currencyId.Value, cancellationToken);
+		Currency? currency = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetById(currencyId.Value, cancellationToken);
 		if (currency is null || currency.IsDeleted())
 		{
 			throw new CurrencyNotFoundException("The currency does not exist or is deleted.");

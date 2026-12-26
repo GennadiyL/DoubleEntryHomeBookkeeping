@@ -32,7 +32,7 @@ public sealed class ReportHandlingPrepareServiceTests
 {
 	private ServiceProvider _provider = null!;
 	private AsyncServiceScope _scope;
-	private IAppUnitOfWork _unit = null!;
+	private ILocalUnitOfWork _unit = null!;
 	private IReportHandlingService _service = null!;
 	private Report _report = null!;
 	private ReportDefinitionInfo _definition = null!;
@@ -46,13 +46,15 @@ public sealed class ReportHandlingPrepareServiceTests
 	[SetUp]
 	public void SetUp()
 	{
-		_unit = Substitute.For<IAppUnitOfWork>();
+		_unit = Substitute.For<ILocalUnitOfWork>();
 		IDateTimeService clock = Substitute.For<IDateTimeService>();
 		clock.Today.Returns(DateTime.Parse("2026-12-05", System.Globalization.CultureInfo.InvariantCulture));
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddReportingModule();
-		services.AddScoped<IAppUnitOfWork>(_ => _unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		services.AddSingleton(clock);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();

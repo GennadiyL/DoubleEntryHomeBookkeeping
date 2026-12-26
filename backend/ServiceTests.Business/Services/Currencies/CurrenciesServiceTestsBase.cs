@@ -26,7 +26,7 @@ public abstract class CurrenciesServiceTestsBase
 {
 	protected ICurrencyCatalogService Catalog => _scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
 	protected ICurrencyService Service { get; private set; } = null!;
-	protected IAppUnitOfWork Unit { get; private set; } = null!;
+	protected ILocalUnitOfWork Unit { get; private set; } = null!;
 	protected Currency BaseCurrency { get; private set; } = null!;
 	protected Currency Currency { get; private set; } = null!;
 	protected List<Currency> Currencies { get; private set; } = null!;
@@ -38,7 +38,7 @@ public abstract class CurrenciesServiceTestsBase
 	[SetUp]
 	public void SetUp()
 	{
-		Unit = Substitute.For<IAppUnitOfWork>();
+		Unit = Substitute.For<ILocalUnitOfWork>();
 		Currencies = [];
 		BaseCurrency = AddCurrency("USD", 0);
 		Currency = AddCurrency("GBP", 1);
@@ -48,7 +48,9 @@ public abstract class CurrenciesServiceTestsBase
 		IServiceCollection services = new ServiceCollection();
 		services.AddSharedModule();
 		services.AddBusinessModule();
-		services.AddScoped<IAppUnitOfWork>(_ => Unit);
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(Unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateAsyncScope();
 		Service = _scope.ServiceProvider.GetRequiredService<ICurrencyService>();

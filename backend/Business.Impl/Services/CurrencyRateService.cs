@@ -24,12 +24,15 @@ namespace Business.Impl.Services;
 /// </summary>
 internal sealed class CurrencyRateService : ICurrencyRateService
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly IConfigOperation _configOperation;
 
-	public CurrencyRateService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork, IConfigOperation configOperation)
+	public CurrencyRateService(
+		ISharedContext sharedContext,
+		IUnitOfWorkFactory unitOfWorkFactory,
+		IConfigOperation configOperation)
 	{
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_configOperation = configOperation;
 	}
 
@@ -54,7 +57,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 		{
 			throw new InvalidCurrencyException("The base-currency rate must be one.");
 		}
-		CurrencyRate? existing = await _unitOfWork.CurrencyRateRepo.GetByCurrencyAndDate(currency.Id, param.Date, cancellationToken);
+		CurrencyRate? existing = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetByCurrencyAndDate(currency.Id, param.Date, cancellationToken);
 		if (existing is not null && existing.IsDeleted())
 		{
 			throw new InvalidCurrencyException("The rate for this currency and date has been deleted.");
@@ -67,7 +70,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 				Date = param.Date, Rate = rate, Description = param.Description,
 				EditRevision = null, DeleteRevision = null, ModificationType = ModificationType.None
 			};
-			_unitOfWork.CurrencyRateRepo.Add(existing);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Add(existing);
 		}
 		else
 		{
@@ -78,9 +81,9 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 			existing.Rate = rate;
 			existing.Description = param.Description;
 			existing.SetEditedContent();
-			_unitOfWork.CurrencyRateRepo.Update(existing);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Update(existing);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 		return existing.Id;
 	}
 
@@ -91,7 +94,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 			throw new InvalidCurrencyException("The start date must not be after the end date.");
 		}
 		await GetActiveCurrency(currencyId, cancellationToken);
-		ICollection<CurrencyRate> rates = await _unitOfWork.CurrencyRateRepo.GetByCurrencyAndDateRange(currencyId, fromDate, toDate, cancellationToken);
+		ICollection<CurrencyRate> rates = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetByCurrencyAndDateRange(currencyId, fromDate, toDate, cancellationToken);
 		List<CurrencyRate> selected = [.. rates.Where(rate => !rate.IsInitial && !rate.IsDeleted())];
 		if (selected.Count == 0)
 		{
@@ -100,15 +103,15 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 		foreach (CurrencyRate rate in selected)
 		{
 			rate.SetDeleted();
-			_unitOfWork.CurrencyRateRepo.Update(rate);
+			_unitOfWorkFactory.CreateLocal().CurrencyRateRepo.Update(rate);
 		}
-		await _unitOfWork.SaveChanges(cancellationToken);
+		await _unitOfWorkFactory.CreateLocal().SaveChanges(cancellationToken);
 	}
 
 	public async Task<List<CurrencyRateInfo>> GetRates(Guid currencyId, CancellationToken cancellationToken = default)
 	{
 		await GetActiveCurrency(currencyId, cancellationToken);
-		ICollection<CurrencyRate> rates = await _unitOfWork.CurrencyRateRepo.GetByCurrencyId(currencyId, cancellationToken);
+		ICollection<CurrencyRate> rates = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetByCurrencyId(currencyId, cancellationToken);
 		return [.. rates.Where(rate => !rate.IsDeleted()).OrderByDescending(rate => rate.Date).Select(rate => new CurrencyRateInfo
 		{
 			CurrencyId = rate.CurrencyId, Date = rate.Date, Rate = rate.Rate,
@@ -118,7 +121,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 
 	public async Task<decimal> GetRate(Guid accountId, DateOnly date, CancellationToken cancellationToken = default)
 	{
-		Account? account = await _unitOfWork.AccountRepo.GetById(accountId, cancellationToken);
+		Account? account = await _unitOfWorkFactory.CreateLocal().AccountRepo.GetById(accountId, cancellationToken);
 		if (account is null || account.IsDeleted())
 		{
 			throw new ElementNotFoundException("The account does not exist or is deleted.");
@@ -129,7 +132,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 		{
 			return 1m;
 		}
-		CurrencyRate? applicable = await _unitOfWork.CurrencyRateRepo.GetApplicable(currency.Id, date, cancellationToken);
+		CurrencyRate? applicable = await _unitOfWorkFactory.CreateLocal().CurrencyRateRepo.GetApplicable(currency.Id, date, cancellationToken);
 		if (applicable is null)
 		{
 			throw new InvalidOperationException("The currency has no applicable rate.");
@@ -143,7 +146,7 @@ internal sealed class CurrencyRateService : ICurrencyRateService
 
 	private async Task<Currency> GetActiveCurrency(Guid currencyId, CancellationToken cancellationToken = default)
 	{
-		Currency? currency = await _unitOfWork.CurrencyRepo.GetById(currencyId, cancellationToken);
+		Currency? currency = await _unitOfWorkFactory.CreateLocal().CurrencyRepo.GetById(currencyId, cancellationToken);
 		if (currency is null || currency.IsDeleted())
 		{
 			throw new CurrencyNotFoundException("The currency does not exist or is deleted.");

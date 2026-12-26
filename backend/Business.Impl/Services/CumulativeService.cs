@@ -19,30 +19,30 @@ namespace Business.Impl.Services;
 /// </summary>
 internal sealed class CumulativeService : ICumulativeService
 {
-	private readonly IAppUnitOfWork _unitOfWork;
+	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 	private readonly ICumulativeOperation _operation;
 
-	public CumulativeService(IAppUnitOfWork unitOfWork, ICumulativeOperation operation)
+	public CumulativeService(IUnitOfWorkFactory unitOfWorkFactory, ICumulativeOperation operation)
 	{
-		_unitOfWork = unitOfWork;
+		_unitOfWorkFactory = unitOfWorkFactory;
 		_operation = operation;
 	}
 
 	public async Task Rebuild(CancellationToken cancellationToken = default)
 	{
-		IUnitOfWorkTransaction transaction = await _unitOfWork.BeginTransaction(cancellationToken);
+		IUnitOfWorkTransaction transaction = await _unitOfWorkFactory.CreateLocal().BeginTransaction(cancellationToken);
 		try
 		{
-			ICollection<Account> accounts = await _unitOfWork.AccountRepo.GetAll(cancellationToken);
+			ICollection<Account> accounts = await _unitOfWorkFactory.CreateLocal().AccountRepo.GetAll(cancellationToken);
 			foreach (Account account in accounts.Where(account => !account.IsDeleted()))
 			{
 				await _operation.Recalculate(account.Id, cancellationToken);
 			}
-			await _unitOfWork.CommitTransaction(transaction, cancellationToken);
+			await _unitOfWorkFactory.CreateLocal().CommitTransaction(transaction, cancellationToken);
 		}
 		catch
 		{
-			await _unitOfWork.RollbackTransaction(transaction, CancellationToken.None);
+			await _unitOfWorkFactory.CreateLocal().RollbackTransaction(transaction, CancellationToken.None);
 			throw;
 		}
 	}

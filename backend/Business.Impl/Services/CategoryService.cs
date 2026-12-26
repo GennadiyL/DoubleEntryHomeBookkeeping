@@ -9,16 +9,16 @@ namespace Business.Impl.Services;
 
 internal sealed class CategoryService : ElementService<CategoryGroup, Category>, ICategoryService
 {
-	private readonly IAccountRepository _accountRepository;
+	protected override ICategoryRepository Repository => UnitOfWorkFactory.CreateLocal().CategoryRepo;
+	protected override ICategoryGroupRepository GroupRepository => UnitOfWorkFactory.CreateLocal().CategoryGroupRepo;
 
-	public CategoryService(ISharedContext sharedContext, IAppUnitOfWork unitOfWork)
-		: base(sharedContext, unitOfWork, unitOfWork.CategoryRepo, unitOfWork.CategoryGroupRepo)
+	public CategoryService(ISharedContext sharedContext, IUnitOfWorkFactory unitOfWorkFactory)
+		: base(sharedContext, unitOfWorkFactory)
 	{
-		_accountRepository = unitOfWork.AccountRepo;
 	}
 
 	protected override Task<ICollection<Account>> GetReferencingAccounts(Guid elementId, CancellationToken cancellationToken = default) =>
-		_accountRepository.GetByCategoryId(elementId, cancellationToken);
+		UnitOfWorkFactory.CreateLocal().AccountRepo.GetByCategoryId(elementId, cancellationToken);
 
 	protected override void ReplaceAccountReference(Account account, Category destination)
 	{
