@@ -1,8 +1,22 @@
 # Technical Requirements Document: DoubleEntryHomeBookkeeping
 
-## Setup / Databases architecture for BRD 0.262
+## Setup Databases handoff
 
-**TRD 0.310 · Draft · Architecture review · 2026-12-26.** The requesting user approved BRD 0.262 for Setup / Databases and the associated synchronization and cleanup rules. The 2026-12-25 retry amendment is recorded in BRD 0.263. This draft maps that scope to Windows and the cloud service. Development handoff is pending architecture and contract review. Billing, quota values and Azure deployment are outside this review.
+**TRD 0.311, 2026-12-29, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
+
+### Where to resume
+
+The current section describes the redesigned path through the end of Initial schema and DAL review 01. Use it ahead of the historical local Windows Setup section. Backend evidence is from commit e34dcde. The [December review](checklists/setup-databases/traceability.md) compares earlier drafts 0.263 and 0.310. Its line numbers refer to that commit.
+
+| Boundary | Implemented and exercised | Still separate |
+| --- | --- | --- |
+| Windows client | [LocalSetupService](../../backend/Synchronization.Impl/Services/LocalSetupService.cs) and SynchronizationService share the new gate. AddDatabaseSynchronization registers the redesigned client. | [BusinessHost](../../backend/Dehb.WinUi/Hosting/BusinessHost.cs) still selects AddSynchronizationModule, AddLocalMasterAdapter, AddMasterModule and AddMasterSetup. The running WinUI path is legacy. |
+| Server | AddMasterModule registers IMasterService and common operations. AddMasterAdministration adds IMasterAdministrationService and IMasterRegistryOperation. Use both for the redesigned server, with the Administration DAL and authenticated owner context. | [Master.Azure](../../backend/Master.Azure/Program.cs) calls AddMasterModule alone. MasterService still accepts a null registry for legacy callers. Registry checks and cleanup cannot be assumed on that host. |
+| Integration evidence | [DatabasesTests](../../backend/UnitTests.EntityFramework.SqLite/Synchronization/DatabasesTests.cs) connects the two sides with a substitute owner and a SQLite test registry. | The target registry is shared Azure SQL. These tests do not verify Azure SQL, production identity, the remote adapter or WinUI. |
+
+**Resume the backend review at IResetSynchronizationCommand.Reset.** Its Local and Master behavior is still combined. Splitting it was deferred. No decision to split has been made. Review the capture timing case in step 2 below as well. UI, remaining Assets packaging (TD-002), remote wiring and cloud deployment remain separate work. The isolated download directory overloads were reviewed and retained (TD-003). Retire legacy adapters, Setup entry points and optional registry handling only after moving their callers. A single registration per domain and a mandatory registry were discussed as a possible end state.
+
+**Review disposition.** BRD 0.264 addresses BRD-F-001/002. This revision addresses TRD-F-001 through TRD-F-005 in the contract, command and lifetime sections. The host gap TRACE-F-001 remains open. This is a revision record, not a new verification or approval of the earlier checklists. Billing, quota values and Azure deployment remain outside this review.
 
 ### Boundaries and ownership
 
@@ -40,7 +54,7 @@ SQL schema and seed scripts are inputs for preparing the template. The window pl
 | Step | Boundary and data | Durable outcome and failure handling |
 | --- | --- | --- |
 | 1. Create Local | Windows accepts a unique Local name, base currency and precisions. Local Setup assigns LocalDatasetKey and initializes the BR-004/017 content offline. | The usable standalone Local has six roots, the base currency at rate 1 and its permanent rebalancing account. It accepts bookkeeping edits without building outgoing JSON. Startup reopens the last used usable Local, otherwise offers available Locals and creation. |
-| 2. Capture and submit | After account selection and the registration notice, call ICreateBackupCommand.CreateBackup to create a transactionally consistent SQLite backup of the selected Local. Read its LocalDatasetKey and LocalConfig.LastLocalEdit from the backup. Send the snapshot under the selected account. Both initial and repeat Create omit MasterDatasetKey. | On each successful bookkeeping save, UnitOfWork.SaveChanges() advances LastLocalEdit once in the same transaction, including multiple changed rows. A failed save, metadata-only work or a repeated snapshot without edits leaves it unchanged. Keep it strictly increasing per Local even if the system clock moves backwards. The user can continue editing during transfer. |
+| 2. Capture and submit | After account selection and the registration notice, call ICreateBackupCommand.CreateBackup to create a transactionally consistent SQLite backup of the selected Local. LocalSetupService reads LocalConfig before backup and retains LastLocalEdit for the installation guard. Send the selected LocalDatasetKey and backup under the selected account. Master validates the key against the uploaded LocalConfig and reads LastLocalEdit from that copy for LastOriginatorEdit. Both initial and repeat Create omit MasterDatasetKey. | On each successful bookkeeping save, UnitOfWork.SaveChanges() advances LastLocalEdit once in the same transaction, including multiple changed rows. A failed save, metadata-only work or a repeated snapshot without edits leaves it unchanged. Keep it strictly increasing per Local even if the system clock moves backwards. The user can continue editing during transfer. |
 | 3. Decide Create | Use the unique pending-state indexes for the resolved Owner and OriginatorKey. Reclaim eligible unfinished work. Compare the submitted edit time with the existing Created publication. | With no pending publication, generate a Master key and stage New. Equal time returns the existing key without republishing. An older request leaves the publication intact and returns a stale-request outcome. A strictly later time permits replacement of Created. A repeat cannot remove Active. See TQ-19 for publication and key handling. |
 | 4. Prepare and publish | In private storage, initialize Master from the snapshot's bookkeeping data and create its originator registration. Use authenticated ownership and service-controlled Master metadata. Publish only after confirming both the complete database and registration exist. | New is hidden. On failure remove the failed attempt's files and its New administrative row. After a crash reconcile that same attempt before reuse. An already published version stays readable until its successor is complete. For a newer replacement, switch the visible Created publication from M1 to the completed M2 in a conditional administrative transition, then retire M1. If preparation fails, M1 remains available. Return the published server key. Orphan cleanup targets only files belonging to the failed or superseded attempt. |
 | 5. Install locally | Only the originator may bootstrap-download Created. Validate the candidate and, under a short local write exclusion, compare the still-current Local identity, standalone state and edit time with what was submitted. | If the Local changed, discard the candidate, preserve all edits and allow a fresh Create. Otherwise install while retaining the Local identity and settings. Durably bind the returned Master key and Owner and establish the tracking baseline as one recoverable local transition. Restart exposes either the original standalone Local or the installed linked Local. |
@@ -48,9 +62,11 @@ SQL schema and seed scripts are inputs for preparing the template. The window pl
 
 An upload, Create response or Download can be lost before installation. The Local can keep editing, close and reopen as standalone. A later Create uses its current backup and original LocalDatasetKey. After installation, restart uses the persisted link and installed revision. An Active Master previously created by a now-disconnected Local may coexist with a fresh Create from that standalone Local; only an unconfirmed Master is a replacement candidate. A delayed result must match both the published creation and the still-current local state before it can activate a Master or replace local data. Service transitions that can race (Create, Acknowledge, Synchronize, Delete and cleanup) recheck the expected state under per-Master coordination.
 
+**Timing check for OP-083.** A save between reading LocalConfig and taking the backup may already appear in the upload. The installation guard still compares the current Local to the earlier timestamp. Reject a mismatch and keep the standalone Local intact. On retry the server compares the new backup to the previous upload, so equal times can reuse the existing Created publication. Verify this narrow interval separately from edits made during download.
+
 ### Client Synchronization contracts for Databases
 
-**Proposed for review in 0.293.** Windows keeps the Synchronization domain. The existing `Synchronization.Contracts.Services.ILocalSetupService` owns the following user actions for UC-001-04 and UC-002-04 through UC-002-08. The notation shows caller inputs and successful results. The operations follow the existing asynchronous and cancellable convention, with progress for transfers.
+**SVC-001, redesigned path.** Windows keeps the Synchronization domain. The interface `Synchronization.Contracts.Services.Databases.ILocalSetupService` owns the following user actions for UC-001-04 and UC-002-04 through UC-002-08. The notation shows caller inputs and successful results. The operations follow the existing asynchronous and cancellable convention, with progress for transfers.
 
 | ILocalSetupService operation | Caller inputs and result | Contract behavior |
 | --- | --- | --- |
@@ -62,7 +78,7 @@ An upload, Create response or Download can be lost before installation. The Loca
 | `CreateMaster(localDatasetKey, account)` | Takes the standalone Local and selected account. Completion indicates that the returned Master link was durably installed. | After the registration notice, orchestrate CreateMaster, Download, checked installation and Acknowledge. A failure before installation preserves standalone edits. A lost acknowledgement after installation leaves the Local linked and tracking changes. |
 | `ConnectLocal(account, masterDatasetKey, localName)` | Takes an Active Master with no installed match and a unique new Local name. Returns the installed LocalDatasetKey for OpenLocal. | After the registration notice, register, download, install and acknowledge. Generate a fresh LocalDatasetKey for each new ConnectLocal attempt without an installed match. Recheck the match before registration. If another operation already installed it, return its existing key. |
 | `DisconnectLocal(localDatasetKey)` | Takes the linked Local after the user confirms the unsent-edits warning. Completes on durable local disconnection. | Preserve its Local key, data and edits. The former link receives at most one best-effort UnregisterLocal notice, including when disconnection completes offline. |
-| `DeleteMaster(account, masterDatasetKey)` | Takes a Master selected under its Owner, even on an installation without a linked Local. Completes on a definitive server deletion result. | Call DeleteMaster through the adapter. A timeout preserves any local link and edits. Other linked Locals handle definitive deletion on their next Synchronize. |
+| `DeleteMaster(account, masterDatasetKey)` | Takes a Master selected under its Owner, even on an installation without a linked Local. Completes on a definitive server deletion result. | Call DeleteMaster through the adapter. On confirmed deletion, detach any matching installed Local on this client while preserving its data. A timeout preserves any local link and edits. Other linked Locals handle definitive deletion on their next Synchronize. |
 
 Here `account` denotes the account explicitly selected for the cloud operation. Windows obtains the picker entries from the existing `IAuthenticationAdapter.GetAccounts` and uses `SignIn` for interactive sign-in. Linked synchronization uses the Local's original Owner. The adapter carries the authenticated call to Master.
 
@@ -72,7 +88,7 @@ Here `account` denotes the account explicitly selected for the cloud operation. 
 | `ISynchronizationService.Synchronize(...)` (existing) | Run Sync now for the current linked Local, using the existing progress and cancellation contract. Definitive removal or Master deletion detaches the affected Local and preserves its data. |
 | `IDiagnosticsService.GetLatestSyncReport(...)` (existing contract) | Supply Latest result when a report is available. |
 
-The redesigned CreateLocal and ConnectLocal flows supersede the local-test Create and Connect entry points. IMasterAdapter remains the client boundary for online operations. Download, Acknowledge and UnregisterLocal are steps inside user actions. Method and DTO signatures remain open for contract review.
+The redesigned CreateLocal and ConnectLocal flows supersede the local-test Create and Connect entry points. `Synchronization.Contracts.Adapters.Databases.IMasterAdapter` is the client boundary for online operations. Download, Acknowledge and UnregisterLocal are steps inside user actions. Method and DTO signatures remain open for contract review.
 
 ### Synchronization retries (BRD 0.263, BR-034/035/038-040)
 
@@ -176,7 +192,7 @@ The three Administration.DataAccess projects belong under the DataAccess solutio
 | --- | --- | --- |
 | ListMasters | No operation-specific input | A list of MasterPublicInfo for this Owner. Each item contains MasterDatasetKey and State (MasterPublicState.Created or MasterPublicState.Active). An empty list is valid. |
 | CreateMaster | Originating LocalDatasetKey and a consistent initial Local snapshot | The authoritative MasterDatasetKey. Compare the edit time read from that snapshot to decide reuse or replacement. |
-| RegisterLocal | MasterDatasetKey and LocalDatasetKey | The current revision to use as the minimum for Download. A retry recognizes the same registration. |
+| RegisterLocal | MasterDatasetKey and LocalDatasetKey | The current revision to use as the minimum for Download. Repeating RegisterLocal with the same pair of keys recognizes the same registration. A new ConnectLocal attempt without an installed match uses a fresh LocalDatasetKey. |
 | UnregisterLocal | MasterDatasetKey and LocalDatasetKey of the former link | Completion with no response data. The client's explicit Disconnect remains a single best-effort notification. |
 | DeleteMaster | MasterDatasetKey | Completion with no response data once the owner-scoped deletion is durable. Repeats recognize an existing DeletedMaster record. |
 
@@ -218,6 +234,25 @@ WinUI, WebApi and Master.Azure use AddEntityFrameworkSqLiteModule. The host supp
 The scoped factory pins the selected Local key on first implicit use. Setup uses explicit keys for discovery and candidate installation without changing that selection. OpenLocal atomically updates Assets/settings.json for subsequent scopes. The existing single-file path remains available to legacy callers without a selection.
 
 AddDatabaseSynchronization registers the Databases setup contract and synchronization operations. Offline creation and discovery use the SQLite template and currency catalog. Remote operations require the owner-aware adapter. AddMasterAdministration complements AddMasterModule and requires the Administration DAL and a scoped IMasterOwnerContext supplied by authenticated server composition. Registered Master downloads coordinate with publication and reclamation through the Master lease until the content is copied to memory. Legacy composition remains separate pending host changes.
+
+#### Contracts and operations in the current backend
+
+| Contract | Scope and responsibility |
+| --- | --- |
+| ILocalSettings | GetCurrentKey reads the last selection. SetCurrentKey writes it atomically after a successful open. The settings file contains no Master key. Resolve the link from SystemConfig.OwnerKey and MasterDatasetKey. |
+| IDatabaseFiles | GetLocalKeys discovers installed copies. GetLocalPath and GetCandidatePath resolve keyed files. A null key supports the legacy single-file layout. No IPendingAttachment service or pending identity file is required. |
+| IUnitOfWorkFactory | Use ISharedContext in the factory and LocalUnitOfWork. Setup can inspect an explicit key without changing the selection. Keep the explicit directory overloads for isolated Master downloads under TD-003. |
+| ICreateBackupCommand.CreateBackup | Return a consistent Local upload stream. Disposing it removes the temporary backup. The client supplies the Local unit. |
+| ICreateSnapshotCommand.CreateSnapshot | Create the revision-named SQLite snapshot of committed Master data for publication. A Candidate is the separate client database prepared for installation. |
+| IValidateCandidateCommand and IPrepareCandidateCommand | Validate and Prepare use an explicit unit. Their implicit overloads are obsolete. During snapshot installation preserve the Local configuration, start a clean batch sequence and rebuild cumulative amounts. |
+| IInstallCandidateCommand | InstallNewLocal moves the prepared file without overwriting an existing Local. InstallAfterPublication checks the key, standalone state and required expectedEdit under write exclusion. InstallAfterSynchronization replaces the current Local after synchronization. The command receives the factory through DI. InstallInitial and IDownloadOperation.RunInitial belong to obsolete Setup. |
+| ILocalDatasetOperation.Detach | Clear OwnerKey and MasterDatasetKey, reset CurrentRevision and accept local edits in a transaction. Preserve LocalDatasetKey, display name and bookkeeping data. Explicit Disconnect sends one best-effort notice. A definitive server removal needs no notice. |
+| IResetSynchronizationCommand.Reset | Clear LocalJson and LocalRegistration, purge deleted rows and reset edit tracking. Preserve LocalConfig on detach. Remove it only when preparing the uploaded copy as Master, before adding the originator registration. |
+| IPurgeDeletedCommand.Purge | Delete soft-deleted rows through the inclusive revision calculated by Master cleanup. Return the affected row count. The DAL does not decide the acknowledgement threshold. |
+
+**Server registry.** Both Master services consume the internal [IMasterRegistryOperation](../../backend/Master.Impl/Operations/MasterRegistry/IMasterRegistryOperation.cs) on the redesigned path. GetOwnerKey and FindOwner use the authenticated caller through Master.Contracts.Services.Security.IMasterOwnerContext.GetOwnerKey(). OwnerKey is the external string. OwnerId is the internal Guid foreign key in the administrative tables. Acquire and Require guard storage access and publication state. Contact records originator activity or activates Created. Cleanup retires registrations and calculates the purge threshold. Reclaim removes obsolete storage objects. MasterKeyHelper owns Parse, Unavailable and Removed. MasterOperationException and MasterFailure remain shared in Exchange.Models.Databases.
+
+**Client exclusion.** The singleton [SynchronizationGate](../../backend/Synchronization.Impl/Services/SynchronizationGate.cs) serializes Synchronize, OpenLocal, CreateLocal, CreateMaster, ConnectLocal, DisconnectLocal and DeleteMaster across scopes. Enter waits on a private semaphore. Cancellation while waiting leaves the current holder alone. Each successful acquisition returns an idempotent disposable Releaser. Synchronize closes its Local before releasing ownership, even on failure. Reads and independent business writes are outside this gate. The host still blocks editing during synchronization. Publication uses the final write exclusion and edit check in step 5.
 
 The host supplies the connection string to AddAdministrationAzureSqlModule. The module creates one AdministrationUnitOfWork per scope with its own AdministrationDbContext. DI registers only repository factories. Consumers access registry repositories through IAdministrationUnitOfWork. The service must explicitly begin a registry transaction before combining conditional writes or saving deletion evidence. After rollback, use a fresh scope because the shared unit of work disposes the context. Registration does not create or migrate a database.
 
@@ -394,7 +429,7 @@ Record the first silent result per Owner separately from forced refresh. Disting
 
 **Agreed product direction.** Freemium without a trial. All local operations are free. Normal Master operations require a paid subscription. Preserve existing local data when cloud access ends.
 
-The [Setup / Databases architecture](#setup--databases-architecture-for-brd-0262) covers the approved Local and Master lifecycles, including offline Disconnect and discovery of deletion at the next synchronization.
+The [Setup / Databases architecture](#setup-databases-handoff) covers the approved Local and Master lifecycles, including offline Disconnect and discovery of deletion at the next synchronization.
 
 **Subscription expiry proposal.** Suspend synchronization and new Masters immediately. Keep local work available. During a proposed 30-day retention period allow renewal, final download and deletion by the verified Owner. Afterward schedule automatic Master deletion. Confirm timing, notification, recovery, snapshot and soft-delete policy separately. This proposal is distinct from per-Local authorization expiry.
 
@@ -418,6 +453,8 @@ Separate concurrent resource quotas from request limits. Decide counting windows
 [DEHB diagnostic logging](../implementation/roslyn-logging.md) records the version 1 decisions for Roslyn instrumentation, severity, correlation, runtime configuration and host-specific destinations under BR-043 and NFR-005.
 
 ## Setup contracts — local Windows release, 2026-12-13
+
+**Legacy reference only.** This section describes the earlier local-test host, including its session key, retry and locking rules. For redesigned Setup use the opening Databases contracts, UC-002-05 and Client exclusion above. A new ConnectLocal call does not reuse an uninstalled identity.
 
 - Draft 0.277 consolidates the Setup decisions for BRD 0.242 (BR-001–004, BR-017, BC-001/002 and FR-001/002). Earlier credentials-first flows and proposed Setup payloads are historical. The user authorized implementation of local Setup on 2026-12-13.
 
@@ -490,7 +527,7 @@ Separate concurrent resource quotas from request limits. Decide counting windows
 
 ### UI coordination, validation and cancellation
 
-- Confirmed 2026-12-12 — The Windows UI prevents overlapping Setup operations and starts normal synchronization only after Setup has completed. SynchronizationGate remains exclusive to Synchronize calls. Setup does not acquire it. The Master publication and registration locks still apply.
+- Confirmed 2026-12-12 — The Windows UI prevents overlapping Setup operations and starts normal synchronization only after Setup has completed. Only the legacy Setup path bypasses SynchronizationGate. The redesigned client shares the gate with Synchronize. The Master publication and registration locks still apply.
 - Confirmed 2026-12-13 — Register ICurrencyCatalogService as scoped in Business.Impl and use ISharedContext for file and JSON access. Business, Setup and Master use this catalog without a LocalDb. Load and validate Assets/currencies.json lazily once per application lifetime. Share only immutable catalog data across scopes. Never retain ISharedContext or a scoped service in the application cache.
 - Use the public Business.Contracts CurrencyProfile record for both JSON deserialization and catalog results. Map the camelCase JSON names during deserialization. GetAll() returns IReadOnlyList<CurrencyProfile>. GetById(Guid id) returns CurrencyProfile, rejects Guid.Empty with ArgumentException and throws CurrencyNotFoundException for an unknown Id.
 - During implementation, replace ICurrencyOperation and CurrencyOperation with CurrencyCatalogService. Preserve catalog validation, remove the duplicate internal CurrencyProfile and retire ISO code lookup. Remove CurrencyService.GetAvailableCurrencies and migrate callers to ICurrencyCatalogService.GetAll(). ICurrencyService.Add accepts Guid currencyId and decimal initialRate and resolves the selected profile through GetById. OP-015 continues to list currencies stored in the current dataset.
@@ -537,6 +574,8 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 **Local test decision, 2026-10-22.** The in-process baseline retained registrations indefinitely. For redesigned Setup, BRD 0.262 BR-041 expires a registration after more than 90 days of inactivity. BR-042 preserves the Local and its edits. Microsoft Entra External ID separately manages cloud token lifetimes under BR-005.
 
 ## Document Control and BRD Reference
+
+- Revision 0.311, 2026-12-29 (Draft) - Align client and server contracts, Attach retry identity, capture timing, command ownership, the shared gate and host transition with the backend review. Record the remaining Reset decision and cloud integration gap.
 
 - Revision 0.310, 2026-12-26 (Draft, DAL and Business) - Document keyed Local selection, Master registry composition and the Download isolation decision in TD-003.
 - Revision 0.309, 2026-12-26 (Draft, DAL) - Align Administration and SQLite repository registration.
@@ -696,7 +735,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.309**, 2026-12-26. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.311**, 2026-12-29. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -1469,7 +1508,7 @@ Source: requesting user, this conversation. Use this section together with the c
 - The agreed business flow is implemented: authorization preflight, Local capture and acceptance, durable LocalJson, Master batch merge and revision snapshot publication, Candidate download/validation/preparation, atomic Local replacement and acknowledgement.
 - ISynchronizationService.Synchronize(CancellationToken) is the Local workflow entry point. IMasterService exposes Synchronize, Download and Acknowledge. LocalMasterAdapter invokes Master in a fresh DI scope for each call. This path is exercised by tests and wired into manual WinUI synchronization as of 2026-11-13; remote transport and Setup remain deferred.
 - IUnitOfWorkFactory creates and caches Local, Candidate, Master and Snapshot units and explicitly closes/removes them from its cache. MasterService and ApplySyncBatchOperation keep the selected Master UOW local to the call rather than in mutable service fields.
-- IValidateCandidateCommand.Validate checks database integrity and schema. IPrepareCandidateCommand.Prepare copies Local configuration/recovery JSON and rebuilds cumulative amounts within the caller's transaction. IInstallCandidateCommand.InstallAfterSynchronization closes the relevant units and performs atomic replacement. DownloadOperation owns their sequencing and dataset/revision validation.
+- IValidateCandidateCommand.Validate checks database integrity and schema. IPrepareCandidateCommand.Prepare preserves Local configuration and initializes the installed revision with an empty outgoing batch list and rebuilds cumulative amounts within the caller's transaction. IInstallCandidateCommand.InstallAfterSynchronization closes the relevant units and performs atomic replacement. DownloadOperation owns their sequencing and dataset/revision validation.
 - ICleanDataFilesCommand.CleanAll hides provider-specific auxiliary-file cleanup from Master and Synchronization. StorageValues owns shared database filenames; provider-specific SQLite suffixes remain private to the DAL implementation.
 - The in-process workflow uses exclusive Local editing. Manual WinUI integration is implemented in revision 0.250; this does not imply implemented remote authorization, Azure synchronization or Setup.
 
@@ -1482,7 +1521,7 @@ Source: requesting user, this conversation. Use this section together with the c
 5. Present the returned outcome or exception using the existing UI result/error requirements. The current entry point returns SynchronizeInfo and now provides a per-call IProgress<SynchronizationStage> overload. Cancellation continues to use CancellationToken, not a separate cancellation operation.
 6. Test the host/UI integration for save failure, editing exclusion, cancellation on both sides of Local replacement, acknowledgement failure, retry, UI refresh and scope cleanup.
 
-The accepted locking boundary is the UI/host. SynchronizationGate only serializes Synchronize calls and does not block independent business services. No additional shared business-write semaphore is required for this increment provided that the application is the sole writer, all active writes finish before synchronization, and no background operations write to Local while it runs. If background writers are introduced, they must participate in the same exclusion policy; a modal window alone does not protect against them.
+The accepted locking boundary is the UI/host. SynchronizationGate serializes Synchronize with the six mutating Databases actions listed under Client exclusion. Independent business services do not acquire it. No additional shared business-write semaphore is required for this increment provided that the application is the sole writer, all active writes finish before synchronization, and no background operations write to Local while it runs. If background writers are introduced, they must participate in the same exclusion policy; a modal window alone does not protect against them.
 
 **Cancellation and durable state**
 
@@ -2065,8 +2104,8 @@ For each operation the profile is its explicit authorization, transaction and id
 
 | SVC | Logical service | Purpose / source |
 | --- | --- | --- |
-| SVC-001 | Synchronization.Contracts.ILocalSetupService | BC-001/002, BR-001–005/017 |
-| SVC-014 | Master.Contracts.IMasterSetupService via IMasterAdapter (local test release); superseded by IMasterAdministrationService for redesigned Setup | BC-001/002, BR-001–004/017 |
+| SVC-001 | Synchronization.Contracts.Services.Databases.ILocalSetupService for Databases. Synchronization.Contracts.Services.ILocalSetupService for legacy Setup only | BC-001/002, BR-001–005/017 |
+| SVC-014 | Master.Contracts.Services.IMasterAdministrationService for Databases. Master.Contracts.Services.IMasterSetupService for legacy Setup only | BC-001/002, BR-001–004/017 |
 | SVC-002 | GroupService | BC-003; BR-006–009 |
 | SVC-003 | ClassificationService | BC-003; BR-010/011 |
 | SVC-004 | CurrencyService | BC-004; BR-013–017/021 |
@@ -2084,12 +2123,12 @@ For each operation the profile is its explicit authorization, transaction and id
 | --- | --- | --- | --- | --- |
 | OP-001 | SVC-001.GetCurrentLocal | S | None → LocalInfo? | BR-002. Repeatable local read. Check file, schema and required configuration. No creation, Master contact or recovery side effects. |
 | OP-002 | Retired | — | — | Automatic Master existence routing removed. Use OP-076 for explicit discovery. |
-| OP-076 | SVC-001.GetMasters | S | None → list of DTO-041 | BR-003. Call OP-077. Return an empty list when no Masters qualify. Propagate root access errors. |
-| OP-077 | SVC-014.GetMasters | S | None → list of DTO-041 | BR-003. Read matching Master folders with master.db. Sort by Id ascending. No database validation or mutation during discovery. |
-| OP-003 | SVC-001.Create | S | DTO-039 → None | BR-003/004/017. Validate inputs and generate MasterId. Call OP-078, then OP-079, OP-046, prepare and install LocalDb, then OP-047. Each new Create is a new Master request. |
-| OP-004 | SVC-001.Connect | S | MasterId: string, LocalDatasetKey: string → None | BR-001/003. Use the selected Master. Start at OP-079 and follow the same download, installation and acknowledgement sequence as OP-003. |
-| OP-078 | SVC-014.CreateMaster | S | DTO-040 → None | BR-003/004/017. Resolve catalog entry via OP-075. Prepare from template and publish under the Master lock without overwrite. Repeating an identical identity and configuration succeeds. Reject conflicts and unusable destinations. |
-| OP-079 | SVC-014.RegisterLocal | S | MasterId: string, LocalDatasetKey: string → int64 | BR-001/003. Check Master availability and compatibility. Under the Master lock insert once or recognize the existing registration. Return current revision for OP-046 MinimumRevision. No revision increment or snapshot publication. |
+| OP-076 | Legacy SVC-001.GetMasters | S | None → list of DTO-041 | BR-003. Call OP-077. Return an empty list when no Masters qualify. Propagate root access errors. |
+| OP-077 | Legacy SVC-014.GetMasters | S | None → list of DTO-041 | BR-003. Read matching Master folders with master.db. Sort by Id ascending. No database validation or mutation during discovery. |
+| OP-003 | Legacy SVC-001.Create | S | DTO-039 → None | BR-003/004/017. Validate inputs and generate MasterId. Call OP-078, then OP-079, OP-046, prepare and install LocalDb, then OP-047. Each new Create is a new Master request. |
+| OP-004 | Legacy SVC-001.Connect | S | MasterId: string, LocalDatasetKey: string → None | BR-001/003. Use the selected Master. Start at OP-079 and follow the same download, installation and acknowledgement sequence as OP-003. |
+| OP-078 | Legacy SVC-014.CreateMaster | S | DTO-040 → None | BR-003/004/017. Resolve catalog entry via OP-075. Prepare from template and publish under the Master lock without overwrite. Repeating an identical identity and configuration succeeds. Reject conflicts and unusable destinations. |
+| OP-079 | SVC-014.RegisterLocal | S | MasterDatasetKey (legacy MasterId): string, LocalDatasetKey: string → int64 | BR-001/003. Check Master availability and compatibility. Under the Master lock insert once or recognize the existing registration. Return current revision for OP-046 MinimumRevision. No revision increment or snapshot publication. |
 | OP-005 | SVC-002.GetAllGroups | L/R | None → array<DTO-031> | Confirmed 2026-10-01: parameterless GetAllGroups in generic IGroupService, inherited by all five group services. Return a flat list of groups including the root once, with ParentId and Order for hierarchy and sibling ordering. Used for choosing parent/destination groups. Does not save. BR-006. |
 | OP-006 | SVC-002.SaveGroup | L/W | Add(GroupParam) → uuid; Update(groupId, GroupParam) → None; MoveToAnotherParent(groupId, toParentId) → None | BR-006–009: create/edit/move non-root; reject cycle/type/name violation; no root edit. |
 | OP-007 | SVC-002.MergeGroups | L/W | CombineGroups(toGroupId, fromGroupId) → None | BR-007/008: equal IDs return immediately without changes; otherwise move children/elements, suffix incoming conflicts, delete source; all merge changes and sync flags commit in one transaction or all roll back. |
@@ -2426,7 +2465,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.309.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.311.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
@@ -2453,7 +2492,7 @@ All five `catch` blocks that construct a custom exception pass the caught except
 
 ### TD-002 - Consolidate application assets under `Assets/`
 
-**Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup--databases-architecture-for-brd-0262). The database template rename is complete in the generator, project packaging and runtime lookup as of 2026-12-25. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
+**Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup-databases-handoff). The database template rename is complete in the generator, project packaging and runtime lookup as of 2026-12-25. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
 
 ### TD-003 - Review the Master working directory overloads used by Download
 

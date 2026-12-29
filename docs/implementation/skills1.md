@@ -16,6 +16,15 @@ Move the following cross-layer rules from `gl-dev-csharp-business` to `gl-dev-cs
 - Put complex behavior behind an interface and resolve the implementation through DI. Keep both types internal when the operation is private to one project. Use constructor injection for dependencies.
 - Reserve static helpers for simple, self-contained calculations. Keep DI registration in the composition root. Assess the responsibility of a newly extracted class before making it static.
 
+### C# declarations and formatting
+
+- Declare variable types explicitly. Use `var` only for anonymous types or types containing an anonymous type.
+- Limit C# lines to 130 characters, including indentation. Wrap at logical boundaries, such as between arguments or
+  conditions. Keep related expressions together and indent continuation lines consistently.
+- Apply the same object initializer layout to POCO classes and records. Keep one or two property assignments on
+  one line when the full statement fits within 130 characters. If it exceeds the limit, or if the initializer has
+  three or more assignments, put each brace on its own line and each property assignment on a separate line.
+
 ## 2. Require a final compliance review in AGENTS.md
 
 Proposed instruction for C# implementation tasks:
