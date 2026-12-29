@@ -2,9 +2,1639 @@
   "info": {
     "name": "Dehb",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Dehb Web API requests grouped by service. Set host-name to the API root URL including http:// or https://, without a trailing slash. Default matches the http launch profile. Examples use SQLite sample data; run requests individually, as mutations can invalidate other examples. See docs/postman/README.md for setup."
+    "description": "Loopback Postman host. Start with LocalSetup / create-local and open-local. After create-master run get-current-local to capture master-key. Change owner-key to simulate another account. Run individual requests on test data. Older catalog examples use sample row IDs. Replace them with IDs from your Local."
   },
   "item": [
+    {
+      "name": "LocalSetup",
+      "item": [
+        {
+          "name": "get-current-local",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/get-current-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "get-current-local"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    const local = pm.response.json();",
+                  "    pm.collectionVariables.set(\"local-key\", local.localDatasetKey);",
+                  "    pm.collectionVariables.set(\"master-key\", local.masterDatasetKey || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "get-locals",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/get-locals",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "get-locals"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "open-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/open-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "open-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"localDatasetKey\": \"{{local-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "create-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/create-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "create-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"displayName\": \"Postman {{$guid}}\",\r\n  \"baseCurrencyId\": \"e5667d57-1f4e-4026-8a43-d720a3cf9ed0\",\r\n  \"amountPrecision\": 2,\r\n  \"ratePrecision\": 4\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"local-key\", pm.response.json());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "get-masters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/get-masters",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "get-masters"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "create-master",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/create-master",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "create-master"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"localDatasetKey\": \"{{local-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "connect-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/connect-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "connect-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\",\r\n  \"localName\": \"Copy {{$guid}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"local-key\", pm.response.json());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "disconnect-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/disconnect-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "disconnect-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"localDatasetKey\": \"{{local-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete-master",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/local-setup/delete-master",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "local-setup",
+                "delete-master"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Synchronization",
+      "item": [
+        {
+          "name": "synchronize",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/synchronization/synchronize",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "synchronization",
+                "synchronize"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "MasterAdministration",
+      "item": [
+        {
+          "name": "list-masters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master-administration/list-masters",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master-administration",
+                "list-masters"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "create-master",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/octet-stream",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master-administration/create-master?localDatasetKey={{local-key}}",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master-administration",
+                "create-master"
+              ],
+              "query": [
+                {
+                  "key": "localDatasetKey",
+                  "value": "{{local-key}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            },
+            "description": "Choose a consistent standalone SQLite backup in Body → binary. Its LocalDatasetKey must match local-key. For a service-managed backup use LocalSetup / create-master."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"master-key\", pm.response.json());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "register-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master-administration/register-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master-administration",
+                "register-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\",\r\n  \"localDatasetKey\": \"{{registration-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "unregister-local",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master-administration/unregister-local",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master-administration",
+                "unregister-local"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\",\r\n  \"localDatasetKey\": \"{{registration-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete-master",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master-administration/delete-master",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master-administration",
+                "delete-master"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Master",
+      "item": [
+        {
+          "name": "synchronize",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master/synchronize",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master",
+                "synchronize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"container\": {\r\n    \"formatVersion\": 2,\r\n    \"schemaVersion\": 1,\r\n    \"masterDatasetKey\": \"{{master-key}}\",\r\n    \"localDatasetKey\": \"{{local-key}}\",\r\n    \"revision\": 0,\r\n    \"batches\": []\r\n  }\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "download",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master/download?masterDatasetKey={{master-key}}&localDatasetKey={{local-key}}&minimumRevision=0",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master",
+                "download"
+              ],
+              "query": [
+                {
+                  "key": "masterDatasetKey",
+                  "value": "{{master-key}}"
+                },
+                {
+                  "key": "localDatasetKey",
+                  "value": "{{local-key}}"
+                },
+                {
+                  "key": "minimumRevision",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Returns SQLite bytes. X-Revision contains the published revision."
+          },
+          "response": []
+        },
+        {
+          "name": "acknowledge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Owner-Key",
+                "value": "{{owner-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/master/acknowledge",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "master",
+                "acknowledge"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"masterDatasetKey\": \"{{master-key}}\",\r\n  \"localDatasetKey\": \"{{local-key}}\",\r\n  \"installedRevision\": 0\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "CurrencyCatalog",
+      "item": [
+        {
+          "name": "get-all",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/currency-catalog/get-all",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "currency-catalog",
+                "get-all"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "get-by-id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/currency-catalog/get-by-id?id=e5667d57-1f4e-4026-8a43-d720a3cf9ed0",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "currency-catalog",
+                "get-by-id"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "e5667d57-1f4e-4026-8a43-d720a3cf9ed0"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Cumulative",
+      "item": [
+        {
+          "name": "rebuild",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/cumulative/rebuild",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "cumulative",
+                "rebuild"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "ReportGroup",
+      "item": [
+        {
+          "name": "get-tree",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/report-groups/get-tree",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "get-tree"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "get-reports-tree",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/report-groups/get-reports-tree",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "get-reports-tree"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "get-all-groups",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/report-groups/get-all-groups",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "get-all-groups"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "get-by-id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/report-groups/get-by-id?id={{report-group-id}}",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "get-by-id"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{report-group-id}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "add",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/add",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"parentId\": \"8fd28cc7-69b2-441c-a27b-c85f56df0d44\",\r\n  \"name\": \"Monthly reports\",\r\n  \"isFavorite\": false\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"report-group-id\", pm.response.json());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "update",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/update",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "update"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-group-id}}\",\r\n  \"parentId\": \"8fd28cc7-69b2-441c-a27b-c85f56df0d44\",\r\n  \"name\": \"Monthly reports\",\r\n  \"isFavorite\": false\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/delete",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "delete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-group-id}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "set-order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/set-order",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "set-order"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-group-id}}\",\r\n  \"order\": 1\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "set-favorite-status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/set-favorite-status",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "set-favorite-status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-group-id}}\",\r\n  \"isFavorite\": true\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "move-to-another-parent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/move-to-another-parent",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "move-to-another-parent"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"groupId\": \"{{report-group-id}}\",\r\n  \"toParentId\": \"8fd28cc7-69b2-441c-a27b-c85f56df0d44\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "combine-groups",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-groups/combine-groups",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-groups",
+                "combine-groups"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"toGroupId\": \"{{report-group-id}}\",\r\n  \"fromGroupId\": \"{{other-report-group-id}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Report",
+      "item": [
+        {
+          "name": "get-by-id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/reports/get-by-id?id={{report-id}}",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "get-by-id"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{report-id}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "add",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/add",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"groupId\": \"8fd28cc7-69b2-441c-a27b-c85f56df0d44\",\r\n  \"name\": \"Monthly turnover\",\r\n  \"isFavorite\": false,\r\n  \"json\": \"{\\\"MetadataInfo\\\":{\\\"Type\\\":1,\\\"Grouping\\\":1,\\\"Period\\\":3,\\\"From\\\":\\\"2026-10-01\\\",\\\"To\\\":\\\"2026-10-31\\\"},\\\"Category\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true},\\\"Correspondent\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true},\\\"Project\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"report-id\", pm.response.json());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "update",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/update",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "update"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-id}}\",\r\n  \"groupId\": \"8fd28cc7-69b2-441c-a27b-c85f56df0d44\",\r\n  \"name\": \"Monthly turnover\",\r\n  \"isFavorite\": false,\r\n  \"json\": \"{\\\"MetadataInfo\\\":{\\\"Type\\\":1,\\\"Grouping\\\":1,\\\"Period\\\":3,\\\"From\\\":\\\"2026-10-01\\\",\\\"To\\\":\\\"2026-10-31\\\"},\\\"Category\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true},\\\"Correspondent\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true},\\\"Project\\\":{\\\"All\\\":true,\\\"IncludeUnassigned\\\":true}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "delete",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/delete",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "delete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-id}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "set-order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/set-order",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "set-order"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-id}}\",\r\n  \"order\": 1\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "set-favorite-status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/set-favorite-status",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "set-favorite-status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-id}}\",\r\n  \"isFavorite\": true\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "move-to-another-group",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/move-to-another-group",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "move-to-another-group"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"entityId\": \"{{report-id}}\",\r\n  \"toGroupId\": \"{{report-group-id}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "combine-elements",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/reports/combine-elements",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "reports",
+                "combine-elements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"toElementId\": \"{{report-id}}\",\r\n  \"fromElementId\": \"{{other-report-id}}\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "ReportHandling",
+      "item": [
+        {
+          "name": "prepare",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-handling/prepare",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-handling",
+                "prepare"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"reportId\": \"{{report-id}}\",\r\n  \"from\": \"2026-10-01\",\r\n  \"to\": \"2026-10-31\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "calculate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-handling/calculate",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-handling",
+                "calculate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"reportId\": \"{{report-id}}\",\r\n  \"from\": \"2026-10-01\",\r\n  \"to\": \"2026-10-31\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.text()) {",
+                  "    pm.collectionVariables.set(\"calculation\", pm.response.text());",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "convert-to-definition",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-handling/convert-to-definition",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-handling",
+                "convert-to-definition"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"MetadataInfo\": {\r\n    \"Type\": 1,\r\n    \"Grouping\": 1,\r\n    \"Period\": 3,\r\n    \"From\": \"2026-10-01\",\r\n    \"To\": \"2026-10-31\"\r\n  },\r\n  \"Category\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  },\r\n  \"Correspondent\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  },\r\n  \"Project\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  }\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "convert-from-definition",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-handling/convert-from-definition?cleanupSelections=false",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-handling",
+                "convert-from-definition"
+              ],
+              "query": [
+                {
+                  "key": "cleanupSelections",
+                  "value": "false"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"MetadataInfo\": {\r\n    \"Type\": 1,\r\n    \"Grouping\": 1,\r\n    \"Period\": 3,\r\n    \"From\": \"2026-10-01\",\r\n    \"To\": \"2026-10-31\"\r\n  },\r\n  \"Category\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  },\r\n  \"Correspondent\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  },\r\n  \"Project\": {\r\n    \"All\": true,\r\n    \"IncludeUnassigned\": true\r\n  }\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "save-csv",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/report-handling/save-csv",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "report-handling",
+                "save-csv"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{calculation}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Run calculate first to capture the calculation as a collection variable."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Diagnostics",
+      "item": [
+        {
+          "name": "get-latest-sync-report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/diagnostics/get-latest-sync-report",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "diagnostics",
+                "get-latest-sync-report"
+              ]
+            },
+            "description": "IDiagnosticsService is contract-only. Expect HTTP 501 until an implementation is registered."
+          },
+          "response": []
+        },
+        {
+          "name": "cleanup-logs",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{host-name}}/diagnostics/cleanup-logs",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "diagnostics",
+                "cleanup-logs"
+              ]
+            },
+            "description": "IDiagnosticsService is contract-only. Expect HTTP 501 until an implementation is registered."
+          },
+          "response": []
+        },
+        {
+          "name": "write-diagnostic",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host-name}}/diagnostics/write-diagnostic",
+              "host": [
+                "{{host-name}}"
+              ],
+              "path": [
+                "diagnostics",
+                "write-diagnostic"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"occurredAt\": \"{{$isoTimestamp}}\",\r\n  \"operationKey\": \"Postman\",\r\n  \"message\": \"Local diagnostic test\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "IDiagnosticsService is contract-only. Expect HTTP 501 until an implementation is registered."
+          },
+          "response": []
+        }
+      ]
+    },
     {
       "name": "Transaction",
       "item": [
@@ -752,7 +2382,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"initialRate\": 45.5,\r\n  \"code\": \"EUR\"\r\n}",
+              "raw": "{\r\n  \"initialRate\": 45.5,\r\n  \"currencyId\": \"01dc443b-58ac-4728-889f-31640342a6b0\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3785,6 +5415,51 @@
       "value": "http://localhost:5290",
       "type": "string",
       "description": "API root URL including scheme, without a trailing slash; for example http://localhost:7199."
+    },
+    {
+      "key": "owner-key",
+      "value": "11111111-1111-4111-8111-111111111111",
+      "type": "string"
+    },
+    {
+      "key": "local-key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "master-key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "registration-key",
+      "value": "22222222-2222-4222-8222-222222222222",
+      "type": "string"
+    },
+    {
+      "key": "report-id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "report-group-id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "other-report-id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "other-report-group-id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calculation",
+      "value": "",
+      "type": "string"
     }
   ]
 }

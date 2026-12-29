@@ -1,9 +1,21 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Administration.DataAccess.Contracts;
+using Administration.DataAccess.EntityFramework;
 using Business.Impl;
+using Business.Models.Constants;
+using DataAccess.Core.EntityFramework.Contracts;
 using DataAccess.EntityFramework.SqLite;
+using Master.Contracts.Services.Security;
+using Master.Impl;
 using Messaging.InProcessBus;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Reporting.Impl;
+using Shared.Contracts;
 using Shared.Impl;
+using Synchronization.Impl;
 
 namespace Dehb.WebApi;
 
@@ -19,11 +31,56 @@ public static class WebApiDiConfiguration
 	public static void AddWebApiDiConfiguration(this IServiceCollection services, IConfiguration configuration)
 	{
 		ConfigureJsonSerializerOptions(services);
+		services.AddOpenApi();
+		services.AddProblemDetails();
+		services.AddExceptionHandler<WebApiExceptionHandler>();
+		configuration[StorageValues.LocalDirectoryConfigurationKey] = Path.GetFullPath(
+			configuration[StorageValues.LocalDirectoryConfigurationKey]!, AppContext.BaseDirectory);
+		string root = Path.GetFullPath(configuration["fileStorage:Root"]!, AppContext.BaseDirectory);
+		configuration["fileStorage:Root"] = root;
+		SqliteConnectionStringBuilder registry = new() { DataSource = Path.Combine(root, "registry.db"), Pooling = false };
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddSharedModule();
 		services.AddBusinessModule();
+		services.AddReportingModule();
 		services.AddEntityFrameworkSqLiteModule();
+		services.AddAdministrationEntityFrameworkModule(options => options.UseSqlite(registry.ConnectionString));
+		services.AddHttpContextAccessor();
+		services.AddScoped<IMasterOwnerContext, PostmanOwnerContext>();
+		services.AddMasterModule();
+		services.AddMasterAdministration();
+		services.AddLocalDatabaseMasterAdapter();
+		services.AddDatabaseSynchronization();
 		services.AddMessagingInProcessBusModule();
+	}
+
+	public static async Task ConfigurePostmanHost(this WebApplication app)
+	{
+		await app.InitializeLocalRegistry();
+		app.Use(async (context, next) =>
+		{
+			if (context.Connection.RemoteIpAddress is not IPAddress address || !IPAddress.IsLoopback(address))
+			{
+				context.Response.StatusCode = StatusCodes.Status403Forbidden;
+				return;
+			}
+			await next(context);
+		});
+		if (app.Environment.IsDevelopment())
+		{
+			app.MapOpenApi();
+		}
+		app.UseExceptionHandler();
+		app.AddEndpointsConfiguration();
+	}
+
+	private static async Task InitializeLocalRegistry(this WebApplication app)
+	{
+		await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+		ISharedContext shared = scope.ServiceProvider.GetRequiredService<ISharedContext>();
+		shared.DirectoryService.CreateDirectory(app.Configuration["fileStorage:Root"]!);
+		IAdministrationUnitOfWork registry = scope.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
+		await ((IEntityFrameworkUnitOfWork)registry).Database.EnsureCreatedAsync();
 	}
 
 	private static void ConfigureJsonSerializerOptions(IServiceCollection services)

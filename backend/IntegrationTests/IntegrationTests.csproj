@@ -11,6 +11,7 @@
     <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.12" />
     <ProjectReference Include="..\Dehb.WebApi\Dehb.WebApi.csproj" />
+    <None Include="..\Dehb.WebApi\Assets\Dehb.postman_collection.json" Link="Dehb.postman_collection.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Tests.Common\Tests.Common.csproj" />
   </ItemGroup>
 </Project>

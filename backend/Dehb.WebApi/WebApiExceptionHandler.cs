@@ -1,6 +1,8 @@
 using Business.Models.Exceptions;
+using Exchange.Models.Databases;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Reporting.Contracts.Exceptions;
 using Shared.Contracts;
 
 namespace Dehb.WebApi;
@@ -27,6 +29,13 @@ internal class WebApiExceptionHandler : IExceptionHandler
 
 		int statusCode = exception switch
 		{
+			BadHttpRequestException badRequest => badRequest.StatusCode,
+			MasterOperationException { Failure: MasterFailure.MasterDeleted or MasterFailure.MasterUnavailable or
+				MasterFailure.RegistrationRemoved } => StatusCodes.Status404NotFound,
+			MasterOperationException or MasterBusyException or IncompatibleSchemaException => StatusCodes.Status409Conflict,
+			InvalidReportDefinitionException or InvalidSyncBatchException => StatusCodes.Status400BadRequest,
+			ArgumentException or InvalidDataException => StatusCodes.Status400BadRequest,
+			FileNotFoundException => StatusCodes.Status404NotFound,
 			GroupNotFoundException => StatusCodes.Status404NotFound,
 			ElementNotFoundException => StatusCodes.Status404NotFound,
 			CurrencyNotFoundException => StatusCodes.Status404NotFound,
@@ -39,13 +48,18 @@ internal class WebApiExceptionHandler : IExceptionHandler
 		};
 
 		httpContext.Response.StatusCode = statusCode;
-		await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
+		ProblemDetails problem = new()
 		{
 			Status = statusCode,
 			Title = statusCode == StatusCodes.Status500InternalServerError
 				? "An unexpected error occurred."
 				: exception.Message
-		}, cancellationToken);
+		};
+		if (exception is MasterOperationException master)
+		{
+			problem.Extensions["failure"] = master.Failure.ToString();
+		}
+		await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
 
 		return true;
 	}

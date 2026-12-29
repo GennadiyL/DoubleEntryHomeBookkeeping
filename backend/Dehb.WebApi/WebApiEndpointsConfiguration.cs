@@ -13,6 +13,64 @@ public static class WebApiEndpointsConfiguration
 {
 	public static void AddEndpointsConfiguration(this WebApplication app)
 	{
+		app.MapGet("/currency-catalog/get-all", CurrencyCatalogEndpoint.GetAllHandler);
+		app.MapGet("/currency-catalog/get-by-id", CurrencyCatalogEndpoint.GetByIdHandler);
+
+		app.MapPost("/cumulative/rebuild", CumulativeEndpoint.RebuildHandler);
+
+		app.MapGet("/report-groups/get-tree", ReportGroupsEndpoint.GetTreeHandler);
+		app.MapGet("/report-groups/get-reports-tree", ReportGroupsEndpoint.GetReportsTreeHandler);
+		app.MapGet("/report-groups/get-all-groups", ReportGroupsEndpoint.GetAllGroupsHandler);
+		app.MapGet("/report-groups/get-by-id", ReportGroupsEndpoint.GetByIdHandler);
+		app.MapPost("/report-groups/add", ReportGroupsEndpoint.AddHandler);
+		app.MapPost("/report-groups/update", ReportGroupsEndpoint.UpdateHandler);
+		app.MapPost("/report-groups/delete", ReportGroupsEndpoint.DeleteHandler);
+		app.MapPost("/report-groups/set-order", ReportGroupsEndpoint.SetOrderHandler);
+		app.MapPost("/report-groups/set-favorite-status", ReportGroupsEndpoint.SetFavoriteStatusHandler);
+		app.MapPost("/report-groups/move-to-another-parent", ReportGroupsEndpoint.MoveToAnotherParentHandler);
+		app.MapPost("/report-groups/combine-groups", ReportGroupsEndpoint.CombineGroupsHandler);
+
+		app.MapGet("/reports/get-by-id", ReportsEndpoint.GetByIdHandler);
+		app.MapPost("/reports/add", ReportsEndpoint.AddHandler);
+		app.MapPost("/reports/update", ReportsEndpoint.UpdateHandler);
+		app.MapPost("/reports/delete", ReportsEndpoint.DeleteHandler);
+		app.MapPost("/reports/set-order", ReportsEndpoint.SetOrderHandler);
+		app.MapPost("/reports/set-favorite-status", ReportsEndpoint.SetFavoriteStatusHandler);
+		app.MapPost("/reports/move-to-another-group", ReportsEndpoint.MoveToAnotherGroupHandler);
+		app.MapPost("/reports/combine-elements", ReportsEndpoint.CombineElementsHandler);
+
+		app.MapPost("/report-handling/prepare", ReportHandlingEndpoint.PrepareHandler);
+		app.MapPost("/report-handling/calculate", ReportHandlingEndpoint.CalculateHandler);
+		app.MapPost("/report-handling/convert-to-definition", ReportHandlingEndpoint.ConvertToDefinitionHandler);
+		app.MapPost("/report-handling/convert-from-definition", ReportHandlingEndpoint.ConvertFromDefinitionHandler);
+		app.MapPost("/report-handling/save-csv", ReportHandlingEndpoint.SaveCsvHandler);
+
+		app.MapGet("/local-setup/get-current-local", LocalSetupEndpoint.GetCurrentLocalHandler);
+		app.MapGet("/local-setup/get-locals", LocalSetupEndpoint.GetLocalsHandler);
+		app.MapPost("/local-setup/open-local", LocalSetupEndpoint.OpenLocalHandler);
+		app.MapPost("/local-setup/create-local", LocalSetupEndpoint.CreateLocalHandler);
+		app.MapGet("/local-setup/get-masters", LocalSetupEndpoint.GetMastersHandler);
+		app.MapPost("/local-setup/create-master", LocalSetupEndpoint.CreateMasterHandler);
+		app.MapPost("/local-setup/connect-local", LocalSetupEndpoint.ConnectLocalHandler);
+		app.MapPost("/local-setup/disconnect-local", LocalSetupEndpoint.DisconnectLocalHandler);
+		app.MapPost("/local-setup/delete-master", LocalSetupEndpoint.DeleteMasterHandler);
+
+		app.MapPost("/synchronization/synchronize", SynchronizationEndpoint.SynchronizeHandler);
+
+		app.MapGet("/master-administration/list-masters", MasterAdministrationEndpoint.ListMastersHandler);
+		app.MapPost("/master-administration/create-master", MasterAdministrationEndpoint.CreateMasterHandler);
+		app.MapPost("/master-administration/register-local", MasterAdministrationEndpoint.RegisterLocalHandler);
+		app.MapPost("/master-administration/unregister-local", MasterAdministrationEndpoint.UnregisterLocalHandler);
+		app.MapPost("/master-administration/delete-master", MasterAdministrationEndpoint.DeleteMasterHandler);
+
+		app.MapPost("/master/synchronize", MasterEndpoint.SynchronizeHandler);
+		app.MapGet("/master/download", MasterEndpoint.DownloadHandler);
+		app.MapPost("/master/acknowledge", MasterEndpoint.AcknowledgeHandler);
+
+		app.MapGet("/diagnostics/get-latest-sync-report", DiagnosticsEndpoint.GetLatestSyncReportHandler);
+		app.MapPost("/diagnostics/cleanup-logs", DiagnosticsEndpoint.CleanupLogsHandler);
+		app.MapPost("/diagnostics/write-diagnostic", DiagnosticsEndpoint.WriteDiagnosticHandler);
+
 		app.MapGet("/transactions/get-by-id", TransactionsEndpoint.GetByIdHandler);
 		app.MapGet("/transactions/get-transactions", TransactionsEndpoint.GetTransactionsHandler);
 		app.MapGet("/transactions/duplicate-transaction", TransactionsEndpoint.DuplicateTransactionHandler);
