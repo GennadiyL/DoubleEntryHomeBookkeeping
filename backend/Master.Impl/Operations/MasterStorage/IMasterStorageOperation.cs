@@ -6,8 +6,15 @@ namespace Master.Impl.Operations.MasterStorage;
 internal interface IMasterStorageOperation
 {
 	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken);
-	public Task<bool> Exists(string key, IStorageLock access, CancellationToken cancellationToken);
-	public Task PublishNew(string key, string sourceFilePath, IStorageLock access, CancellationToken cancellationToken);
+	public Task<bool> Exists(
+		string key,
+		IStorageLock? access,
+		CancellationToken cancellationToken);
+	public Task PublishNew(
+		string key,
+		string sourceFilePath,
+		IStorageLock? access,
+		CancellationToken cancellationToken);
 
 	/// <summary>
 	/// Copies the published Master into the supplied temporary file, creating its parent directory.
@@ -33,7 +40,7 @@ internal interface IMasterStorageOperation
 	public Task UploadMaster(
 		string masterDatasetKey,
 		string sourceFilePath,
-		IStorageLock access,
+		IStorageLock? access,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>

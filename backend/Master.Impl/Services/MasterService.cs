@@ -2,6 +2,7 @@ using Business.Models.Constants;
 using System.Text.Json;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
+using Business.Models.Enums;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
@@ -22,7 +23,7 @@ namespace Master.Impl.Services;
 /// Coordinates ordered Local submissions against the scoped Master database.
 /// Infrastructure authorizes identities before entering this business service.
 /// Validates exchange versions, dataset identity and Local registration.
-/// Holds exclusive Master access across every batch and links ownership loss to cancellation.
+/// Serializes authenticated calls per Owner and links loss of ownership to cancellation.
 /// Downloads into a temporary working folder and publishes each new committed revision.
 /// Each batch uses its own serializable database transaction, acquired before reads.
 /// The database transaction serializes receipt checks and revision allocation.
@@ -65,15 +66,7 @@ internal sealed class MasterService : IMasterService
 	{
 		ValidateRequest(request, cancellationToken);
 		SyncContainer container = CopyContainer(request.Container);
-		if (_registry is not null)
-		{
-			MasterKeyHelper.Parse(container.MasterDatasetKey);
-		}
-		await using IStorageLock storageLock =
-			await _storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath(container.MasterDatasetKey), cancellationToken) ??
-			throw new MasterBusyException();
-		using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
-			cancellationToken, storageLock.CancellationToken);
+		await using MasterAccess access = await AcquireAccess(container.MasterDatasetKey, cancellationToken);
 		string directory = Path.Combine(
 			_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(container.MasterDatasetKey));
 		try
@@ -82,51 +75,34 @@ internal sealed class MasterService : IMasterService
 				await _registry.Require(
 					container.MasterDatasetKey,
 					container.LocalDatasetKey,
-					cancellation.Token);
+					access);
 			await _masterStorageOperation.DownloadMaster(
 				container.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
-				storageLock,
-				cancellation.Token);
+				access.MasterLock,
+				access.Token);
 			IMasterUnitOfWork unitOfWork = _unitOfWorkFactory.CreateMaster(container.MasterDatasetKey);
-			if (_registry is not null)
+			if (publication?.State == MasterState.Active)
 			{
-				string key = container.MasterDatasetKey;
-				SystemConfig config = await GetConfiguration(unitOfWork, key, cancellation.Token);
-				(bool registered, bool changed) = await _registry.Cleanup(
+				await CheckRegistration(
 					unitOfWork,
 					container.LocalDatasetKey,
-					cancellation.Token);
-				if (changed)
-				{
-					await _createSnapshotCommand.CreateSnapshot(key, cancellation.Token);
-					await _masterStorageOperation.UploadMaster(
-						key, Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)), storageLock, cancellation.Token);
-				}
-				if (!registered)
-				{
-					await _registry.Reclaim(
-						key,
-						storageLock,
-						config.CurrentRevision);
-					throw MasterKeyHelper.Removed();
-				}
+					access);
 			}
 			long revision = await ProcessBatches(
 				unitOfWork,
 				container,
-				storageLock,
-				cancellation.Token);
-			cancellation.Token.ThrowIfCancellationRequested();
+				access);
+			access.Token.ThrowIfCancellationRequested();
 			if (_registry is not null)
 			{
 				await _registry.Contact(
 					publication!,
 					true,
-					cancellation.Token);
+					access.Token);
 				await _registry.Reclaim(
 					container.MasterDatasetKey,
-					storageLock,
+					access,
 					revision);
 			}
 			return new SynchronizeResponse { Revision = revision };
@@ -136,6 +112,69 @@ internal sealed class MasterService : IMasterService
 			await _unitOfWorkFactory.CloseMaster(container.MasterDatasetKey);
 			_masterStorageOperation.Close(directory);
 		}
+	}
+
+	private async Task CheckRegistration(
+		IMasterUnitOfWork unit,
+		string local,
+		MasterAccess access)
+	{
+		string key = unit.MasterDatasetKey;
+		SystemConfig config = await GetConfiguration(
+			unit,
+			key,
+			access);
+		(bool registered, bool changed) = await _registry!.Cleanup(
+			unit,
+			local,
+			access.Token);
+		if (changed)
+		{
+			await UploadMetadata(
+				key,
+				config.CurrentRevision,
+				access);
+		}
+		if (!registered)
+		{
+			await _registry.Reclaim(
+				key,
+				access,
+				config.CurrentRevision);
+			throw MasterKeyHelper.Removed();
+		}
+	}
+
+	private async Task UploadMetadata(
+		string key,
+		long revision,
+		MasterAccess access)
+	{
+		await _createSnapshotCommand.CreateSnapshot(key, access.Token);
+		string directory = Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(key));
+		await _masterStorageOperation.UploadMaster(
+			key,
+			Path.Combine(directory, MasterStorageNames.SnapshotFile(revision)),
+			access.MasterLock,
+			access.Token);
+	}
+
+	private async Task<MasterAccess> AcquireAccess(string? legacyLockKey, CancellationToken token)
+	{
+		if (_registry is not null)
+		{
+			return await _registry.AcquireOwner(token);
+		}
+		IStorageLock? lease = null;
+		if (legacyLockKey is not null)
+		{
+			lease = await _storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath(legacyLockKey), token)
+				?? throw new MasterBusyException();
+		}
+		return new MasterAccess(
+			lease,
+			null,
+			token);
 	}
 
 	private static void ValidateRequest(SynchronizeRequest request, CancellationToken cancellationToken)
@@ -169,8 +208,7 @@ internal sealed class MasterService : IMasterService
 	private async Task<long> ProcessBatches(
 		IMasterUnitOfWork unitOfWork,
 		SyncContainer container,
-		IStorageLock storageLock,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
 		long revision = 0;
 		for (int index = 0; index < Math.Max(1, container.Batches.Count); index++)
@@ -179,15 +217,14 @@ internal sealed class MasterService : IMasterService
 				unitOfWork,
 				container,
 				index,
-				cancellationToken);
+				access);
 			revision = currentRevision;
 			if (applied)
 			{
 				await UploadRevision(
 					unitOfWork.MasterDatasetKey,
-					storageLock,
 					revision,
-					cancellationToken);
+					access);
 			}
 		}
 		return revision;
@@ -197,21 +234,21 @@ internal sealed class MasterService : IMasterService
 		IMasterUnitOfWork unitOfWork,
 		SyncContainer container,
 		int index,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
-		cancellationToken.ThrowIfCancellationRequested();
-		await using IUnitOfWorkTransaction transaction = await unitOfWork.BeginTransaction(cancellationToken);
+		access.Token.ThrowIfCancellationRequested();
+		await using IUnitOfWorkTransaction transaction = await unitOfWork.BeginTransaction(access.Token);
 		try
 		{
 			(long revision, bool applied) = await ProcessSubmission(
 				unitOfWork,
 				container,
 				index,
-				cancellationToken);
+				access);
 			await CommitBatch(
 				unitOfWork,
 				transaction,
-				cancellationToken);
+				access.Token);
 			return (revision, applied);
 		}
 		catch
@@ -225,16 +262,16 @@ internal sealed class MasterService : IMasterService
 		IMasterUnitOfWork unitOfWork,
 		SyncContainer container,
 		int index,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
 		SystemConfig config = await GetConfiguration(
 			unitOfWork,
 			container.MasterDatasetKey,
-			cancellationToken);
+			access);
 		LocalRegistration local = await GetRegistration(
 			unitOfWork,
 			container.LocalDatasetKey,
-			cancellationToken);
+			access.Token);
 		long previousRevision = config.CurrentRevision;
 		if (container.Batches.Count != 0)
 		{
@@ -243,19 +280,18 @@ internal sealed class MasterService : IMasterService
 				container.Batches[index],
 				config,
 				local,
-				cancellationToken);
+				access.Token);
 		}
 		return (config.CurrentRevision, config.CurrentRevision != previousRevision);
 	}
 
 	private async Task UploadRevision(
 		string masterDatasetKey,
-		IStorageLock storageLock,
 		long revision,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
-		cancellationToken.ThrowIfCancellationRequested();
-		await _createSnapshotCommand.CreateSnapshot(masterDatasetKey, cancellationToken);
+		access.Token.ThrowIfCancellationRequested();
+		await _createSnapshotCommand.CreateSnapshot(masterDatasetKey, access.Token);
 		string directory = Path.Combine(
 			_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(masterDatasetKey));
 		string sourceFilePath = Path.Combine(directory, MasterStorageNames.SnapshotFile(revision));
@@ -263,13 +299,13 @@ internal sealed class MasterService : IMasterService
 			masterDatasetKey,
 			revision,
 			sourceFilePath,
-			cancellationToken);
-		cancellationToken.ThrowIfCancellationRequested();
+			access.Token);
+		access.Token.ThrowIfCancellationRequested();
 		await _masterStorageOperation.UploadMaster(
 			masterDatasetKey,
 			sourceFilePath,
-			storageLock,
-			cancellationToken);
+			access.MasterLock,
+			access.Token);
 	}
 
 	private async Task ApplyBatch(
@@ -394,16 +430,16 @@ internal sealed class MasterService : IMasterService
 	private async Task<SystemConfig> GetConfiguration(
 		IMasterUnitOfWork unitOfWork,
 		string masterDatasetKey,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
-		ICollection<SystemConfig> configurations = await unitOfWork.SystemConfigRepo.GetAll(cancellationToken);
+		ICollection<SystemConfig> configurations = await unitOfWork.SystemConfigRepo.GetAll(access.Token);
 		if (configurations.Count != 1 ||
 			configurations.Single().CurrentRevision < 0 ||
 			configurations.Single().MasterDatasetKey != masterDatasetKey)
 		{
 			throw new InvalidSyncBatchException("The request does not identify the configured Master dataset.");
 		}
-		if (configurations.Single().OwnerKey != _registry?.GetOwnerKey())
+		if (configurations.Single().OwnerKey != access.OwnerKey)
 		{
 			throw MasterKeyHelper.Unavailable();
 		}
@@ -438,12 +474,12 @@ internal sealed class MasterService : IMasterService
 		{
 			throw new InvalidSyncBatchException("Download requires both dataset identities and a nonnegative minimum revision.");
 		}
-		await using IStorageLock? lease = _registry is null ? null : await _registry.Acquire(download.MasterDatasetKey, cancellationToken);
+		await using MasterAccess access = await AcquireAccess(null, cancellationToken);
 		Business.Models.Entities.Administration.Master? publication = _registry is null ? null :
 			await _registry.Require(
 				download.MasterDatasetKey,
 				download.LocalDatasetKey,
-				cancellationToken);
+				access);
 		string directory = Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.DownloadDirectoryName(Guid.NewGuid()));
 		MemoryStream content = new();
 		try
@@ -451,8 +487,8 @@ internal sealed class MasterService : IMasterService
 			await _masterStorageOperation.DownloadMaster(
 				download.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
-				lease,
-				cancellationToken);
+				access.MasterLock,
+				access.Token);
 			long revision;
 			try
 			{
@@ -460,11 +496,11 @@ internal sealed class MasterService : IMasterService
 				SystemConfig config = await GetConfiguration(
 					unitOfWork,
 					download.MasterDatasetKey,
-					cancellationToken);
+					access);
 				await GetRegistration(
 					unitOfWork,
 					download.LocalDatasetKey,
-					cancellationToken);
+					access.Token);
 				revision = config.CurrentRevision;
 				if (revision < download.MinimumRevision)
 				{
@@ -483,7 +519,7 @@ internal sealed class MasterService : IMasterService
 					download.MasterDatasetKey,
 					revision,
 					path,
-					cancellationToken);
+					access.Token);
 			}
 			await using (FileStream source = _sharedContext.FileService.Open(path, new FileStreamOptions
 			{
@@ -493,16 +529,15 @@ internal sealed class MasterService : IMasterService
 				Options = FileOptions.Asynchronous | FileOptions.SequentialScan
 			}))
 			{
-				await source.CopyToAsync(content, cancellationToken);
+				await source.CopyToAsync(content, access.Token);
 			}
-			cancellationToken.ThrowIfCancellationRequested();
+			access.Token.ThrowIfCancellationRequested();
 			if (_registry is not null)
 			{
-				lease!.CancellationToken.ThrowIfCancellationRequested();
 				await _registry.Contact(
 					publication!,
 					false,
-					cancellationToken);
+					access.Token);
 			}
 			content.Position = 0;
 			return new DownloadResponse { Revision = revision, Content = content };
@@ -529,15 +564,7 @@ internal sealed class MasterService : IMasterService
 		{
 			throw new InvalidSyncBatchException("Acknowledgement requires both dataset identities and a nonnegative installed revision.");
 		}
-		if (_registry is not null)
-		{
-			MasterKeyHelper.Parse(acknowledgement.MasterDatasetKey);
-		}
-		await using IStorageLock storageLock =
-			await _storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath(acknowledgement.MasterDatasetKey), cancellationToken) ??
-			throw new MasterBusyException();
-		using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
-			cancellationToken, storageLock.CancellationToken);
+		await using MasterAccess access = await AcquireAccess(acknowledgement.MasterDatasetKey, cancellationToken);
 		string directory = Path.Combine(
 			_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(acknowledgement.MasterDatasetKey));
 		try
@@ -546,43 +573,48 @@ internal sealed class MasterService : IMasterService
 				await _registry.Require(
 					acknowledgement.MasterDatasetKey,
 					acknowledgement.LocalDatasetKey,
-					cancellation.Token);
+					access);
 			await _masterStorageOperation.DownloadMaster(
 				acknowledgement.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
-				storageLock,
-				cancellation.Token);
+				access.MasterLock,
+				access.Token);
 			IMasterUnitOfWork unitOfWork = _unitOfWorkFactory.CreateMaster(acknowledgement.MasterDatasetKey);
+			if (publication?.State == MasterState.Active)
+			{
+				await CheckRegistration(
+					unitOfWork,
+					acknowledgement.LocalDatasetKey,
+					access);
+			}
 			if (await AcknowledgeTransaction(
 				unitOfWork,
 				acknowledgement,
-				cancellation.Token))
+				access))
 			{
 				if (_registry is not null)
 				{
 					await _registry.Cleanup(
 						unitOfWork,
 						null,
-						cancellation.Token);
+						access.Token);
 				}
-				await _createSnapshotCommand.CreateSnapshot(acknowledgement.MasterDatasetKey, cancellation.Token);
 				SystemConfig config = await GetConfiguration(
 					unitOfWork,
 					acknowledgement.MasterDatasetKey,
-					cancellation.Token);
-				await _masterStorageOperation.UploadMaster(
+					access);
+				await UploadMetadata(
 					acknowledgement.MasterDatasetKey,
-					Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)),
-					storageLock,
-					cancellation.Token);
+					config.CurrentRevision,
+					access);
 			}
-			cancellation.Token.ThrowIfCancellationRequested();
+			access.Token.ThrowIfCancellationRequested();
 			if (_registry is not null)
 			{
 				await _registry.Contact(
 					publication!,
 					true,
-					cancellation.Token);
+					access.Token);
 			}
 			return new AcknowledgeResponse { IsSuccess = true };
 		}
@@ -596,20 +628,20 @@ internal sealed class MasterService : IMasterService
 	private async Task<bool> AcknowledgeTransaction(
 		IMasterUnitOfWork unitOfWork,
 		AcknowledgeRequest request,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
-		cancellationToken.ThrowIfCancellationRequested();
-		await using IUnitOfWorkTransaction transaction = await unitOfWork.BeginTransaction(cancellationToken);
+		access.Token.ThrowIfCancellationRequested();
+		await using IUnitOfWorkTransaction transaction = await unitOfWork.BeginTransaction(access.Token);
 		try
 		{
 			bool changed = await RecordAcknowledgement(
 				unitOfWork,
 				request,
-				cancellationToken);
+				access);
 			await CommitBatch(
 				unitOfWork,
 				transaction,
-				cancellationToken);
+				access.Token);
 			return changed;
 		}
 		catch
@@ -622,16 +654,16 @@ internal sealed class MasterService : IMasterService
 	private async Task<bool> RecordAcknowledgement(
 		IMasterUnitOfWork unitOfWork,
 		AcknowledgeRequest request,
-		CancellationToken cancellationToken)
+		MasterAccess access)
 	{
 		SystemConfig config = await GetConfiguration(
 			unitOfWork,
 			request.MasterDatasetKey,
-			cancellationToken);
+			access);
 		LocalRegistration local = await GetRegistration(
 			unitOfWork,
 			request.LocalDatasetKey,
-			cancellationToken);
+			access.Token);
 		if (request.InstalledRevision > config.CurrentRevision)
 		{
 			throw new InvalidSyncBatchException("The installed revision exceeds the current Master revision.");
@@ -644,7 +676,7 @@ internal sealed class MasterService : IMasterService
 		local.SyncRevision = request.InstalledRevision;
 		local.SyncDateTime = _sharedContext.DateTimeService.UtcNow;
 		unitOfWork.LocalRegistrationRepo.Update(local);
-		await unitOfWork.SaveChanges(cancellationToken);
+		await unitOfWork.SaveChanges(access.Token);
 		return true;
 	}
 

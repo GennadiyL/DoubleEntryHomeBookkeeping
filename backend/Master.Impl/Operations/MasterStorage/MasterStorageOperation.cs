@@ -11,7 +11,7 @@ namespace Master.Impl.Operations.MasterStorage;
 /// Copies Master databases between persistent storage and temporary working files.
 /// The configured processor selects filesystem or Azure storage without changing the workflow.
 /// The operation retains dependencies only and creates no session objects.
-/// Synchronize and Acknowledge retain the Master lock throughout publication and cleanup.
+/// The service holds the Owner lock and passes its linked token for storage operations.
 /// Download uses a unique directory and reads only published database state.
 /// Standalone SQLite backups include committed data independently of WAL files.
 /// MasterService orders snapshot upload before the main database upload.
@@ -62,10 +62,20 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		return result.OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
 	}
 
-	public Task<bool> Exists(string key, IStorageLock access, CancellationToken cancellationToken) =>
-		_storageProcessorFactory.CreateProcessor().Exists(MasterStorageNames.MasterRelativePath(key), access, cancellationToken);
+	public Task<bool> Exists(
+		string key,
+		IStorageLock? access,
+		CancellationToken cancellationToken) =>
+		_storageProcessorFactory.CreateProcessor().Exists(
+			MasterStorageNames.MasterRelativePath(key),
+			access,
+			cancellationToken);
 
-	public async Task PublishNew(string key, string sourceFilePath, IStorageLock access, CancellationToken cancellationToken)
+	public async Task PublishNew(
+		string key,
+		string sourceFilePath,
+		IStorageLock? access,
+		CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		if (_configuration?["fileStorage:Root"] is not string root)
@@ -85,7 +95,11 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		try
 		{
 			await _storageProcessorFactory.CreateProcessor().Write(
-				MasterStorageNames.MasterRelativePath(key), source, false, access, CancellationToken.None);
+				MasterStorageNames.MasterRelativePath(key),
+				source,
+				false,
+				access,
+				access?.CancellationToken ?? cancellationToken);
 		}
 		catch (Exception failure)
 		{
@@ -156,11 +170,11 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 	public async Task UploadMaster(
 		string masterDatasetKey,
 		string sourceFilePath,
-		IStorageLock access,
+		IStorageLock? access,
 		CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		access.CancellationToken.ThrowIfCancellationRequested();
+		access?.CancellationToken.ThrowIfCancellationRequested();
 		await using FileStream source = OpenSource(sourceFilePath);
 		await _storageProcessorFactory.CreateProcessor().Write(
 			MasterStorageNames.MasterRelativePath(masterDatasetKey),

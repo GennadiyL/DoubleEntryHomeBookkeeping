@@ -5,6 +5,7 @@ using Azure.Core;
 using Microsoft.Extensions.Configuration;
 using Shared.Azure.Storage;
 using Azure;
+using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Storage.Blobs.Specialized;
 using Shared.Contracts.Storage;
@@ -43,6 +44,80 @@ public sealed class BlobStorageLockFactoryTests
 		ISharedContext context = Substitute.For<ISharedContext>();
 		context.LogService.Returns(_log);
 		_storageLockFactory = new TestBlobStorageLockFactory(_lease, _clock, context);
+	}
+
+	[Test]
+	public async Task NamedLockCreatesMissingMarkerOnceAndRetainsItOnRelease()
+	{
+		BlobClient marker = Substitute.For<BlobClient>();
+		_storageLockFactory.Marker = marker;
+		_lease.AcquireAsync(Arg.Any<TimeSpan>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(
+			_ => throw new RequestFailedException(
+				404,
+				"Missing",
+				"BlobNotFound",
+				null),
+			_ => Task.FromResult<Response<BlobLease>>(null!));
+
+		await using (await _storageLockFactory.AcquireNamed("locks/test.lock"))
+		{ }
+		await using IStorageLock next = await _storageLockFactory.AcquireNamed("locks/test.lock");
+		await marker.Received(1).UploadAsync(
+			Stream.Null,
+			false,
+			Arg.Any<CancellationToken>());
+		Assert.That(marker.ReceivedCalls().Count(), Is.EqualTo(1));
+		await _lease.Received(1).ReleaseAsync(cancellationToken: Arg.Any<CancellationToken>());
+	}
+
+	[TestCase(409, "BlobAlreadyExists")]
+	[TestCase(412, "LeaseIdMissing")]
+	public async Task ConcurrentMarkerCreationWaitsForTheWinningLease(int status, string errorCode)
+	{
+		BlobClient marker = Substitute.For<BlobClient>();
+		_storageLockFactory.Marker = marker;
+		marker.UploadAsync(
+			Arg.Any<Stream>(),
+			false,
+			Arg.Any<CancellationToken>()).ThrowsAsync(new RequestFailedException(
+				status,
+				"Created by another caller",
+				errorCode,
+				null));
+		_lease.AcquireAsync(Arg.Any<TimeSpan>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(
+			_ => throw new RequestFailedException(
+				404,
+				"Missing",
+				"BlobNotFound",
+				null),
+			_ => throw new RequestFailedException(
+				409,
+				"Busy",
+				"LeaseAlreadyPresent",
+				null),
+			_ => Task.FromResult<Response<BlobLease>>(null!));
+
+		Task<IStorageLock> waiting = _storageLockFactory.AcquireNamed("locks/test.lock");
+		Assert.That(waiting.IsCompleted, Is.False);
+		_clock.Advance(TimeSpan.FromSeconds(1));
+		await using IStorageLock handle = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+		await _lease.Received(3).AcquireAsync(Arg.Any<TimeSpan>(), cancellationToken: Arg.Any<CancellationToken>());
+	}
+
+	[Test]
+	public async Task CancellingNamedWaitDoesNotReleaseTheHolder()
+	{
+		FailAcquisition(new RequestFailedException(
+			409,
+			"Busy",
+			"LeaseAlreadyPresent",
+			null));
+		using CancellationTokenSource cancellation = new();
+		Task<IStorageLock> waiting = _storageLockFactory.AcquireNamed("locks/test.lock", cancellation.Token);
+		Assert.That(waiting.IsCompleted, Is.False);
+		await cancellation.CancelAsync();
+		Assert.CatchAsync<OperationCanceledException>(() => waiting);
+		await _lease.DidNotReceive().ReleaseAsync(cancellationToken: Arg.Any<CancellationToken>());
 	}
 
 	[Test]

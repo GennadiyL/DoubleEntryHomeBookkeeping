@@ -92,15 +92,6 @@ internal sealed class SynchronizationService : ISynchronizationService
 					progress,
 					cancellationToken);
 			}
-			catch (MasterOperationException error) when (
-				error.Failure is MasterFailure.MasterDeleted or MasterFailure.RegistrationRemoved)
-			{
-				await _unitOfWorkFactory.CloseLocal();
-				ILocalUnitOfWork current = _unitOfWorkFactory.CreateLocal();
-				LocalConfig local = (await current.LocalConfigRepo.GetAll(CancellationToken.None)).Single();
-				await _localDataset.Detach(local.LocalDatasetKey, CancellationToken.None);
-				throw;
-			}
 			finally
 			{
 				await _unitOfWorkFactory.CloseLocal();
@@ -108,11 +99,15 @@ internal sealed class SynchronizationService : ISynchronizationService
 		}
 	}
 
-	private async Task<SynchronizeInfo> Run(ILocalUnitOfWork unitOfWork, IProgress<SynchronizationStage>? progress, CancellationToken cancellationToken)
+	private async Task<SynchronizeInfo> Run(
+		ILocalUnitOfWork unitOfWork,
+		IProgress<SynchronizationStage>? progress,
+		CancellationToken cancellationToken)
 	{
 		LocalJson? row = await unitOfWork.LocalJsonRepo.GetById(EntitiesIds.LocalJsonId, CancellationToken.None);
 		SyncContainer? container = ReadSyncContainer(row);
 		SynchronizationCheckpoint checkpoint = SynchronizationCheckpoint.None;
+		string? linkedLocalKey = null;
 		try
 		{
 			cancellationToken.ThrowIfCancellationRequested();
@@ -130,6 +125,7 @@ internal sealed class SynchronizationService : ISynchronizationService
 				throw new InvalidSyncBatchException("Saved container does not match the Local dataset and installed revision.");
 			}
 
+			linkedLocalKey = system.OwnerKey is null ? null : local.LocalDatasetKey;
 			progress?.Report(SynchronizationStage.CheckingAccess);
 			AuthorizationResult authorization =
 				system.OwnerKey is not null
@@ -206,6 +202,21 @@ internal sealed class SynchronizationService : ISynchronizationService
 					checkpoint);
 			}
 			return Result(container, SynchronizationOutcome.Complete, null, SynchronizationCheckpoint.None);
+		}
+		catch (MasterOperationException error) when (
+			linkedLocalKey is not null &&
+			error.Failure is MasterFailure.MasterDeleted or MasterFailure.RegistrationRemoved)
+		{
+			await _unitOfWorkFactory.CloseLocal();
+			await _localDataset.Detach(linkedLocalKey, CancellationToken.None);
+			SynchronizationStopReason reason = error.Failure == MasterFailure.MasterDeleted
+				? SynchronizationStopReason.MasterDeleted
+				: SynchronizationStopReason.RegistrationRemoved;
+			return Result(
+				null,
+				SynchronizationOutcome.Disconnected,
+				reason,
+				checkpoint);
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{

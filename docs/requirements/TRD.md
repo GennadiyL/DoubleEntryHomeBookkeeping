@@ -2,7 +2,7 @@
 
 ## Setup Databases handoff
 
-**TRD 0.311, 2026-12-29, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
+**TRD 0.313, 2026-12-30, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
 
 ### Where to resume
 
@@ -49,6 +49,14 @@ Use a separate per-installation settings file to remember the last successfully 
 
 SQL schema and seed scripts are inputs for preparing the template. The window placement file is per-user runtime state in `%LOCALAPPDATA%/DoubleEntryHomeBookkeeping/window.json`. TD-002 tracks delivery of this layout.
 
+### One exclusive lock per Owner
+
+All calls to IMasterAdministrationService and IMasterService for the same Owner must run one at a time across all clients and service instances. This includes reads such as ListMasters and Download, even when calls target different Masters or Locals. Different Owners use independent locks and may proceed in parallel.
+
+Use the canonical OwnerKey from the authenticated context as the sole lock key. Acquire the lock before the first registry or data storage access, including the first CreateMaster when no Owner row or Master exists yet. Reuse it for all work within the call, including reconciliation, publication and cleanup. Release it when the call finishes, including on failure or cancellation. For Download, finish copying the content to memory before releasing the lock.
+
+Reuse IStorageLockFactory. In Azure Blob Storage, lease one persistent `locks/{OwnerKey}.lock` blob per Owner. Keep the blob after releasing the lease. This rule supersedes earlier per-Master locking and unlocked downloads for the redesigned services. No additional application lock is taken for a Master or OriginatorKey.
+
 ### Create Local, publish and activate
 
 | Step | Boundary and data | Durable outcome and failure handling |
@@ -60,7 +68,7 @@ SQL schema and seed scripts are inputs for preparing the template. The window pl
 | 5. Install locally | Only the originator may bootstrap-download Created. Validate the candidate and, under a short local write exclusion, compare the still-current Local identity, standalone state and edit time with what was submitted. | If the Local changed, discard the candidate, preserve all edits and allow a fresh Create. Otherwise install while retaining the Local identity and settings. Durably bind the returned Master key and Owner and establish the tracking baseline as one recoverable local transition. Restart exposes either the original standalone Local or the installed linked Local. |
 | 6. Activate | After durable installation, send Acknowledge for the installed publication and revision. Alternatively the first valid Synchronize from that installed originator proves installation. | The service conditionally changes the matching Created to Active. Repeated acknowledgement is harmless. A lost acknowledgement or response leaves the installed Local linked and tracking subsequent edits. Next Synchronize can activate it and process pending work exactly once under BR-038–040. Another Local may attach only after activation. |
 
-An upload, Create response or Download can be lost before installation. The Local can keep editing, close and reopen as standalone. A later Create uses its current backup and original LocalDatasetKey. After installation, restart uses the persisted link and installed revision. An Active Master previously created by a now-disconnected Local may coexist with a fresh Create from that standalone Local; only an unconfirmed Master is a replacement candidate. A delayed result must match both the published creation and the still-current local state before it can activate a Master or replace local data. Service transitions that can race (Create, Acknowledge, Synchronize, Delete and cleanup) recheck the expected state under per-Master coordination.
+An upload, Create response or Download can be lost before installation. The Local can keep editing, close and reopen as standalone. A later Create uses its current backup and original LocalDatasetKey. After installation, restart uses the persisted link and installed revision. An Active Master previously created by a now-disconnected Local may coexist with a fresh Create from that standalone Local; only an unconfirmed Master is a replacement candidate. A delayed result must match both the published creation and the still-current local state before it can activate a Master or replace local data. Create, Acknowledge, Synchronize, Delete and cleanup recheck the expected state under the [Owner lock](#one-exclusive-lock-per-owner).
 
 **Timing check for OP-083.** A save between reading LocalConfig and taking the backup may already appear in the upload. The installation guard still compares the current Local to the earlier timestamp. Reject a mismatch and keep the standalone Local intact. On retry the server compares the new backup to the previous upload, so equal times can reuse the existing Created publication. Verify this narrow interval separately from edits made during download.
 
@@ -214,7 +222,7 @@ The contract pass also covers Local discovery, install and restart durability, a
 
 All columns are required except the contact timestamp as specified above. Maintain a single validated tenant per environment. Both Owner relationships restrict deletion. Map the registry business entities directly. Each lifecycle write compares OwnerId, Master Id and the applicable predicates in one SQL statement. The registry uses affected row counts for concurrency control. During replacement verify the expected predecessor and its state, remove it and promote the staged row in one registry transaction. Abort on a concurrent activation or deletion. Commit explicit removal and the deletion record together. Never hold a SQL transaction across upload or download.
 
-**Conditional writes (OP-043/046/047/082/083/085/086).** Add stages an insert for SaveChanges. ExecuteUpdateAsync and ExecuteDeleteAsync run immediately inside the current transaction. Read detached rows. A result of true means exactly one affected row. On zero rows re-read the owner-scoped state before reporting success, retrying or reclaiming files. The registry requires neither a rowversion column nor an application-level distributed lock.
+**Conditional writes (OP-043/046/047/082/083/085/086).** Add stages an insert for SaveChanges. ExecuteUpdateAsync and ExecuteDeleteAsync run immediately inside the current transaction. Read detached rows. A result of true means exactly one affected row. On zero rows re-read the owner-scoped state before reporting success, retrying or reclaiming files. The registry requires no rowversion column or separate registry lock. Conditional writes still apply under the Owner lock.
 
 | IMasterRepository operation | Additional predicate and effect |
 | --- | --- |
@@ -225,7 +233,7 @@ All columns are required except the contact timestamp as specified above. Mainta
 | DeleteIfCreated | Replacement targets the exact predecessor in Created after comparing source edit times. For inactivity cleanup pass the three-day cutoff and also require LastOriginatorContact at or before that cutoff in the DELETE. A concurrent qualifying contact or activation protects the row. |
 | DeleteIfNew | Remove only the failed staging attempt while still New. |
 
-For a replacement, roll back both conditional writes if either DeleteIfCreated or Publish fails. A new attempt must re-evaluate the current publication. Keep the existing SQLite and snapshot transfer coordination independent of registry writes.
+For a replacement, roll back both conditional writes if either DeleteIfCreated or Publish fails. A new attempt must re-evaluate the current publication. The Owner lock covers both registry and storage work. Keep SQLite and snapshot transfers outside the registry transaction.
 
 **DAL implementation (0.307).** Both DALs use UnitOfWork<TContext> in DataAccess.Core.EntityFramework. Each unit owns its DbContext, resolves a Func<TContext, TRepository> on first access and caches the result by repository type. IEntityFrameworkUnitOfWork exposes the Database facade for EF commands. Synchronous disposal, asynchronous disposal and rollback share one disposal guard. The SQLite factory caches units by role, path and revision and disposes the units on close. Neither provider registers an independently disposable DbContext in DI.
 
@@ -233,7 +241,7 @@ WinUI, WebApi and Master.Azure use AddEntityFrameworkSqLiteModule. The host supp
 
 The scoped factory pins the selected Local key on first implicit use. Setup uses explicit keys for discovery and candidate installation without changing that selection. OpenLocal atomically updates Assets/settings.json for subsequent scopes. The existing single-file path remains available to legacy callers without a selection.
 
-AddDatabaseSynchronization registers the Databases setup contract and synchronization operations. Offline creation and discovery use the SQLite template and currency catalog. Remote operations require the owner-aware adapter. AddMasterAdministration complements AddMasterModule and requires the Administration DAL and a scoped IMasterOwnerContext supplied by authenticated server composition. Registered Master downloads coordinate with publication and reclamation through the Master lease until the content is copied to memory. Legacy composition remains separate pending host changes.
+AddDatabaseSynchronization registers the Databases setup contract and synchronization operations. Offline creation and discovery use the SQLite template and currency catalog. Remote operations require the owner-aware adapter. AddMasterAdministration complements AddMasterModule and requires the Administration DAL and a scoped IMasterOwnerContext supplied by authenticated server composition. At the reviewed commit, registered Master downloads still use a Master lease. The [Owner lock](#one-exclusive-lock-per-owner) remains to be implemented. Legacy composition remains separate pending host changes.
 
 #### Contracts and operations in the current backend
 
@@ -575,6 +583,10 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 ## Document Control and BRD Reference
 
+- Revision 0.313, 2026-12-30 (Draft) - Track simplification of IStorageLockFactory after legacy Master support is removed (TD-004).
+
+- Revision 0.312, 2026-12-29 (Draft) - Serialize all Master service calls per authenticated Owner, including reads and calls targeting different Masters.
+
 - Revision 0.311, 2026-12-29 (Draft) - Align client and server contracts, Attach retry identity, capture timing, command ownership, the shared gate and host transition with the backend review. Record the remaining Reset decision and cloud integration gap.
 
 - Revision 0.310, 2026-12-26 (Draft, DAL and Business) - Document keyed Local selection, Master registry composition and the Download isolation decision in TD-003.
@@ -735,7 +747,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.311**, 2026-12-29. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.313**, 2026-12-30. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -1454,6 +1466,8 @@ The accepted batch outcome records the association between its merge revision, L
 
 #### Confirmed Master storage and temporary directory layout — 2026-11-02
 
+The locking instructions below describe the earlier in-process release. The redesigned services use the [Owner lock](#one-exclusive-lock-per-owner) for every call, including Download.
+
 Source: requesting user, this conversation. This decision supersedes earlier flat Master object names, GUID snapshot filenames, and working paths that repeat MasterDatasetKey in both directory and filename. MasterKey in the paths below denotes MasterDatasetKey.
 
 Use the same dataset directory name and database filenames in the server temporary root and persistent storage root/container. MasterDatasetKey appears only in the directory name:
@@ -2128,7 +2142,7 @@ For each operation the profile is its explicit authorization, transaction and id
 | OP-003 | Legacy SVC-001.Create | S | DTO-039 → None | BR-003/004/017. Validate inputs and generate MasterId. Call OP-078, then OP-079, OP-046, prepare and install LocalDb, then OP-047. Each new Create is a new Master request. |
 | OP-004 | Legacy SVC-001.Connect | S | MasterId: string, LocalDatasetKey: string → None | BR-001/003. Use the selected Master. Start at OP-079 and follow the same download, installation and acknowledgement sequence as OP-003. |
 | OP-078 | Legacy SVC-014.CreateMaster | S | DTO-040 → None | BR-003/004/017. Resolve catalog entry via OP-075. Prepare from template and publish under the Master lock without overwrite. Repeating an identical identity and configuration succeeds. Reject conflicts and unusable destinations. |
-| OP-079 | SVC-014.RegisterLocal | S | MasterDatasetKey (legacy MasterId): string, LocalDatasetKey: string → int64 | BR-001/003. Check Master availability and compatibility. Under the Master lock insert once or recognize the existing registration. Return current revision for OP-046 MinimumRevision. No revision increment or snapshot publication. |
+| OP-079 | SVC-014.RegisterLocal | S | MasterDatasetKey (legacy MasterId): string, LocalDatasetKey: string → int64 | BR-001/003. Check Master availability and compatibility. On the redesigned path, insert once or recognize the existing registration under the [Owner lock](#one-exclusive-lock-per-owner). Return current revision for OP-046 MinimumRevision. No revision increment or snapshot publication. |
 | OP-005 | SVC-002.GetAllGroups | L/R | None → array<DTO-031> | Confirmed 2026-10-01: parameterless GetAllGroups in generic IGroupService, inherited by all five group services. Return a flat list of groups including the root once, with ParentId and Order for hierarchy and sibling ordering. Used for choosing parent/destination groups. Does not save. BR-006. |
 | OP-006 | SVC-002.SaveGroup | L/W | Add(GroupParam) → uuid; Update(groupId, GroupParam) → None; MoveToAnotherParent(groupId, toParentId) → None | BR-006–009: create/edit/move non-root; reject cycle/type/name violation; no root edit. |
 | OP-007 | SVC-002.MergeGroups | L/W | CombineGroups(toGroupId, fromGroupId) → None | BR-007/008: equal IDs return immediately without changes; otherwise move children/elements, suffix incoming conflicts, delete source; all merge changes and sync flags commit in one transaction or all roll back. |
@@ -2281,7 +2295,7 @@ Names below describe domain outcomes, not approved machine codes or HTTP statuse
 | Setup failure or cancellation | OP-003/004 | Operation did not complete successfully | Recheck OP-001. Before installation, preserve published Master and any registration. Return to manual selection without preselection. After installation, preserve LocalDb and use recovery. | BR-002/003 |
 | Incompatible schema | OP-001/079 | IncompatibleSchemaException with ExpectedVersion and ActualVersion | Preserve data. Block startup for incompatible LocalDb. For an incompatible selected Master, request an application update and return to the list. | BR-002/003 |
 | Setup access failure | OP-001/076/077 | File lock, permission failure or inaccessible storage root | Offer Retry / Exit. Do not treat inaccessible data as missing or corrupt. | BR-002/003 |
-| Waiting for master | OP-043 | Another sync active | Waiting message, no editing, cancellable unlimited healthy wait | BR-034/036 |
+| Waiting for master | OP-043 | Another call holds the same Owner lock, even for a different Master | Waiting message, no editing, cancellable unlimited healthy wait | BR-034/036 |
 | Communication inactivity | OP-043–049 | No response/data for 30 seconds, healthy queue waiting excluded | Stop attempt; pre/post-publication state decides recovery | BR-036/038 |
 | Conflict cannot be validly repaired | OP-043 | Existing policies cannot yield valid data | Explain issue/remedy; diagnostic log; preserve publication/recovery boundaries | BR-030/038 |
 | Interrupted synchronization | OP-001/043 | Lost response or incomplete transfer | Open the last usable Local. Resubmit retained batches at the next ordinary synchronization. | BR-039 |
@@ -2465,7 +2479,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.311.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.313.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
@@ -2498,7 +2512,15 @@ All five `catch` blocks that construct a custom exception pass the caught except
 
 **Closed, 2026-12-26.** Retain both directoryPath overloads. A scoped caller can already own an open Master for the same key. Reusing the default directory would overwrite its working copy, return the cached unit and then close and remove that copy during Download cleanup. Each Download owns an isolated temporary directory. RepeatedDownloadsPreserveAnOpenWorkingCopyInTheSameScope covers this case alongside the existing cancellation and parallel download tests.
 
+### TD-004 - Simplify `IStorageLockFactory` after removing the legacy Master flow
+
+**Open, 2026-12-30.** Once the legacy per-Master lock callers are removed, rename `AcquireNamed` to `Acquire` and remove `TryAcquire` from `IStorageLockFactory`. Keep `TryAcquire` private in `BlobStorageLockFactory` for lease retries. Update both providers, callers and tests. Preserve [one exclusive lock per Owner](#one-exclusive-lock-per-owner), cancellable waiting and reuse of the persistent Azure lock blob.
+
 ## Clarification Log
+
+### 2026-12-29 - One lock per Owner
+
+The requesting user confirmed that all Master service calls for one Owner must run sequentially, even across different Masters. For example, while one device synchronizes Master A, a second device using the same Owner must wait to download Master B. A different Owner can proceed immediately. This applies to OP-043/046/047/079/082/083/085/086.
 
 ### 2026-12-25 - One Master domain with two data access layers
 

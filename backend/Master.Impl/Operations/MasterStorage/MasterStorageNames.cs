@@ -7,7 +7,7 @@ namespace Master.Impl.Operations.MasterStorage;
 /// Dataset identity appears in the directory rather than the database filename.
 /// Storage object names use forward slashes for both storage providers.
 /// Local paths are composed separately under the configured temporary root.
-/// The main database name is also the shared storage lock identity.
+/// Legacy calls use the main database name as their storage lock identity.
 /// Revisions identify completed standalone snapshots.
 /// This helper performs no filesystem or storage operations.
 /// Unsafe dataset keys are rejected before any path is constructed.

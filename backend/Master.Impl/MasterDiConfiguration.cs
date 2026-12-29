@@ -1,5 +1,6 @@
 using Master.Contracts.Services;
 using Master.Impl.Operations.ApplySyncBatch;
+using Master.Impl.Operations.MasterPublication;
 using Master.Impl.Operations.MasterRegistry;
 using Master.Impl.Operations.MasterStorage;
 using Master.Impl.Operations.RestoreConsistency;
@@ -30,6 +31,7 @@ public static class MasterDiConfiguration
 	public static void AddMasterAdministration(this IServiceCollection services)
 	{
 		services.AddScoped<IMasterRegistryOperation, MasterRegistryOperation>();
+		services.AddScoped<IMasterPublicationOperation, MasterPublicationOperation>();
 		services.AddScoped<IMasterAdministrationService, MasterAdministrationService>();
 	}
 

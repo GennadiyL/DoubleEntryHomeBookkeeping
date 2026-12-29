@@ -11,7 +11,8 @@ namespace Shared.Azure.Storage;
 /// <summary>
 /// Acquires a finite lease on an existing blob in the configured storage container.
 /// Each acquisition creates a unique proposed lease identity for the supplied object name.
-/// Contention returns null without polling or waiting for the current owner.
+/// Immediate attempts report contention. Named acquisitions wait and accept cancellation.
+/// A missing named lock gets a persistent, empty blob using a conditional upload.
 /// Authentication, storage and cancellation failures propagate to the caller.
 /// Failed acquisitions release their proposed identity when possible.
 /// Successful acquisition transfers renewal and release to the returned lock.
@@ -20,6 +21,7 @@ namespace Shared.Azure.Storage;
 /// </summary>
 internal class BlobStorageLockFactory : IStorageLockFactory
 {
+	private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 	private readonly ISharedContext _sharedContext;
 	private readonly IConfiguration _configuration;
 	private readonly TokenCredential _credential;
@@ -42,11 +44,52 @@ internal class BlobStorageLockFactory : IStorageLockFactory
 		return await Acquire(objectName, lease, cancellationToken);
 	}
 
-	protected virtual BlobLeaseClient CreateLease(string objectName)
+	public async Task<IStorageLock> AcquireNamed(string objectName, CancellationToken cancellationToken = default)
+	{
+		IStorageLock? handle;
+		try
+		{
+			handle = await TryAcquire(objectName, cancellationToken);
+		}
+		catch (RequestFailedException exception) when (IsMissing(exception))
+		{
+			await CreateMarker(objectName, cancellationToken);
+			handle = await TryAcquire(objectName, cancellationToken);
+		}
+		while (handle is null)
+		{
+			await Task.Delay(
+				RetryDelay,
+				_clock,
+				cancellationToken);
+			handle = await TryAcquire(objectName, cancellationToken);
+		}
+		return handle;
+	}
+
+	private async Task CreateMarker(string objectName, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await CreateBlob(objectName).UploadAsync(
+				Stream.Null,
+				false,
+				cancellationToken);
+		}
+		catch (RequestFailedException exception) when (
+			exception is { Status: 409, ErrorCode: "BlobAlreadyExists" } or
+				{ Status: 412, ErrorCode: "ConditionNotMet" or "LeaseIdMissing" })
+		{ }
+	}
+
+	protected virtual BlobClient CreateBlob(string objectName)
 	{
 		BlobContainerClient container = BlobStorageClientFactory.CreateContainer(_configuration, _credential);
-		return container.GetBlobClient(objectName).GetBlobLeaseClient(Guid.NewGuid().ToString());
+		return container.GetBlobClient(objectName);
 	}
+
+	protected virtual BlobLeaseClient CreateLease(string objectName) =>
+		CreateBlob(objectName).GetBlobLeaseClient(Guid.NewGuid().ToString());
 
 	private async Task<IStorageLock?> Acquire(string objectName, BlobLeaseClient lease, CancellationToken cancellationToken)
 	{
@@ -60,12 +103,19 @@ internal class BlobStorageLockFactory : IStorageLockFactory
 		{
 			return null;
 		}
+		catch (RequestFailedException exception) when (IsMissing(exception))
+		{
+			throw;
+		}
 		catch
 		{
 			await BlobStorageLock.Release(lease, _clock, _sharedContext.LogService);
 			throw;
 		}
 	}
+
+	private static bool IsMissing(RequestFailedException exception) =>
+		exception is { Status: 404, ErrorCode: "BlobNotFound" };
 
 	private static bool IsBusy(RequestFailedException exception) =>
 		exception.Status == 409 && exception.ErrorCode is "LeaseAlreadyPresent" or "LeaseIsBreakingAndCannotBeAcquired";

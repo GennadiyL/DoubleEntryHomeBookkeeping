@@ -113,20 +113,22 @@ internal sealed class LocalSetupService : ILocalSetupService
 			}
 			LocalConfig local = locals.Single();
 			SystemConfig system = systems.Single();
-			if (local.LocalDatasetKey != key || string.IsNullOrWhiteSpace(local.DisplayName) ||
-				(system.MasterDatasetKey is null) != (system.OwnerKey is null) ||
-				(system.OwnerKey is not null &&
-				 (string.IsNullOrWhiteSpace(system.OwnerKey) || string.IsNullOrWhiteSpace(system.MasterDatasetKey))))
+			if (local.LocalDatasetKey != key ||
+				string.IsNullOrWhiteSpace(local.DisplayName) ||
+				local.LastLocalEdit == default ||
+				!IsUsable(system))
 			{
 				return null;
 			}
 			return new LocalInfo
 			{
-				LocalDatasetKey = key, DisplayName = local.DisplayName,
-				OwnerKey = system.OwnerKey, MasterDatasetKey = system.MasterDatasetKey
+				LocalDatasetKey = key,
+				DisplayName = local.DisplayName,
+				OwnerKey = system.OwnerKey,
+				MasterDatasetKey = system.MasterDatasetKey
 			};
 		}
-		catch (InvalidDataException)
+		catch (Exception error) when (error is InvalidDataException or FormatException or InvalidCastException)
 		{
 			return null;
 		}
@@ -134,6 +136,26 @@ internal sealed class LocalSetupService : ILocalSetupService
 		{
 			await _factory.CloseLocal(key);
 		}
+	}
+
+	private static bool IsUsable(SystemConfig system)
+	{
+		if (system.BaseCurrencyId == Guid.Empty ||
+			system.AmountPrecision is < 0 or > AppValues.MaxPrecision ||
+			system.RatePrecision is < 0 or > AppValues.MaxPrecision ||
+			system.CurrentRevision < 0)
+		{
+			return false;
+		}
+		if (system.MasterDatasetKey is null)
+		{
+			return system.OwnerKey is null && system.CurrentRevision == 0;
+		}
+		return !string.IsNullOrWhiteSpace(system.OwnerKey) &&
+			Guid.TryParseExact(
+				system.MasterDatasetKey,
+				"D",
+				out _);
 	}
 
 	public async Task OpenLocal(string localDatasetKey, CancellationToken cancellationToken = default)
@@ -163,8 +185,10 @@ internal sealed class LocalSetupService : ILocalSetupService
 
 	public async Task<string> CreateLocal(CreateLocalParam param, CancellationToken cancellationToken = default)
 	{
+		ArgumentNullException.ThrowIfNull(param);
 		using IDisposable operation = await _gate.Enter(cancellationToken);
-		if (param.AmountPrecision is < 0 or > 4 || param.RatePrecision is < 0 or > 4)
+		if (param.AmountPrecision is < 0 or > AppValues.MaxPrecision ||
+			param.RatePrecision is < 0 or > AppValues.MaxPrecision)
 		{
 			throw new ArgumentOutOfRangeException(nameof(param));
 		}
@@ -192,6 +216,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 
 	public async Task<IReadOnlyList<MasterInfo>> GetMasters(string ownerKey, CancellationToken cancellationToken = default)
 	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
 		IReadOnlyList<MasterPublicInfo> masters = await Remote.ListMasters(ownerKey, cancellationToken);
 		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
 		return masters.Select(master => new MasterInfo
@@ -246,6 +271,8 @@ internal sealed class LocalSetupService : ILocalSetupService
 		CancellationToken cancellationToken = default)
 	{
 		using IDisposable operation = await _gate.Enter(cancellationToken);
+		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
+		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
 		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
 		LocalInfo? existing = locals.SingleOrDefault(row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
 		if (existing is not null)
@@ -289,11 +316,21 @@ internal sealed class LocalSetupService : ILocalSetupService
 			ICandidateUnitOfWork candidate = _factory.CreateCandidate(key);
 			await _validator.Validate(candidate, token);
 			SystemConfig system = (await candidate.SystemConfigRepo.GetAll(token)).Single();
-			if (system.OwnerKey != owner || system.MasterDatasetKey != master ||
+			if (!IsUsable(system) ||
+				system.OwnerKey != owner ||
+				system.MasterDatasetKey != master ||
 				system.CurrentRevision != response.Revision ||
-				response.Revision < minimum || (replace && response.Revision != 0))
+				response.Revision < minimum ||
+				(replace && response.Revision != 0))
 			{
 				throw new InvalidDataException("The downloaded publication does not match the request.");
+			}
+			if (replace)
+			{
+				local = await ReadCurrentSettings(
+					local,
+					system,
+					token);
 			}
 			SyncContainer baseline = new SyncContainer
 			{
@@ -341,9 +378,45 @@ internal sealed class LocalSetupService : ILocalSetupService
 		}
 	}
 
-	public async Task DeleteMaster(string ownerKey, string masterDatasetKey, CancellationToken cancellationToken = default)
+	private async Task<LocalConfig> ReadCurrentSettings(
+		LocalConfig submitted,
+		SystemConfig downloaded,
+		CancellationToken token)
+	{
+		string key = submitted.LocalDatasetKey;
+		ILocalUnitOfWork unit = _factory.CreateLocal(key);
+		try
+		{
+			LocalConfig current = (await unit.LocalConfigRepo.GetAll(token)).Single();
+			if (current.Id != submitted.Id ||
+				current.LocalDatasetKey != key ||
+				current.LastLocalEdit != submitted.LastLocalEdit)
+			{
+				throw new InvalidOperationException("The Local changed during publication.");
+			}
+			SystemConfig system = (await unit.SystemConfigRepo.GetAll(token)).Single();
+			if (system.BaseCurrencyId != downloaded.BaseCurrencyId ||
+				system.AmountPrecision != downloaded.AmountPrecision ||
+				system.RatePrecision != downloaded.RatePrecision)
+			{
+				throw new InvalidDataException("The published settings differ from the originating Local.");
+			}
+			return current;
+		}
+		finally
+		{
+			await _factory.CloseLocal(key);
+		}
+	}
+
+	public async Task DeleteMaster(
+		string ownerKey,
+		string masterDatasetKey,
+		CancellationToken cancellationToken = default)
 	{
 		using IDisposable operation = await _gate.Enter(cancellationToken);
+		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
+		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
 		LocalInfo? match = (await GetLocals(cancellationToken)).SingleOrDefault(
 			row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
 		await Remote.DeleteMaster(ownerKey, masterDatasetKey, cancellationToken);

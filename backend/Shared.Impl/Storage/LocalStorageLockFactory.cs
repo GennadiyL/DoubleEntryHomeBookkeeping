@@ -6,7 +6,7 @@ namespace Shared.Impl.Storage;
 /// <summary>
 /// Provides exclusive object access within one application service provider.
 /// A singleton instance shares one semaphore per object name across all request scopes.
-/// Acquisition checks availability immediately without waiting for another owner.
+/// Named acquisitions wait on the same semaphore used by immediate attempts.
 /// Different object names can be acquired independently.
 /// Object names use ordinal comparison and must identify the same resource consistently.
 /// Semaphores remain cached for the lifetime of the application provider.
@@ -19,9 +19,21 @@ internal sealed class LocalStorageLockFactory : IStorageLockFactory
 
 	public async Task<IStorageLock?> TryAcquire(string objectName, CancellationToken cancellationToken = default)
 	{
+		SemaphoreSlim semaphore = GetSemaphore(objectName, cancellationToken);
+		return await semaphore.WaitAsync(0, cancellationToken) ? new LocalStorageLock(semaphore) : null;
+	}
+
+	public async Task<IStorageLock> AcquireNamed(string objectName, CancellationToken cancellationToken = default)
+	{
+		SemaphoreSlim semaphore = GetSemaphore(objectName, cancellationToken);
+		await semaphore.WaitAsync(cancellationToken);
+		return new LocalStorageLock(semaphore);
+	}
+
+	private SemaphoreSlim GetSemaphore(string objectName, CancellationToken cancellationToken)
+	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(objectName);
 		cancellationToken.ThrowIfCancellationRequested();
-		SemaphoreSlim semaphore = _locks.GetOrAdd(objectName, _ => new SemaphoreSlim(1, 1));
-		return await semaphore.WaitAsync(0, cancellationToken) ? new LocalStorageLock(semaphore) : null;
+		return _locks.GetOrAdd(objectName, _ => new SemaphoreSlim(1, 1));
 	}
 }

@@ -1,22 +1,19 @@
 using Business.Models.Entities.Administration;
 using DataAccess.Contracts;
-using Shared.Contracts.Storage;
 using MasterEntity = Business.Models.Entities.Administration.Master;
 
 namespace Master.Impl.Operations.MasterRegistry;
 
 internal interface IMasterRegistryOperation
 {
-	public string GetOwnerKey();
+	public Task<MasterAccess> AcquireOwner(CancellationToken token);
 
-	public Task<Owner?> FindOwner(CancellationToken token);
-
-	public Task<IStorageLock> Acquire(string key, CancellationToken token);
+	public Task<Owner?> FindOwner(MasterAccess access);
 
 	public Task<MasterEntity> Require(
 		string key,
 		string? originator,
-		CancellationToken token);
+		MasterAccess access);
 
 	public Task Contact(
 		MasterEntity row,
@@ -30,6 +27,6 @@ internal interface IMasterRegistryOperation
 
 	public Task Reclaim(
 		string key,
-		IStorageLock access,
+		MasterAccess access,
 		long? keep = null);
 }

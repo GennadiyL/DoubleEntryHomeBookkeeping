@@ -2,7 +2,6 @@ using Administration.DataAccess.Contracts;
 using Business.Models.Entities.Administration;
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Enums;
-using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using Exchange.Models.Databases;
@@ -41,28 +40,31 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 		_locks = locks;
 	}
 
-	public string GetOwnerKey()
+	public async Task<MasterAccess> AcquireOwner(CancellationToken token)
 	{
 		string ownerKey = _caller.GetOwnerKey();
-		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
-		return ownerKey;
+		MasterKeyHelper.Parse(ownerKey);
+		IStorageLock lease = await _locks.AcquireNamed($"locks/{ownerKey}.lock", token);
+		return new MasterAccess(
+			lease,
+			ownerKey,
+			token);
 	}
 
-	public Task<Owner?> FindOwner(CancellationToken token) => _admin.OwnerRepo.GetByOwnerKey(GetOwnerKey(), token);
-
-	public async Task<IStorageLock> Acquire(string key, CancellationToken token)
+	public Task<Owner?> FindOwner(MasterAccess access)
 	{
-		MasterKeyHelper.Parse(key);
-		return await _locks.TryAcquire(MasterStorageNames.MasterRelativePath(key), token) ?? throw new MasterBusyException();
+		access.Token.ThrowIfCancellationRequested();
+		return _admin.OwnerRepo.GetByOwnerKey(access.OwnerKey!, access.Token);
 	}
 
 	public async Task<MasterEntity> Require(
 		string key,
 		string? originator,
-		CancellationToken token)
+		MasterAccess access)
 	{
 		Guid id = MasterKeyHelper.Parse(key);
-		Owner owner = await FindOwner(token) ?? throw MasterKeyHelper.Unavailable();
+		CancellationToken token = access.Token;
+		Owner owner = await FindOwner(access) ?? throw MasterKeyHelper.Unavailable();
 		MasterEntity? row = await _admin.MasterRepo.GetById(
 			owner.Id,
 			id,
@@ -152,14 +154,16 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 
 	public async Task Reclaim(
 		string key,
-		IStorageLock access,
+		MasterAccess access,
 		long? keep = null)
 	{
+		CancellationToken token = access.OwnershipToken;
 		try
 		{
+			token.ThrowIfCancellationRequested();
 			IStorageProcessor processor = _processors.CreateProcessor();
 			string prefix = MasterStorageNames.Directory(key) + "/snapshot_";
-			foreach (string name in await processor.List(prefix + "*.db", access.CancellationToken))
+			foreach (string name in await processor.List(prefix + "*.db", token))
 			{
 				if (name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(".db", StringComparison.Ordinal) &&
 					long.TryParse(name[prefix.Length..^3], out long revision) && revision != keep)
@@ -167,15 +171,15 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 					await processor.Delete(
 						name,
 						null,
-						access.CancellationToken);
+						token);
 				}
 			}
 			if (keep is null)
 			{
 				await processor.Delete(
 					MasterStorageNames.MasterRelativePath(key),
-					access,
-					access.CancellationToken);
+					null,
+					token);
 			}
 		}
 		catch (Exception error)

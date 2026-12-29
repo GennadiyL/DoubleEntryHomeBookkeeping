@@ -4,17 +4,17 @@ using Business.Models.Entities.Administration;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Enums;
-using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
 using Exchange.Models.Databases;
 using Master.Impl.Utils;
 using Master.Contracts.Services;
+using Master.Impl.Operations.MasterPublication;
 using Master.Impl.Operations.MasterRegistry;
 using Master.Impl.Operations.MasterStorage;
+using Microsoft.Extensions.DependencyInjection;
 using Shared.Contracts;
-using Shared.Contracts.Storage;
 using MasterEntity = Business.Models.Entities.Administration.Master;
 
 namespace Master.Impl.Services;
@@ -26,43 +26,50 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 	private readonly IAdministrationUnitOfWork _admin;
 	private readonly IMasterRegistryOperation _registry;
 	private readonly IUnitOfWorkFactory _factory;
-	private readonly IResetSynchronizationCommand _reset;
-	private readonly IValidateCandidateCommand _validator;
+	private readonly IMasterPublicationOperation _publication;
 	private readonly ICreateSnapshotCommand _backup;
 	private readonly IMasterStorageOperation _storage;
+	private readonly IServiceScopeFactory _scopes;
 
 	public MasterAdministrationService(
 		ISharedContext shared,
 		IAdministrationUnitOfWork admin,
 		IMasterRegistryOperation registry,
 		IUnitOfWorkFactory factory,
-		IResetSynchronizationCommand reset,
-		IValidateCandidateCommand validator,
+		IMasterPublicationOperation publication,
 		ICreateSnapshotCommand backup,
-		IMasterStorageOperation storage)
+		IMasterStorageOperation storage,
+		IServiceScopeFactory scopes)
 	{
 		_shared = shared;
 		_admin = admin;
 		_registry = registry;
 		_factory = factory;
-		_reset = reset;
-		_validator = validator;
+		_publication = publication;
 		_backup = backup;
 		_storage = storage;
+		_scopes = scopes;
 	}
 
 	private DateTime Now => _shared.DateTimeService.UtcNow;
 
 	public async Task<IReadOnlyList<MasterPublicInfo>> ListMasters(CancellationToken cancellationToken = default)
 	{
-		Owner? owner = await _registry.FindOwner(cancellationToken);
+		await using MasterAccess access = await _registry.AcquireOwner(cancellationToken);
+		Owner? owner = await _registry.FindOwner(access);
 		if (owner is null)
 		{
 			return [];
 		}
-		await Expire(owner.Id, cancellationToken);
-		IReadOnlyList<MasterEntity> pending = await _admin.MasterRepo.GetByOwner(owner.Id, MasterState.Created, cancellationToken);
-		IReadOnlyList<MasterEntity> active = await _admin.MasterRepo.GetByOwner(owner.Id, MasterState.Active, cancellationToken);
+		await Expire(owner.Id, access);
+		IReadOnlyList<MasterEntity> pending = await _admin.MasterRepo.GetByOwner(
+			owner.Id,
+			MasterState.Created,
+			access.Token);
+		IReadOnlyList<MasterEntity> active = await _admin.MasterRepo.GetByOwner(
+			owner.Id,
+			MasterState.Active,
+			access.Token);
 		return active.Concat(pending).DistinctBy(row => row.Id).Select(row => new MasterPublicInfo
 		{
 			MasterDatasetKey = row.Id.ToString(),
@@ -70,27 +77,51 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 		}).ToList();
 	}
 
-	private async Task Expire(Guid owner, CancellationToken token)
+	private async Task Expire(Guid owner, MasterAccess access)
 	{
 		DateTime cutoff = Now.AddDays(-3);
-		foreach (MasterEntity row in await _admin.MasterRepo.GetByOwner(owner, MasterState.Created, token))
+		foreach (MasterEntity row in await _admin.MasterRepo.GetByOwner(
+			owner,
+			MasterState.Created,
+			access.Token))
 		{
-			if (row.LastOriginatorContact <= cutoff)
+			if (row.LastOriginatorContact <= cutoff &&
+				await _admin.MasterRepo.DeleteIfCreated(
+					owner,
+					row.Id,
+					cutoff,
+					access.Token))
 			{
-				string key = row.Id.ToString();
-				try
-				{
-					await using IStorageLock access = await _registry.Acquire(key, token);
-					if (await _admin.MasterRepo.DeleteIfCreated(owner, row.Id, cutoff, token))
-					{
-						await _registry.Reclaim(key, access);
-					}
-				}
-				catch (MasterBusyException)
-				{
-					// The next owner request will re-evaluate this publication.
-				}
+				await _registry.Reclaim(row.Id.ToString(), access);
 			}
+		}
+	}
+
+	private async Task<Owner> GetOrCreateOwner(MasterAccess access)
+	{
+		Owner? existing = await _registry.FindOwner(access);
+		if (existing is not null)
+		{
+			return existing;
+		}
+
+		Owner owner = new() { Id = Guid.NewGuid(), OwnerKey = access.OwnerKey! };
+		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
+		IAdministrationUnitOfWork insert = scope.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
+		insert.OwnerRepo.Add(owner);
+		try
+		{
+			await insert.SaveChanges(access.Token);
+			return owner;
+		}
+		catch (Exception error) when (error is not OperationCanceledException)
+		{
+			Owner? winner = await _registry.FindOwner(access);
+			if (winner is null)
+			{
+				throw;
+			}
+			return winner;
 		}
 	}
 
@@ -98,125 +129,13 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 	{
 		ArgumentNullException.ThrowIfNull(param);
 		MasterKeyHelper.Parse(param.LocalDatasetKey);
-		Owner? owner = await _registry.FindOwner(cancellationToken);
-		if (owner is null)
-		{
-			owner = new Owner { Id = Guid.NewGuid(), OwnerKey = _registry.GetOwnerKey() };
-			_admin.OwnerRepo.Add(owner);
-			await _admin.SaveChanges(cancellationToken);
-		}
-		await Expire(owner.Id, cancellationToken);
-		string key = Guid.NewGuid().ToString();
-		string directory = WorkingDirectory(key);
-		await using IStorageLock access = await _registry.Acquire(key, cancellationToken);
-		using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, access.CancellationToken);
-		CancellationToken token = linked.Token;
-		try
-		{
-			_shared.DirectoryService.CreateDirectory(directory);
-			string path = Path.Combine(directory, StorageValues.MasterFileName);
-			await using (FileStream destination = _shared.FileService.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-			{
-				await param.Snapshot.CopyToAsync(destination, token);
-			}
-			IMasterUnitOfWork unit = _factory.CreateMaster(key);
-			await _validator.Validate(unit, token);
-			LocalConfig local = (await unit.LocalConfigRepo.GetAll(token)).Single();
-			SystemConfig system = (await unit.SystemConfigRepo.GetAll(token)).Single();
-			if (local.LocalDatasetKey != param.LocalDatasetKey || system.OwnerKey is not null ||
-				system.MasterDatasetKey is not null || local.LastLocalEdit == default)
-			{
-				throw new InvalidDataException("A standalone snapshot of the originating Local is required.");
-			}
-			MasterEntity row = new MasterEntity
-			{
-				Id = Guid.Parse(key), OwnerId = owner.Id, OriginatorKey = local.LocalDatasetKey,
-				State = MasterState.New, LastOriginatorEdit = local.LastLocalEdit
-			};
-			await Reconcile(row, token);
-			MasterEntity? old = (await _admin.MasterRepo.GetByOriginator(owner.Id, row.OriginatorKey, MasterState.Created, token)).SingleOrDefault();
-			if (old is not null && old.LastOriginatorEdit >= row.LastOriginatorEdit)
-			{
-				if (old.LastOriginatorEdit > row.LastOriginatorEdit)
-				{
-					throw new MasterOperationException(MasterFailure.StaleCreation, "A newer publication exists.");
-				}
-				string previous = old.Id.ToString();
-				await using IStorageLock lease = await _registry.Acquire(previous, token);
-				MasterEntity previousMaster = await _registry.Require(
-					previous,
-					row.OriginatorKey,
-					token);
-				await _registry.Contact(
-					previousMaster,
-					false,
-					token);
-				return previous;
-			}
-			_admin.MasterRepo.Add(row);
-			await _admin.SaveChanges(token);
-			try
-			{
-				await _reset.Reset(unit, token);
-				system.OwnerKey = _registry.GetOwnerKey();
-				system.MasterDatasetKey = key;
-				system.CurrentRevision = 0;
-				unit.SystemConfigRepo.Update(system);
-				unit.LocalRegistrationRepo.Add(Registration(local.LocalDatasetKey));
-				await unit.SaveChanges(token);
-				await _backup.CreateSnapshot(key, token);
-				await _storage.PublishNew(key, Path.Combine(directory, MasterStorageNames.SnapshotFile(0)), access, token);
-				await Publish(row, old, token);
-				return key;
-			}
-			catch
-			{
-				if (await _admin.MasterRepo.DeleteIfNew(owner.Id, row.Id, CancellationToken.None))
-				{
-					await _registry.Reclaim(key, access);
-				}
-				throw;
-			}
-		}
-		finally
-		{
-			await _factory.CloseMaster(key);
-			_storage.Close(directory);
-		}
-	}
-
-	private async Task Reconcile(MasterEntity row, CancellationToken token)
-	{
-		foreach (MasterEntity attempt in await _admin.MasterRepo.GetByOriginator(row.OwnerId, row.OriginatorKey, MasterState.New, token))
-		{
-			string key = attempt.Id.ToString();
-			await using IStorageLock lease = await _registry.Acquire(key, token);
-			if (await _admin.MasterRepo.DeleteIfNew(row.OwnerId, attempt.Id, token))
-			{
-				await _registry.Reclaim(key, lease);
-			}
-		}
-	}
-
-	private async Task Publish(MasterEntity row, MasterEntity? old, CancellationToken token)
-	{
-		await using IStorageLock? previous = old is null ? null : await _registry.Acquire(old.Id.ToString(), token);
-		await using (IUnitOfWorkTransaction transaction = await _admin.BeginTransaction(token))
-		{
-			if (old is not null && !await _admin.MasterRepo.DeleteIfCreated(row.OwnerId, old.Id, null, token))
-			{
-				throw MasterKeyHelper.Unavailable();
-			}
-			if (!await _admin.MasterRepo.Publish(row.OwnerId, row.Id, Now, token))
-			{
-				throw MasterKeyHelper.Unavailable();
-			}
-			await _admin.CommitTransaction(transaction, token);
-		}
-		if (old is not null)
-		{
-			await _registry.Reclaim(old.Id.ToString(), previous!);
-		}
+		await using MasterAccess access = await _registry.AcquireOwner(cancellationToken);
+		Owner owner = await GetOrCreateOwner(access);
+		await Expire(owner.Id, access);
+		return await _publication.Run(
+			owner,
+			param,
+			access);
 	}
 
 	private string WorkingDirectory(string key) =>
@@ -231,21 +150,30 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 	public Task UnregisterLocal(string masterDatasetKey, string localDatasetKey, CancellationToken cancellationToken = default) =>
 		ChangeRegistration(masterDatasetKey, localDatasetKey, false, cancellationToken);
 
-	private async Task<long> ChangeRegistration(string key, string local, bool register, CancellationToken token)
+	private async Task<long> ChangeRegistration(
+		string key,
+		string local,
+		bool register,
+		CancellationToken cancellationToken)
 	{
 		MasterKeyHelper.Parse(local);
-		await using IStorageLock access = await _registry.Acquire(key, token);
+		await using MasterAccess access = await _registry.AcquireOwner(cancellationToken);
+		CancellationToken token = access.Token;
 		await _registry.Require(
 			key,
 			register ? null : local,
-			token);
+			access);
 		string directory = WorkingDirectory(key);
 		try
 		{
-			await _storage.DownloadMaster(key, Path.Combine(directory, StorageValues.MasterFileName), access, token);
+			await _storage.DownloadMaster(
+				key,
+				Path.Combine(directory, StorageValues.MasterFileName),
+				null,
+				token);
 			IMasterUnitOfWork unit = _factory.CreateMaster(key);
 			SystemConfig system = (await unit.SystemConfigRepo.GetAll(token)).Single();
-			if (system.OwnerKey != _registry.GetOwnerKey() || system.MasterDatasetKey != key)
+			if (system.OwnerKey != access.OwnerKey || system.MasterDatasetKey != key)
 			{
 				throw MasterKeyHelper.Unavailable();
 			}
@@ -268,7 +196,11 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 				null,
 				token);
 			await _backup.CreateSnapshot(key, token);
-			await _storage.UploadMaster(key, Path.Combine(directory, MasterStorageNames.SnapshotFile(system.CurrentRevision)), access, token);
+			await _storage.UploadMaster(
+				key,
+				Path.Combine(directory, MasterStorageNames.SnapshotFile(system.CurrentRevision)),
+				null,
+				token);
 			return system.CurrentRevision;
 		}
 		finally
@@ -280,26 +212,38 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 
 	public async Task DeleteMaster(string masterDatasetKey, CancellationToken cancellationToken = default)
 	{
-		await using IStorageLock lease = await _registry.Acquire(masterDatasetKey, cancellationToken);
-		Owner owner = await _registry.FindOwner(cancellationToken) ?? throw MasterKeyHelper.Unavailable();
+		await using MasterAccess access = await _registry.AcquireOwner(cancellationToken);
+		Owner owner = await _registry.FindOwner(access) ?? throw MasterKeyHelper.Unavailable();
 		Guid id = MasterKeyHelper.Parse(masterDatasetKey);
-		if (!await _admin.DeletedMasterRepo.Exists(
+		if (await _admin.DeletedMasterRepo.Exists(
 			owner.Id,
 			id,
-			cancellationToken))
+			access.Token))
 		{
-			await using IUnitOfWorkTransaction transaction = await _admin.BeginTransaction(cancellationToken);
+			await _registry.Reclaim(masterDatasetKey, access);
+			return;
+		}
+		MasterEntity? row = await _admin.MasterRepo.GetById(
+			owner.Id,
+			id,
+			access.Token);
+		if (row is null || row.State == MasterState.New)
+		{
+			throw MasterKeyHelper.Unavailable();
+		}
+		await using (IUnitOfWorkTransaction transaction = await _admin.BeginTransaction(access.Token))
+		{
 			if (!await _admin.MasterRepo.Delete(
 				owner.Id,
 				id,
-				cancellationToken))
+				access.Token))
 			{
 				throw MasterKeyHelper.Unavailable();
 			}
 			_admin.DeletedMasterRepo.Add(new DeletedMaster { Id = id, OwnerId = owner.Id });
-			await _admin.SaveChanges(cancellationToken);
-			await _admin.CommitTransaction(transaction, cancellationToken);
+			await _admin.SaveChanges(access.Token);
+			await _admin.CommitTransaction(transaction, access.Token);
 		}
-		await _registry.Reclaim(masterDatasetKey, lease);
+		await _registry.Reclaim(masterDatasetKey, access);
 	}
 }
