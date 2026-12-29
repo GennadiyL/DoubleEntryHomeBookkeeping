@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Adapter.WinUi.Authentication;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -42,7 +43,7 @@ internal sealed class MasterTokenValidator
 		};
 		TokenValidationResult result = await new JsonWebTokenHandler().ValidateTokenAsync(accessToken, validation);
 		Assert.That(result.IsValid, Is.True, "Master access token validation failed.");
-		var identity = result.ClaimsIdentity;
+		ClaimsIdentity identity = result.ClaimsIdentity;
 		Assert.That(identity.FindFirst("tid")?.Value == _settings.TenantId, Is.True, "Unexpected tenant.");
 		Assert.That(identity.FindFirst("azp")?.Value == _settings.ClientId, Is.True, "Unexpected client.");
 		Assert.That(identity.FindFirst("ver")?.Value, Is.EqualTo("2.0"));

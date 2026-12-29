@@ -68,7 +68,13 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 	public async Task PublishNew(string key, string sourceFilePath, IStorageLock access, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		string root = _configuration?["fileStorage:Root"] ?? throw new InvalidOperationException("Missing fileStorage:Root.");
+		if (_configuration?["fileStorage:Root"] is not string root)
+		{
+			await using FileStream upload = OpenSource(sourceFilePath);
+			await _storageProcessorFactory.CreateProcessor().Write(
+				MasterStorageNames.MasterRelativePath(key), upload, false, access, cancellationToken);
+			return;
+		}
 		string directory = Path.Combine(Path.GetFullPath(root, AppContext.BaseDirectory), MasterStorageNames.Directory(key));
 		if (_sharedContext.DirectoryService.Exists(directory))
 		{

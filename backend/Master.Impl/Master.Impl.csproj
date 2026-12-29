@@ -6,6 +6,7 @@
     </PropertyGroup>
     <ItemGroup>
         <None Update="Assets\dehb-template.db" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <ProjectReference Include="..\Administration.DataAccess.Contracts\Administration.DataAccess.Contracts.csproj" />
         <ProjectReference Include="..\Business.Contracts\Business.Contracts.csproj" />
         <ProjectReference Include="..\Master.Contracts\Master.Contracts.csproj" />
         <ProjectReference Include="..\DataAccess.Contracts\DataAccess.Contracts.csproj" />

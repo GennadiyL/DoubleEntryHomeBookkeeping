@@ -17,8 +17,12 @@ namespace Synchronization.Impl.Operations.Download;
 /// </summary>
 internal interface IDownloadOperation
 {
-	public Task<long> RunInitial(DownloadRequest command, Func<CancellationToken, Task<StartupState>> check,
-		IProgress<SetupStage>? progress, CancellationToken cancellationToken);
+	[Obsolete("Use ILocalSetupService.CreateLocal or ConnectLocal in the Databases namespace.")]
+	public Task<long> RunInitial(
+		DownloadRequest command,
+		Func<CancellationToken, Task<StartupState>> check,
+		IProgress<SetupStage>? progress,
+		CancellationToken cancellationToken);
 
 	public Task<long> Run(DownloadRequest command, SyncContainer pending, IProgress<SynchronizationStage>? progress, CancellationToken cancellationToken = default);
 }

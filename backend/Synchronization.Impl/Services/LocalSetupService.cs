@@ -1,165 +1,416 @@
+using Business.Contracts.Services;
+using Business.Contracts.Services.Currencies;
 using Business.Models.Constants;
+using Business.Models.Entities;
 using Business.Models.Entities.Config;
-using Business.Models.Exceptions;
+using Business.Models.Entities.Synchronizations;
 using DataAccess.Contracts;
-using Exchange.Models.Setups;
-using Microsoft.Extensions.Configuration;
+using DataAccess.Contracts.Commands;
+using DataAccess.Core.Entities;
+using Exchange.Models.Databases;
+using Exchange.Models.Synchronizations;
+using Microsoft.Extensions.DependencyInjection;
 using Shared.Contracts;
-using Synchronization.Contracts.Adapters;
+using Synchronization.Contracts.Adapters.Databases;
 using Synchronization.Contracts.Adapters.Master;
-using Synchronization.Contracts.Services;
-using Synchronization.Contracts.Services.Setups;
-using Synchronization.Impl.Operations.Download;
+using Synchronization.Contracts.Services.Databases;
+using SetupStage = Synchronization.Contracts.Services.Setups.SetupStage;
+using Synchronization.Impl.Operations.LocalDataset;
 
 namespace Synchronization.Impl.Services;
 
-/// <summary>
-/// Checks one installation and coordinates its initial download.
-/// A missing file and a damaged configuration allow Setup.
-/// Access failures and unsupported schemas preserve the existing database.
-/// The caller supplies one Local identity throughout a Setup session.
-/// The Master identity is generated separately for every creation.
-/// Installation is followed by acknowledgement of the downloaded revision.
-/// Rechecking startup after a failure distinguishes installation from recovery.
-/// </summary>
-internal sealed class LocalSetupService(
-	IUnitOfWorkFactory factory,
-	IMasterAdapter master,
-	IDownloadOperation download,
-	ISharedContext shared,
-	IConfiguration configuration) : ILocalSetupService
+/// <summary>Manages installed Locals, retaining the original database until a validated replacement is ready.</summary>
+internal sealed class LocalSetupService : ILocalSetupService
 {
-	private readonly string _directory = Path.GetFullPath(configuration[StorageValues.LocalDirectoryConfigurationKey]
-		?? throw new InvalidOperationException("DataAccess:LocalDirectory is required."));
+	private readonly IUnitOfWorkFactory _factory;
+	private readonly IDatabaseFiles _files;
+	private readonly ILocalSettings _settings;
+	private readonly ICreateBackupCommand _backup;
+	private readonly IInstallCandidateCommand _install;
+	private readonly ISharedContext _shared;
+	private readonly ICurrencyCatalogService _catalog;
+	private readonly IValidateCandidateCommand _validator;
+	private readonly IPrepareCandidateCommand _prepare;
+	private readonly ICleanDataFilesCommand _clean;
+	private readonly SynchronizationGate _gate;
+	private readonly IServiceScopeFactory _scopes;
+	private readonly ILocalDatasetOperation _localDataset;
+	private readonly IMasterAdapter? _masterAdapter;
 
-	public async Task<StartupState> GetStartupState(CancellationToken cancellationToken = default)
+	public LocalSetupService(
+		IUnitOfWorkFactory factory,
+		IDatabaseFiles files,
+		ILocalSettings settings,
+		ICreateBackupCommand backup,
+		IInstallCandidateCommand install,
+		ISharedContext shared,
+		ICurrencyCatalogService catalog,
+		IValidateCandidateCommand validator,
+		IPrepareCandidateCommand prepare,
+		ICleanDataFilesCommand clean,
+		SynchronizationGate gate,
+		IServiceScopeFactory scopes,
+		ILocalDatasetOperation localDataset,
+		IMasterAdapter? masterAdapter = null)
+	{
+		_factory = factory;
+		_files = files;
+		_settings = settings;
+		_backup = backup;
+		_install = install;
+		_shared = shared;
+		_catalog = catalog;
+		_validator = validator;
+		_prepare = prepare;
+		_clean = clean;
+		_gate = gate;
+		_scopes = scopes;
+		_localDataset = localDataset;
+		_masterAdapter = masterAdapter;
+	}
+
+	private IMasterAdapter Remote => _masterAdapter ?? throw new InvalidOperationException("The Master adapter is unavailable.");
+
+	public async Task<LocalInfo?> GetCurrentLocal(CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		string path = Path.Combine(_directory, StorageValues.LocalFileName);
-		try
-		{
-			await using FileStream file = shared.FileService.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-			if (file.Length < 100)
-			{
-				return StartupState.LocalCorrupted;
-			}
-		}
-		catch (FileNotFoundException)
-		{
-			return StartupState.LocalMissing;
-		}
-		catch (DirectoryNotFoundException)
-		{
-			return StartupState.LocalMissing;
-		}
+		string? key = _settings.GetCurrentKey();
+		return key is null ? null : await Inspect(key, cancellationToken);
+	}
 
+	public async Task<IReadOnlyList<LocalInfo>> GetLocals(CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		List<LocalInfo> result = [];
+		foreach (string key in _files.GetLocalKeys())
+		{
+			if (await Inspect(key, cancellationToken) is LocalInfo info)
+			{
+				result.Add(info);
+			}
+		}
+		return result.OrderBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+	}
+
+	private async Task<LocalInfo?> Inspect(string key, CancellationToken token)
+	{
+		if (!_shared.FileService.Exists(_files.GetLocalPath(key)))
+		{
+			return null;
+		}
 		try
 		{
-			ILocalUnitOfWork unit = factory.CreateLocal();
-			int version = await unit.GetSchemaVersion(cancellationToken);
-			if (version != StorageValues.SchemaVersion)
+			ILocalUnitOfWork unit = _factory.CreateLocal(key);
+			if (await unit.GetSchemaVersion(token) != StorageValues.SchemaVersion)
 			{
-				throw new IncompatibleSchemaException(StorageValues.SchemaVersion, version);
+				return null;
 			}
-			ICollection<SystemConfig> system = await unit.SystemConfigRepo.GetAll(cancellationToken);
-			ICollection<LocalConfig> local = await unit.LocalConfigRepo.GetAll(cancellationToken);
-			if (system.Count != 1 || local.Count != 1)
+			ICollection<LocalConfig> locals = await unit.LocalConfigRepo.GetAll(token);
+			ICollection<SystemConfig> systems = await unit.SystemConfigRepo.GetAll(token);
+			if (locals.Count != 1 || systems.Count != 1)
 			{
-				return StartupState.LocalCorrupted;
+				return null;
 			}
-			SystemConfig config = system.Single();
-			bool validMaster = config.MasterDatasetKey is null
-				? config.OwnerKey is null
-				: !string.IsNullOrWhiteSpace(config.MasterDatasetKey);
-			return validMaster && (config.OwnerKey is null || !string.IsNullOrWhiteSpace(config.OwnerKey)) &&
-				!string.IsNullOrWhiteSpace(local.Single().LocalDatasetKey)
-				? StartupState.LocalAvailable : StartupState.LocalCorrupted;
+			LocalConfig local = locals.Single();
+			SystemConfig system = systems.Single();
+			if (local.LocalDatasetKey != key || string.IsNullOrWhiteSpace(local.DisplayName) ||
+				(system.MasterDatasetKey is null) != (system.OwnerKey is null) ||
+				(system.OwnerKey is not null &&
+				 (string.IsNullOrWhiteSpace(system.OwnerKey) || string.IsNullOrWhiteSpace(system.MasterDatasetKey))))
+			{
+				return null;
+			}
+			return new LocalInfo
+			{
+				LocalDatasetKey = key, DisplayName = local.DisplayName,
+				OwnerKey = system.OwnerKey, MasterDatasetKey = system.MasterDatasetKey
+			};
 		}
-		catch (Exception error) when (error is InvalidDataException or FormatException or InvalidCastException)
+		catch (InvalidDataException)
 		{
-			return StartupState.LocalCorrupted;
+			return null;
 		}
 		finally
 		{
-			await factory.CloseLocal();
+			await _factory.CloseLocal(key);
 		}
 	}
 
-	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken = default) =>
-		master.GetMasters(cancellationToken);
-
-	public Task Create(CreateLocalParam param, CancellationToken cancellationToken = default) =>
-		CreateCore(param, null, cancellationToken);
-
-	public Task Create(CreateLocalParam param, IProgress<SetupStage> progress, CancellationToken cancellationToken = default) =>
-		CreateCore(param, progress, cancellationToken);
-
-	private async Task CreateCore(CreateLocalParam param, IProgress<SetupStage>? progress, CancellationToken token)
+	public async Task OpenLocal(string localDatasetKey, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(param);
-		if (param.BaseCurrencyId == Guid.Empty || string.IsNullOrWhiteSpace(param.LocalDatasetKey) ||
-			param.AmountPrecision is < 0 or > 4 || param.RatePrecision is < 0 or > 4)
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		if (await Inspect(localDatasetKey, cancellationToken) is null)
 		{
-			throw new ArgumentException("Supply valid currency, Local identity and precisions.", nameof(param));
+			throw new InvalidDataException("The selected Local is unavailable.");
 		}
-		await CheckSetup(token);
-		string masterId = Guid.NewGuid().ToString("D");
-		progress?.Report(SetupStage.CreatingMaster);
-		await master.CreateMaster(new CreateMasterParam
-		{
-			MasterId = masterId, BaseCurrencyId = param.BaseCurrencyId,
-			AmountPrecision = param.AmountPrecision, RatePrecision = param.RatePrecision
-		}, token);
-		await Install(masterId, param.LocalDatasetKey, progress, token);
+		cancellationToken.ThrowIfCancellationRequested();
+		_settings.SetCurrentKey(localDatasetKey);
 	}
 
-	public Task Connect(string masterId, string localDatasetKey, CancellationToken cancellationToken = default) =>
-		ConnectCore(masterId, localDatasetKey, null, cancellationToken);
-
-	public Task Connect(string masterId, string localDatasetKey, IProgress<SetupStage> progress,
-		CancellationToken cancellationToken = default) =>
-		ConnectCore(masterId, localDatasetKey, progress, cancellationToken);
-
-	private async Task ConnectCore(string masterId, string localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
+	private LocalConfig Configuration(string key, string name, IReadOnlyList<LocalInfo> locals)
 	{
-		if (string.IsNullOrWhiteSpace(masterId) || string.IsNullOrWhiteSpace(localDatasetKey))
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		name = name.Trim();
+		if (locals.Any(row => string.Equals(row.DisplayName.Trim(), name, StringComparison.OrdinalIgnoreCase)))
 		{
-			throw new ArgumentException("Master and Local identities are required.");
+			throw new InvalidOperationException("A Local with this name already exists.");
 		}
-		await CheckSetup(token);
-		await Install(masterId, localDatasetKey, progress, token);
-	}
-
-	private async Task<StartupState> CheckSetup(CancellationToken token)
-	{
-		StartupState state = await GetStartupState(token);
-		if (state == StartupState.LocalAvailable)
+		return new LocalConfig
 		{
-			throw new InvalidOperationException("This installation already has a Local database.");
-		}
-		return state;
-	}
-
-	private async Task Install(string masterId, string localDatasetKey, IProgress<SetupStage>? progress, CancellationToken token)
-	{
-		token.ThrowIfCancellationRequested();
-		progress?.Report(SetupStage.RegisteringLocal);
-		long minimum = await master.RegisterLocal(masterId, localDatasetKey, token);
-		token.ThrowIfCancellationRequested();
-		shared.DirectoryService.CreateDirectory(_directory);
-		DownloadRequest request = new()
-		{
-			MasterDatasetKey = masterId, LocalDatasetKey = localDatasetKey, MinimumRevision = minimum
+			Id = Guid.NewGuid(), LocalDatasetKey = key, DisplayName = name, LastLocalEdit = _shared.DateTimeService.UtcNow
 		};
-		long installed = await download.RunInitial(request, CheckSetup, progress, token);
-		progress?.Report(SetupStage.Acknowledging);
-		AcknowledgeResponse receipt = await master.Acknowledge(new AcknowledgeRequest
+	}
+
+	public async Task<string> CreateLocal(CreateLocalParam param, CancellationToken cancellationToken = default)
+	{
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		if (param.AmountPrecision is < 0 or > 4 || param.RatePrecision is < 0 or > 4)
 		{
-			MasterDatasetKey = request.MasterDatasetKey, LocalDatasetKey = request.LocalDatasetKey, InstalledRevision = installed
-		}, CancellationToken.None);
-		if (!receipt.IsSuccess)
-		{
-			throw new InvalidOperationException("The installed Local database was not acknowledged.");
+			throw new ArgumentOutOfRangeException(nameof(param));
 		}
+		string key = Guid.NewGuid().ToString();
+		LocalConfig local = Configuration(key, param.DisplayName, await GetLocals(cancellationToken));
+		CurrencyProfile profile = await _catalog.GetById(param.BaseCurrencyId, cancellationToken);
+		string path = _files.GetCandidatePath(key);
+		_shared.DirectoryService.CreateDirectory(Path.GetDirectoryName(path)!);
+		try
+		{
+			_shared.FileService.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "dehb-template.db"), path);
+			ICandidateUnitOfWork candidate = _factory.CreateCandidate(key);
+			await _validator.Validate(candidate, cancellationToken);
+			candidate.LocalConfigRepo.Add(local);
+			await Initialize(candidate, param, profile, cancellationToken);
+			await _install.InstallNewLocal(key, cancellationToken);
+			return key;
+		}
+		finally
+		{
+			await _factory.CloseCandidate(key);
+			_clean.CleanAll(path);
+		}
+	}
+
+	public async Task<IReadOnlyList<MasterInfo>> GetMasters(string ownerKey, CancellationToken cancellationToken = default)
+	{
+		IReadOnlyList<MasterPublicInfo> masters = await Remote.ListMasters(ownerKey, cancellationToken);
+		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
+		return masters.Select(master => new MasterInfo
+		{
+			Master = master,
+			MatchingLocal = locals.SingleOrDefault(
+				row => row.OwnerKey == ownerKey && row.MasterDatasetKey == master.MasterDatasetKey)
+		}).ToList();
+	}
+
+	public async Task CreateMaster(
+		string localDatasetKey,
+		string ownerKey,
+		IProgress<SetupStage>? progress = null,
+		CancellationToken cancellationToken = default)
+	{
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
+		LocalInfo? info = await Inspect(localDatasetKey, cancellationToken);
+		if (info is null || info.MasterDatasetKey is not null)
+		{
+			throw new InvalidOperationException("A standalone Local is required.");
+		}
+		LocalConfig local;
+		Stream snapshot;
+		ILocalUnitOfWork unit = _factory.CreateLocal(localDatasetKey);
+		try
+		{
+			local = (await unit.LocalConfigRepo.GetAll(cancellationToken)).Single();
+			snapshot = await _backup.CreateBackup(unit, cancellationToken);
+		}
+		finally
+		{
+			await _factory.CloseLocal(localDatasetKey);
+		}
+		await using (snapshot)
+		{
+			progress?.Report(SetupStage.CreatingMaster);
+			string master = await Remote.CreateMaster(ownerKey, new CreateMasterParam
+			{
+				LocalDatasetKey = localDatasetKey, Snapshot = snapshot
+			}, cancellationToken);
+			await Bootstrap(ownerKey, master, local, 0, true, progress, cancellationToken);
+		}
+	}
+
+	public async Task<string> ConnectLocal(
+		string ownerKey,
+		string masterDatasetKey,
+		string localName,
+		IProgress<SetupStage>? progress = null,
+		CancellationToken cancellationToken = default)
+	{
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
+		LocalInfo? existing = locals.SingleOrDefault(row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
+		if (existing is not null)
+		{
+			return existing.LocalDatasetKey;
+		}
+		string key = Guid.NewGuid().ToString();
+		LocalConfig local = Configuration(key, localName, locals);
+		progress?.Report(SetupStage.RegisteringLocal);
+		long revision = await Remote.RegisterLocal(ownerKey, masterDatasetKey, key, cancellationToken);
+		await Bootstrap(ownerKey, masterDatasetKey, local, revision, false, progress, cancellationToken);
+		return key;
+	}
+
+	private async Task Bootstrap(
+		string owner,
+		string master,
+		LocalConfig local,
+		long minimum,
+		bool replace,
+		IProgress<SetupStage>? progress,
+		CancellationToken token)
+	{
+		string key = local.LocalDatasetKey;
+		string path = _files.GetCandidatePath(key);
+		progress?.Report(SetupStage.Downloading);
+		DownloadResponse response = await Remote.Download(owner, new DownloadRequest
+		{
+			MasterDatasetKey = master, LocalDatasetKey = key, MinimumRevision = minimum
+		}, token);
+		await using Stream content = response.Content;
+		_shared.DirectoryService.CreateDirectory(Path.GetDirectoryName(path)!);
+		_clean.CleanAll(path);
+		try
+		{
+			await using (FileStream destination = _shared.FileService.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+			{
+				await content.CopyToAsync(destination, token);
+			}
+			progress?.Report(SetupStage.PreparingLocal);
+			ICandidateUnitOfWork candidate = _factory.CreateCandidate(key);
+			await _validator.Validate(candidate, token);
+			SystemConfig system = (await candidate.SystemConfigRepo.GetAll(token)).Single();
+			if (system.OwnerKey != owner || system.MasterDatasetKey != master ||
+				system.CurrentRevision != response.Revision ||
+				response.Revision < minimum || (replace && response.Revision != 0))
+			{
+				throw new InvalidDataException("The downloaded publication does not match the request.");
+			}
+			SyncContainer baseline = new SyncContainer
+			{
+				FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = 1,
+				LocalDatasetKey = key, MasterDatasetKey = master, Revision = response.Revision
+			};
+			await using (IUnitOfWorkTransaction transaction = await candidate.BeginTransaction(token))
+			{
+				await _prepare.Prepare(
+					candidate,
+					local,
+					new LocalJson { Json = _shared.JsonService.Serialize(baseline) },
+					token);
+				await candidate.CommitTransaction(transaction, token);
+			}
+			progress?.Report(SetupStage.InstallingLocal);
+			if (replace)
+			{
+				await _install.InstallAfterPublication(
+					key,
+					local.LastLocalEdit,
+					token);
+			}
+			else
+			{
+				await _install.InstallNewLocal(key, token);
+			}
+		}
+		finally
+		{
+			await _factory.CloseCandidate(key);
+			_clean.CleanAll(path);
+		}
+		try
+		{
+			progress?.Report(SetupStage.Acknowledging);
+			await Remote.Acknowledge(owner, new AcknowledgeRequest
+			{
+				MasterDatasetKey = master, LocalDatasetKey = key, InstalledRevision = response.Revision
+			}, token);
+		}
+		catch (Exception error)
+		{
+			_shared.LogService.Error("Installation committed. Synchronize will retry acknowledgement.", error);
+		}
+	}
+
+	public async Task DeleteMaster(string ownerKey, string masterDatasetKey, CancellationToken cancellationToken = default)
+	{
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		LocalInfo? match = (await GetLocals(cancellationToken)).SingleOrDefault(
+			row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
+		await Remote.DeleteMaster(ownerKey, masterDatasetKey, cancellationToken);
+		if (match is not null)
+		{
+			await _localDataset.Detach(match.LocalDatasetKey, CancellationToken.None);
+		}
+	}
+
+	public async Task DisconnectLocal(string localDatasetKey, CancellationToken cancellationToken = default)
+	{
+		using IDisposable operation = await _gate.Enter(cancellationToken);
+		LocalInfo info = await Inspect(localDatasetKey, cancellationToken) ?? throw new InvalidDataException("Local unavailable.");
+		if (info.MasterDatasetKey is null)
+		{
+			return;
+		}
+		await _localDataset.Detach(localDatasetKey, cancellationToken);
+		_ = NotifyOnce(_scopes, info);
+	}
+
+	private static async Task NotifyOnce(IServiceScopeFactory scopes, LocalInfo former)
+	{
+		// The operation may outlive the caller. Never retain its adapter or cancellation token.
+		await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+		try
+		{
+			IMasterAdapter? remote = scope.ServiceProvider.GetService<IMasterAdapter>();
+			if (remote is not null)
+			{
+				await remote.UnregisterLocal(former.OwnerKey!, former.MasterDatasetKey!, former.LocalDatasetKey);
+			}
+		}
+		catch (Exception error)
+		{
+			scope.ServiceProvider.GetRequiredService<ISharedContext>().LogService.Error(
+				"Local disconnected. Registration will expire on the Master.", error);
+		}
+	}
+
+	private static async Task Initialize(
+		IAppUnitOfWork unit,
+		CreateLocalParam param,
+		CurrencyProfile profile,
+		CancellationToken token)
+	{
+		Currency currency = new()
+		{
+			Id = profile.Id, Name = profile.Code, Code = profile.Code, Symbol = profile.Symbol,
+			EnglishName = profile.EnglishName, IsFavorite = true, EditRevision = 0
+		};
+		unit.CurrencyRepo.Add(currency);
+		unit.CurrencyRateRepo.Add(new CurrencyRate
+		{
+			Id = EntitiesIds.InitialRateId, CurrencyId = profile.Id, Currency = currency,
+			Date = AppValues.InitialDate, Rate = 1m, EditRevision = 0
+		});
+		unit.AccountRepo.Add(new Account
+		{
+			Id = EntitiesIds.BalancingAccountId, GroupId = RootsIds.AccountGroupId, Name = "Rebalancing",
+			CurrencyId = profile.Id, Currency = currency, IsFavorite = true, EditRevision = 0
+		});
+		unit.SystemConfigRepo.Add(new SystemConfig
+		{
+			Id = Guid.NewGuid(), BaseCurrencyId = profile.Id,
+			AmountPrecision = param.AmountPrecision, RatePrecision = param.RatePrecision
+		});
+		await unit.SaveChanges(token);
 	}
 }

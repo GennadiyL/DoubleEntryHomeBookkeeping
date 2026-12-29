@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Collections.Specialized;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -65,7 +66,7 @@ internal sealed class LocalIdentityProvider : HttpMessageHandler, IMsalHttpClien
 			});
 		}
 		string body = await request.Content!.ReadAsStringAsync(cancellationToken);
-		var form = HttpUtility.ParseQueryString(body);
+		NameValueCollection form = HttpUtility.ParseQueryString(body);
 		if (form["grant_type"] != "refresh_token")
 		{
 			return Tokens(Owner);

@@ -1,6 +1,10 @@
+using Business.Models.Entities.Config;
+using DataAccess.EntityFramework.Utils;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
+using DataAccess.Core.Entities;
 using DataAccess.Core.EntityFramework.Contracts;
+using DataAccess.EntityFramework.SqLite.Utils;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Shared.Contracts;
@@ -20,68 +24,131 @@ namespace DataAccess.EntityFramework.SqLite.Commands;
 internal sealed class InstallCandidateCommand : IInstallCandidateCommand
 {
 	private readonly IUnitOfWorkFactory _factory;
-	private readonly IFileService _files;
+	private readonly IDatabaseFiles _paths;
+	private readonly ISharedContext _shared;
 
 	public InstallCandidateCommand(
 		IUnitOfWorkFactory factory,
-		IFileService files)
+		IDatabaseFiles paths,
+		ISharedContext shared)
 	{
 		_factory = factory;
-		_files = files;
+		_paths = paths;
+		_shared = shared;
 	}
 
-	public async Task Install(CancellationToken cancellationToken = default)
+	public async Task InstallAfterSynchronization(CancellationToken cancellationToken = default)
 	{
 		DatabaseFacade local = ((IEntityFrameworkUnitOfWork)_factory.CreateLocal()).Database;
-		DatabaseFacade candidate = ((IEntityFrameworkUnitOfWork)_factory.CreateCandidate()).Database;
 		string localPath = local.GetDbConnection().DataSource;
-		string candidatePath = candidate.GetDbConnection().DataSource;
-		await CompleteJournal(candidate, cancellationToken);
-		await CompleteJournal(local, cancellationToken);
-		await _factory.CloseCandidate();
+		string candidatePath = await CloseCandidate(null, cancellationToken);
+		await JournalSql.CompleteJournal(local, cancellationToken);
 		await _factory.CloseLocal();
-		cancellationToken.ThrowIfCancellationRequested();
-		_files.Replace(candidatePath, localPath, null!);
+		Replace(
+			candidatePath,
+			localPath,
+			cancellationToken);
 	}
 
+	[Obsolete("Use InstallNewLocal for a new Local or InstallAfterPublication for a standalone Local.")]
 	public async Task InstallInitial(bool replaceCorrupted)
 	{
-		DatabaseFacade candidate = ((IEntityFrameworkUnitOfWork)_factory.CreateCandidate()).Database;
-		string candidatePath = candidate.GetDbConnection().DataSource;
-		string localPath = Path.Combine(Path.GetDirectoryName(candidatePath)!, Business.Models.Constants.StorageValues.LocalFileName);
-		await CompleteJournal(candidate, CancellationToken.None);
-		await _factory.CloseCandidate();
+		string candidatePath = await CloseCandidate(null, CancellationToken.None);
+		string localPath = Path.Combine(Path.GetDirectoryName(candidatePath)!,
+			Business.Models.Constants.StorageValues.LocalFileName);
 		await _factory.CloseLocal();
-		if (!replaceCorrupted && _files.Exists(localPath))
+		if (!replaceCorrupted && _shared.FileService.Exists(localPath))
 		{
 			throw new IOException("A Local database already exists.");
 		}
 		foreach (string suffix in new[] { "-wal", "-shm", "-journal" })
 		{
-			_files.Delete(localPath + suffix);
+			_shared.FileService.Delete(localPath + suffix);
 		}
 		if (replaceCorrupted)
 		{
-			_files.Replace(candidatePath, localPath, null!);
+			Replace(
+				candidatePath,
+				localPath,
+				CancellationToken.None);
 		}
 		else
 		{
-			_files.Move(candidatePath, localPath);
+			_shared.FileService.Move(candidatePath, localPath);
 		}
 	}
 
-	private static async Task CompleteJournal(DatabaseFacade database, CancellationToken cancellationToken)
+	public async Task InstallNewLocal(string localDatasetKey, CancellationToken cancellationToken = default)
 	{
-		if (database.CurrentTransaction is not null)
+		string localPath = _paths.GetLocalPath(localDatasetKey);
+		string candidatePath = await CloseCandidate(localDatasetKey, cancellationToken);
+		cancellationToken.ThrowIfCancellationRequested();
+		_shared.FileService.Move(candidatePath, localPath);
+	}
+
+	public async Task InstallAfterPublication(
+		string localDatasetKey,
+		DateTime expectedEdit,
+		CancellationToken cancellationToken = default)
+	{
+		string localPath = _paths.GetLocalPath(localDatasetKey);
+		string candidatePath = await CloseCandidate(localDatasetKey, cancellationToken);
+		using IDisposable? write = LocalDatabaseLock.ProtectInstallation(_shared, localPath);
+		await _factory.CloseLocal(localDatasetKey);
+		ILocalUnitOfWork local = _factory.CreateLocal(localDatasetKey);
+		try
 		{
-			throw new InvalidOperationException("Candidate installation requires completed transactions.");
+			await JournalSql.CompleteJournal(((IEntityFrameworkUnitOfWork)local).Database, cancellationToken);
+			await using IUnitOfWorkTransaction transaction = await local.BeginTransaction(cancellationToken);
+			LocalConfig current = (await local.LocalConfigRepo.GetAll(cancellationToken)).Single();
+			SystemConfig system = (await local.SystemConfigRepo.GetAll(cancellationToken)).Single();
+			if (current.LocalDatasetKey != localDatasetKey ||
+				current.LastLocalEdit != expectedEdit ||
+				system.MasterDatasetKey is not null ||
+				system.OwnerKey is not null)
+			{
+				throw new InvalidOperationException("The Local changed during publication.");
+			}
+			await local.CommitTransaction(transaction, cancellationToken);
 		}
-		await database.OpenConnectionAsync(cancellationToken);
-		await using System.Data.Common.DbCommand command = database.GetDbConnection().CreateCommand();
-		command.CommandText = "PRAGMA journal_mode=DELETE;";
-		if (!string.Equals((string?)await command.ExecuteScalarAsync(cancellationToken), "delete", StringComparison.OrdinalIgnoreCase))
+		finally
 		{
-			throw new IOException("The database journal could not be completed before installation.");
+			await _factory.CloseLocal(localDatasetKey);
 		}
+		Replace(
+			candidatePath,
+			localPath,
+			cancellationToken);
+	}
+
+	private async Task<string> CloseCandidate(string? localDatasetKey, CancellationToken cancellationToken)
+	{
+		ICandidateUnitOfWork candidate = localDatasetKey is null
+			? _factory.CreateCandidate()
+			: _factory.CreateCandidate(localDatasetKey);
+		DatabaseFacade database = ((IEntityFrameworkUnitOfWork)candidate).Database;
+		string path = database.GetDbConnection().DataSource;
+		await JournalSql.CompleteJournal(database, cancellationToken);
+		if (localDatasetKey is null)
+		{
+			await _factory.CloseCandidate();
+		}
+		else
+		{
+			await _factory.CloseCandidate(localDatasetKey);
+		}
+		return path;
+	}
+
+	private void Replace(
+		string candidatePath,
+		string localPath,
+		CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		_shared.FileService.Replace(
+			candidatePath,
+			localPath,
+			null!);
 	}
 }

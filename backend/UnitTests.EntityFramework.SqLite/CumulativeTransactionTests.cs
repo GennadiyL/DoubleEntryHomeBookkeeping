@@ -203,6 +203,13 @@ public sealed class CumulativeTransactionTests
 	[Test]
 	public async Task Rebuild_UsesBinaryGuidAndPositionOrder_ExcludesDraftAndDeleted()
 	{
+		// Only a linked Local retains tombstones while waiting for synchronization.
+		SystemConfig system = (await _unitOfWork.SystemConfigRepo.GetAll()).Single();
+		system.OwnerKey = Guid.NewGuid().ToString();
+		system.MasterDatasetKey = Guid.NewGuid().ToString();
+		_unitOfWork.SystemConfigRepo.Update(system);
+		await _unitOfWork.SaveChanges();
+
 		Guid first = Guid.Parse("00000100-0000-0000-0000-000000000000");
 		Guid second = Guid.Parse("00000001-0000-0000-0000-000000000000");
 		Seed(first, _date, TransactionState.Confirmed, null, (_account, 10m), (_account, 5m), (_other, -15m));

@@ -26,7 +26,8 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 	{
 		Config.CurrentRevision = 7;
 		bool committed = false;
-		Unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => { committed = true; return Task.CompletedTask; });
+		Unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).
+			Returns(_ => { committed = true; return Task.CompletedTask; });
 		Snapshot.CreateSnapshot("master", Arg.Any<CancellationToken>()).Returns(_ =>
 		{
 			Assert.That(committed, Is.True);
@@ -38,7 +39,8 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 		Unit.LocalRegistrationRepo.Received(1).Update(Local);
 		await Unit.Received(1).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
 		await Snapshot.Received(1).CreateSnapshot("master", Arg.Any<CancellationToken>());
-		await Storage.Received(1).Write(Arg.Any<string>(), Arg.Any<Stream>(), true, Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>());
+		await Storage.Received(1).Write(
+			Arg.Any<string>(), Arg.Any<Stream>(), true, Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>());
 	}
 
 	[TestCase(3)]
@@ -47,7 +49,7 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 	{
 		Config.CurrentRevision = 7;
 		Local.SyncRevision = 5;
-		DateTime previous = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+		DateTime previous = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
 		Local.SyncDateTime = previous;
 		Assert.That((await Service.Acknowledge(Request(revision))).IsSuccess, Is.True);
 		Assert.That(Local.SyncRevision, Is.EqualTo(5));
@@ -97,14 +99,16 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 		await Locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
 	}
 
-	private static AcknowledgeRequest Request(long revision) => new() { MasterDatasetKey = "master", LocalDatasetKey = "local", InstalledRevision = revision };
+	private static AcknowledgeRequest Request(long revision) => new()
+		{ MasterDatasetKey = "master", LocalDatasetKey = "local", InstalledRevision = revision };
 
 	[TestCase("identity")]
 	[TestCase("registration")]
 	public async Task InvalidDatasetCannotBeAcknowledged(string invalid)
 	{
 		if (invalid == "identity") { Config.MasterDatasetKey = "other"; }
-		else { Unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).Returns((Business.Models.Entities.Synchronizations.LocalRegistration?)null); }
+		else { Unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).
+			Returns((Business.Models.Entities.Synchronizations.LocalRegistration?)null); }
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Service.Acknowledge(Request(0)));
 		await Unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
 		await Storage.DidNotReceiveWithAnyArgs().Write(default!, default!, default, default, default);

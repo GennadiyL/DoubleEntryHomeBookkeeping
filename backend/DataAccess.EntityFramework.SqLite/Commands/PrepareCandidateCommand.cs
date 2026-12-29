@@ -1,6 +1,7 @@
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
 using DataAccess.Contracts;
+using DataAccess.EntityFramework.Utils;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.EntityFramework.Contracts;
 using DataAccess.EntityFramework.SqLite.Utils;
@@ -25,36 +26,34 @@ internal sealed class PrepareCandidateCommand : IPrepareCandidateCommand
 
 	public PrepareCandidateCommand(IUnitOfWorkFactory factory) => _factory = factory;
 
+	[Obsolete("Use Prepare with an explicit candidate unit of work.")]
+	public Task Prepare(
+		LocalConfig configuration,
+		LocalJson pending,
+		CancellationToken cancellationToken = default) =>
+		Prepare(
+			_factory.CreateCandidate(),
+			configuration,
+			pending,
+			cancellationToken);
+
 	public async Task Prepare(
+		IAppUnitOfWork candidate,
 		LocalConfig configuration,
 		LocalJson pending,
 		CancellationToken cancellationToken = default)
 	{
-		ICandidateUnitOfWork candidate = _factory.CreateCandidate();
 		IEntityFrameworkUnitOfWork unit = (IEntityFrameworkUnitOfWork)candidate;
 		DbContext context = unit.Database.GetService<ICurrentDbContext>().Context;
 		if (unit.Database.CurrentTransaction is null)
 		{
 			throw new InvalidOperationException("Candidate preparation requires a transaction.");
 		}
-		await unit.Database.ExecuteSqlRawAsync("""
-			DELETE FROM "LocalRegistration";
-			DELETE FROM "Transaction" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Template" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Report" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Account" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "CurrencyRate" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Category" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Correspondent" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Project" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "AccountGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "TemplateGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "ReportGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "CategoryGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "CorrespondentGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "ProjectGroup" WHERE "DeleteRevision" IS NOT NULL;
-			DELETE FROM "Currency" WHERE "DeleteRevision" IS NOT NULL;
-			""", cancellationToken);
+		await unit.Database.ExecuteSqlRawAsync("DELETE FROM LocalRegistration;", cancellationToken);
+		await TrackingSql.Purge(
+			unit.Database,
+			long.MaxValue,
+			cancellationToken);
 		await context.Set<LocalConfig>().ExecuteDeleteAsync(cancellationToken);
 		await context.Set<LocalJson>().ExecuteDeleteAsync(cancellationToken);
 		candidate.LocalConfigRepo.Add(configuration);

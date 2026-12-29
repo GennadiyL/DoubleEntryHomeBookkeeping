@@ -1,3 +1,4 @@
+using DataAccess.Contracts;
 using Master.Impl.Operations.MasterStorage;
 using Business.Models.Constants;
 using Business.Models.Exceptions;
@@ -154,6 +155,25 @@ public sealed class MasterDownloadTests
 		Assert.That(temporaryFile, Is.TypeOf<FileStream>());
 		Assert.That(temporaryFile!.CanWrite, Is.False);
 		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.Empty);
+	}
+
+	[Test]
+	public async Task RepeatedDownloadsPreserveAnOpenWorkingCopyInTheSameScope()
+	{
+		using ServiceProvider provider = _store.CreateProvider();
+		using IServiceScope scope = provider.CreateScope();
+		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
+		string directory = Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName("master"));
+		Directory.CreateDirectory(directory);
+		string path = Path.Combine(directory, StorageValues.MasterFileName);
+		File.Copy(_store.DatabasePath, path);
+		IMasterUnitOfWork working = factory.CreateMaster("master");
+		IMasterService service = scope.ServiceProvider.GetRequiredService<IMasterService>();
+		using Stream first = (await service.Download(Request())).Content;
+		using Stream second = (await service.Download(Request())).Content;
+		Assert.That(factory.CreateMaster("master"), Is.SameAs(working));
+		Assert.That(await working.GetSchemaVersion(), Is.EqualTo(StorageValues.SchemaVersion));
+		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.EquivalentTo(new[] { directory }));
 	}
 
 	private static DownloadRequest Request() => new() { MasterDatasetKey = "master", LocalDatasetKey = "local" };

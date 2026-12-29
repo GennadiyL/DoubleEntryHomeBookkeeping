@@ -18,11 +18,12 @@ namespace Synchronization.Impl.Adapters;
 /// The caller retains ownership of the returned snapshot stream.
 /// The host establishes caller authentication and dataset authorization.
 /// </summary>
-internal sealed class LocalMasterAdapter : IMasterAdapter
+[Obsolete("Use Synchronization.Contracts.Adapters.Databases.IMasterAdapter.")]
+internal sealed class ObsoleteLocalMasterAdapter : IObsoleteMasterAdapter
 {
 	private readonly IServiceScopeFactory _scopeFactory;
 
-	public LocalMasterAdapter(IServiceScopeFactory scopeFactory) => _scopeFactory = scopeFactory;
+	public ObsoleteLocalMasterAdapter(IServiceScopeFactory scopeFactory) => _scopeFactory = scopeFactory;
 
 	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken = default) =>
 		WithSetup(service => service.GetMasters(cancellationToken));

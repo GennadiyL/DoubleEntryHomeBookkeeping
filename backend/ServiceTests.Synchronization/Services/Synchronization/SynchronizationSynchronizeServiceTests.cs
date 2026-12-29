@@ -46,7 +46,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 	private ILocalUnitOfWork _local = null!;
 	private ICandidateUnitOfWork _candidate = null!;
 	private IUnitOfWorkFactory _factory = null!;
-	private IMasterAdapter _master = null!;
+	private IObsoleteMasterAdapter _obsoleteMaster = null!;
 	private IPrepareCandidateCommand _prepare = null!;
 	private IInstallCandidateCommand _install = null!;
 	private IValidateCandidateCommand _validate = null!;
@@ -63,7 +63,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 		_local = Substitute.For<ILocalUnitOfWork>();
 		_candidate = Substitute.For<ICandidateUnitOfWork>();
 		_factory = Substitute.For<IUnitOfWorkFactory>();
-		_master = Substitute.For<IMasterAdapter>();
+		_obsoleteMaster = Substitute.For<IObsoleteMasterAdapter>();
 		_prepare = Substitute.For<IPrepareCandidateCommand>();
 		_install = Substitute.For<IInstallCandidateCommand>();
 		_validate = Substitute.For<IValidateCandidateCommand>();
@@ -91,10 +91,10 @@ public sealed class SynchronizationSynchronizeServiceTests
 		Empty(_local.ReportRepo); Empty(_local.ReportGroupRepo);
 		Empty(_local.TemplateRepo); Empty(_local.TemplateGroupRepo);
 		Empty(_local.TransactionRepo); Empty(_local.CurrencyRepo); Empty(_local.CurrencyRateRepo);
-		_master.CheckAuthorization("master", "local", Arg.Any<CancellationToken>()).Returns(AuthorizationResult.Authorized);
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 1 });
-		_master.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(_ => new DownloadResponse { Revision = 1, Content = new MemoryStream([1, 2, 3]) });
-		_master.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = true });
+		_obsoleteMaster.CheckAuthorization("master", "local", Arg.Any<CancellationToken>()).Returns(AuthorizationResult.Authorized);
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 1 });
+		_obsoleteMaster.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(_ => new DownloadResponse { Revision = 1, Content = new MemoryStream([1, 2, 3]) });
+		_obsoleteMaster.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = true });
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddSynchronizationModule();
@@ -105,7 +105,9 @@ public sealed class SynchronizationSynchronizeServiceTests
 		services.AddSingleton<IDateTimeService>(SharedMockFactory.DateTimeService);
 		services.AddSingleton<IFileService>(SharedMockFactory.StreamFileService);
 		services.AddSingleton(_factory);
-		services.AddSingleton(_master);
+		services.AddSingleton(Substitute.For<IDatabaseFiles>());
+		services.AddSingleton(Substitute.For<IResetSynchronizationCommand>());
+		services.AddSingleton(_obsoleteMaster);
 		services.AddSingleton(_prepare);
 		services.AddSingleton(_install);
 		services.AddSingleton(_validate);
@@ -128,16 +130,19 @@ public sealed class SynchronizationSynchronizeServiceTests
 	{
 		AddChange();
 		_downloaded.CurrentRevision = 2;
-		_master.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(_ => new DownloadResponse { Revision = 2, Content = new MemoryStream([1]) });
+		_obsoleteMaster.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(_ => new DownloadResponse { Revision = 2, Content = new MemoryStream([1]) });
 		SynchronizeInfo result = await _service.Synchronize();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(result.Revision, Is.EqualTo(2));
 		Assert.That(Pending().Batches.Single().Added.Single().Type, Is.EqualTo(nameof(Category)));
-		await _prepare.Received(1).Prepare(Arg.Is<LocalConfig>(config => config.AccountNameSeparator == "|"),
-			Arg.Is<LocalJson>(row => _json.Deserialize<SyncContainer>(row.Json, null)!.Batches.Count == 0), Arg.Any<CancellationToken>());
-		await _install.Received(1).Install(Arg.Any<CancellationToken>());
-		await _validate.Received(1).Validate(Arg.Any<CancellationToken>());
-		await _master.Received(1).Acknowledge(Arg.Is<AcknowledgeRequest>(request => request.InstalledRevision == 2), Arg.Any<CancellationToken>());
+		await _prepare.Received(1).Prepare(
+			_candidate,
+			Arg.Is<LocalConfig>(config => config.AccountNameSeparator == "|"),
+			Arg.Is<LocalJson>(row => _json.Deserialize<SyncContainer>(row.Json, null)!.Batches.Count == 0),
+			Arg.Any<CancellationToken>());
+		await _install.Received(1).InstallAfterSynchronization(Arg.Any<CancellationToken>());
+		await _validate.Received(1).Validate(_candidate, Arg.Any<CancellationToken>());
+		await _obsoleteMaster.Received(1).Acknowledge(Arg.Is<AcknowledgeRequest>(request => request.InstalledRevision == 2), Arg.Any<CancellationToken>());
 		await _factory.Received(1).CloseLocal();
 	}
 
@@ -153,10 +158,10 @@ public sealed class SynchronizationSynchronizeServiceTests
 	[Test]
 	public async Task CurrentDatasetSkipsDownloadAndReportsOnlyExecutedStages()
 	{
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 0 });
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 0 });
 		IProgress<SynchronizationStage> progress = Substitute.For<IProgress<SynchronizationStage>>();
 		Assert.That((await _service.Synchronize(progress)).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		await _master.DidNotReceiveWithAnyArgs().Download(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Download(default!, default);
 		Assert.That(Pending().Batches, Is.Empty);
 		Assert.That(progress.ReceivedCalls().Select(call => (SynchronizationStage)call.GetArguments()[0]!),
 			Is.EqualTo(new[] { SynchronizationStage.CheckingAccess, SynchronizationStage.CapturingChanges, SynchronizationStage.SynchronizingWithMaster, SynchronizationStage.Acknowledging }));
@@ -165,11 +170,11 @@ public sealed class SynchronizationSynchronizeServiceTests
 	[Test]
 	public async Task LoginRequiredStopsBeforeCapture()
 	{
-		_master.CheckAuthorization("master", "local", Arg.Any<CancellationToken>()).Returns(AuthorizationResult.LoginRequired);
+		_obsoleteMaster.CheckAuthorization("master", "local", Arg.Any<CancellationToken>()).Returns(AuthorizationResult.LoginRequired);
 		Assert.That((await _service.Synchronize()).Outcome, Is.EqualTo(SynchronizationOutcome.AuthorizationRequired));
 		Assert.That(_pending, Is.Null);
 		await _local.DidNotReceiveWithAnyArgs().BeginTransaction(default);
-		await _master.DidNotReceiveWithAnyArgs().Synchronize(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Synchronize(default!, default);
 	}
 
 	[TestCase(SynchronizationStopReason.TokenMissing, SynchronizationOutcome.AuthorizationRequired)]
@@ -179,23 +184,23 @@ public sealed class SynchronizationSynchronizeServiceTests
 	public async Task SubmissionStopRetainsCapturedBatch(SynchronizationStopReason reason, SynchronizationOutcome outcome)
 	{
 		AddChange();
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterRequestException(reason, "Stopped"));
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterRequestException(reason, "Stopped"));
 		SynchronizeInfo result = await _service.Synchronize();
 		Assert.That(result.Outcome, Is.EqualTo(outcome));
 		Assert.That(result.Reason, Is.EqualTo(reason));
 		Assert.That(result.Checkpoint, Is.EqualTo(SynchronizationCheckpoint.Captured));
 		Assert.That(Pending().Batches, Has.Count.EqualTo(1));
-		await _master.DidNotReceiveWithAnyArgs().Download(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Download(default!, default);
 	}
 
 	[Test]
 	public async Task BusyRetryKeepsOriginalBatchIdentity()
 	{
 		AddChange();
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterBusyException());
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterBusyException());
 		Assert.That((await _service.Synchronize()).Reason, Is.EqualTo(SynchronizationStopReason.MasterBusy));
 		string key = Pending().Batches.Single().SyncKey;
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 1 });
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(new SynchronizeResponse { Revision = 1 });
 		Assert.That((await _service.Synchronize()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(Pending().Batches.Single().SyncKey, Is.EqualTo(key));
 	}
@@ -206,7 +211,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 		_local.CategoryRepo.AcceptChanges(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Acceptance failed"));
 		Assert.ThrowsAsync<IOException>(() => _service.Synchronize());
 		await _local.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
-		await _master.DidNotReceiveWithAnyArgs().Synchronize(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Synchronize(default!, default);
 		await _factory.Received(1).CloseLocal();
 	}
 
@@ -220,25 +225,29 @@ public sealed class SynchronizationSynchronizeServiceTests
 		if (invalid == "revision") { _downloaded.CurrentRevision = 2; }
 		if (invalid == "receipt") { _candidate.LocalSyncBatchRepo.GetBySyncKey(_registration.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((LocalSyncBatch?)null); }
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => _service.Synchronize());
-		await _install.DidNotReceiveWithAnyArgs().Install(default);
-		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
+		await _install.DidNotReceiveWithAnyArgs().InstallAfterSynchronization(default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
 		await _factory.Received(2).CloseCandidate();
 	}
 
 	[Test]
 	public async Task CandidatePreparationFailureRollsBackBeforeInstallation()
 	{
-		_prepare.Prepare(Arg.Any<LocalConfig>(), Arg.Any<LocalJson>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Prepare failed"));
+		_prepare.Prepare(
+			_candidate,
+			Arg.Any<LocalConfig>(),
+			Arg.Any<LocalJson>(),
+			Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Prepare failed"));
 		Assert.ThrowsAsync<IOException>(() => _service.Synchronize());
 		await _candidate.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
-		await _install.DidNotReceiveWithAnyArgs().Install(default);
-		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
+		await _install.DidNotReceiveWithAnyArgs().InstallAfterSynchronization(default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
 	}
 
 	[Test]
 	public async Task RejectedAcknowledgementReturnsInstalledCheckpoint()
 	{
-		_master.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = false });
+		_obsoleteMaster.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = false });
 		SynchronizeInfo result = await _service.Synchronize();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
 		Assert.That(result.Reason, Is.EqualTo(SynchronizationStopReason.AcknowledgementNotAccepted));
@@ -263,12 +272,12 @@ public sealed class SynchronizationSynchronizeServiceTests
 		using CancellationTokenSource cancellation = new();
 		IProgress<SynchronizationStage> progress = Substitute.For<IProgress<SynchronizationStage>>();
 		progress.When(receiver => receiver.Report(stage)).Do(_ => cancellation.Cancel());
-		_master.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+		_obsoleteMaster.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
 		{
 			call.Arg<CancellationToken>().ThrowIfCancellationRequested();
 			return new SynchronizeResponse { Revision = 1 };
 		});
-		_master.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+		_obsoleteMaster.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
 		{
 			call.Arg<CancellationToken>().ThrowIfCancellationRequested();
 			return new AcknowledgeResponse { IsSuccess = true };
@@ -282,21 +291,21 @@ public sealed class SynchronizationSynchronizeServiceTests
 	[Test]
 	public async Task FailedInstallationNeverAcknowledges()
 	{
-		_install.Install(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Installation failed"));
+		_install.InstallAfterSynchronization(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Installation failed"));
 		Assert.ThrowsAsync<IOException>(() => _service.Synchronize());
-		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
 		await _factory.Received(2).CloseCandidate();
 	}
 
 	[Test]
 	public async Task DownloadConnectionLossReturnsSubmittedCheckpoint()
 	{
-		_master.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterRequestException(SynchronizationStopReason.ConnectionLost, "Disconnected"));
+		_obsoleteMaster.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(new MasterRequestException(SynchronizationStopReason.ConnectionLost, "Disconnected"));
 		SynchronizeInfo result = await _service.Synchronize();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
 		Assert.That(result.Checkpoint, Is.EqualTo(SynchronizationCheckpoint.Submitted));
-		await _install.DidNotReceiveWithAnyArgs().Install(default);
-		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
+		await _install.DidNotReceiveWithAnyArgs().InstallAfterSynchronization(default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
 	}
 
 	[TestCase("identity")]
@@ -312,7 +321,7 @@ public sealed class SynchronizationSynchronizeServiceTests
 		};
 		_pending = new LocalJson { Json = _json.Serialize(container) };
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => _service.Synchronize());
-		await _master.DidNotReceiveWithAnyArgs().CheckAuthorization(default!, default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().CheckAuthorization(default!, default!, default);
 	}
 
 	[Test]
@@ -320,8 +329,8 @@ public sealed class SynchronizationSynchronizeServiceTests
 	{
 		(await _local.SystemConfigRepo.GetAll()).Single().CurrentRevision = 2;
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => _service.Synchronize());
-		await _master.DidNotReceiveWithAnyArgs().Download(default!, default);
-		await _master.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Download(default!, default);
+		await _obsoleteMaster.DidNotReceiveWithAnyArgs().Acknowledge(default!, default);
 	}
 
 	private void AddChange()

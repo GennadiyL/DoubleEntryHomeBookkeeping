@@ -25,16 +25,33 @@ namespace Master.Impl.Services;
 /// Download and acknowledgement remain separate Master operations.
 /// </summary>
 [Obsolete("Migrate setup operations to IMasterAdministrationService.")]
-internal sealed class MasterSetupService(
-	ISharedContext shared,
-	IUnitOfWorkFactory factory,
-	IMasterStorageOperation storage,
-	IStorageLockFactory locks,
-	ICreateSnapshotCommand backup,
-	ICurrencyCatalogService catalog) : IMasterSetupService
+internal sealed class MasterSetupService : IMasterSetupService
 {
+	private readonly ISharedContext _shared;
+	private readonly IUnitOfWorkFactory _factory;
+	private readonly IMasterStorageOperation _storage;
+	private readonly IStorageLockFactory _locks;
+	private readonly ICreateSnapshotCommand _backup;
+	private readonly ICurrencyCatalogService _catalog;
+
+	public MasterSetupService(
+		ISharedContext shared,
+		IUnitOfWorkFactory factory,
+		IMasterStorageOperation storage,
+		IStorageLockFactory locks,
+		ICreateSnapshotCommand backup,
+		ICurrencyCatalogService catalog)
+	{
+		_shared = shared;
+		_factory = factory;
+		_storage = storage;
+		_locks = locks;
+		_backup = backup;
+		_catalog = catalog;
+	}
+
 	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken = default) =>
-		storage.GetMasters(cancellationToken);
+		_storage.GetMasters(cancellationToken);
 
 	public async Task CreateMaster(CreateMasterParam param, CancellationToken cancellationToken = default)
 	{
@@ -45,7 +62,7 @@ internal sealed class MasterSetupService(
 			throw new ArgumentOutOfRangeException(nameof(param), "Precision must be between zero and four.");
 		}
 		string key = Key(param.MasterId);
-		CurrencyProfile profile = await catalog.GetById(param.BaseCurrencyId, cancellationToken);
+		CurrencyProfile profile = await _catalog.GetById(param.BaseCurrencyId, cancellationToken);
 		await using IStorageLock access = await Acquire(key, cancellationToken);
 		using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, access.CancellationToken);
 		CancellationToken token = linked.Token;
@@ -53,7 +70,7 @@ internal sealed class MasterSetupService(
 		string file = Path.Combine(directory, StorageValues.MasterFileName);
 		try
 		{
-			if (await storage.Exists(key, access, token))
+			if (await _storage.Exists(key, access, token))
 			{
 				SystemConfig existing = await Download(key, file, access, token);
 				if (existing.BaseCurrencyId != param.BaseCurrencyId || existing.AmountPrecision != param.AmountPrecision ||
@@ -63,23 +80,23 @@ internal sealed class MasterSetupService(
 				}
 				return;
 			}
-			shared.DirectoryService.CreateDirectory(directory);
+			_shared.DirectoryService.CreateDirectory(directory);
 			string template = Path.Combine(AppContext.BaseDirectory, "Assets", "dehb-template.db");
-			await using (FileStream source = shared.FileService.OpenRead(template))
-			await using (FileStream destination = shared.FileService.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+			await using (FileStream source = _shared.FileService.OpenRead(template))
+			await using (FileStream destination = _shared.FileService.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
 			{
 				await source.CopyToAsync(destination, token);
 			}
-			IMasterUnitOfWork unit = factory.CreateMaster(key);
+			IMasterUnitOfWork unit = _factory.CreateMaster(key);
 			await CheckSchema(unit, token);
 			await Initialize(unit, key, param, profile, token);
-			await factory.CloseMaster(key);
-			await storage.PublishNew(key, file, access, token);
+			await _factory.CloseMaster(key);
+			await _storage.PublishNew(key, file, access, token);
 		}
 		finally
 		{
-			await factory.CloseMaster(key);
-			storage.Close(directory);
+			await _factory.CloseMaster(key);
+			_storage.Close(directory);
 		}
 	}
 
@@ -94,19 +111,19 @@ internal sealed class MasterSetupService(
 		try
 		{
 			SystemConfig config = await Download(key, Path.Combine(directory, StorageValues.MasterFileName), access, token);
-			IMasterUnitOfWork unit = factory.CreateMaster(key);
+			IMasterUnitOfWork unit = _factory.CreateMaster(key);
 			if (await unit.LocalRegistrationRepo.GetByLocalDatasetKey(local, token) is null)
 			{
 				unit.LocalRegistrationRepo.Add(new LocalRegistration
 				{
 					Id = Guid.NewGuid(),
 					LocalDatasetKey = local,
-					Registered = shared.DateTimeService.UtcNow
+					Registered = _shared.DateTimeService.UtcNow
 				});
 				await unit.SaveChanges(token);
-				await backup.CreateSnapshot(key, token);
+				await _backup.CreateSnapshot(key, token);
 				token.ThrowIfCancellationRequested();
-				await storage.UploadMaster(
+				await _storage.UploadMaster(
 					key,
 					Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)),
 					access,
@@ -116,8 +133,8 @@ internal sealed class MasterSetupService(
 		}
 		finally
 		{
-			await factory.CloseMaster(key);
-			storage.Close(directory);
+			await _factory.CloseMaster(key);
+			_storage.Close(directory);
 		}
 	}
 
@@ -128,10 +145,10 @@ internal sealed class MasterSetupService(
 	}
 
 	private string WorkingDirectory(string key) =>
-		Path.Combine(shared.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(key));
+		Path.Combine(_shared.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(key));
 
 	private async Task<IStorageLock> Acquire(string key, CancellationToken token) =>
-		await locks.TryAcquire(MasterStorageNames.MasterRelativePath(key), token) ?? throw new MasterBusyException();
+		await _locks.TryAcquire(MasterStorageNames.MasterRelativePath(key), token) ?? throw new MasterBusyException();
 
 	private static async Task CheckSchema(IMasterUnitOfWork unit, CancellationToken token)
 	{
@@ -144,8 +161,8 @@ internal sealed class MasterSetupService(
 
 	private async Task<SystemConfig> Download(string key, string file, IStorageLock access, CancellationToken token)
 	{
-		await storage.DownloadMaster(key, file, access, token);
-		IMasterUnitOfWork unit = factory.CreateMaster(key);
+		await _storage.DownloadMaster(key, file, access, token);
+		IMasterUnitOfWork unit = _factory.CreateMaster(key);
 		await CheckSchema(unit, token);
 		SystemConfig config = (await unit.SystemConfigRepo.GetAll(token)).Single();
 		if (config.MasterDatasetKey != key || config.CurrentRevision < 0)

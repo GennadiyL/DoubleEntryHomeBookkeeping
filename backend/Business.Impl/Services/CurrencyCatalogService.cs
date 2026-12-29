@@ -16,10 +16,19 @@ namespace Business.Impl.Services;
 /// The deployment asset uses camel case for its property names.
 /// No Local database is required for catalog access.
 /// </summary>
-internal sealed class CurrencyCatalogService(ISharedContext sharedContext, CurrencyCatalogCache cache) : ICurrencyCatalogService
+internal sealed class CurrencyCatalogService : ICurrencyCatalogService
 {
+	private readonly ISharedContext _sharedContext;
+	private readonly CurrencyCatalogCache _cache;
+
+	public CurrencyCatalogService(ISharedContext sharedContext, CurrencyCatalogCache cache)
+	{
+		_sharedContext = sharedContext;
+		_cache = cache;
+	}
+
 	public Task<IReadOnlyList<CurrencyProfile>> GetAll(CancellationToken cancellationToken = default) =>
-		cache.GetOrLoad(LoadProfiles, cancellationToken);
+		_cache.GetOrLoad(LoadProfiles, cancellationToken);
 
 	public async Task<CurrencyProfile> GetById(Guid id, CancellationToken cancellationToken = default)
 	{
@@ -35,11 +44,11 @@ internal sealed class CurrencyCatalogService(ISharedContext sharedContext, Curre
 	private async Task<List<CurrencyProfile>> LoadProfiles(CancellationToken cancellationToken)
 	{
 		string path = Path.Combine(AppContext.BaseDirectory, "Assets", "currencies.json");
-		string json = await sharedContext.FileService.ReadAllTextAsync(path, cancellationToken);
+		string json = await _sharedContext.FileService.ReadAllTextAsync(path, cancellationToken);
 		List<CurrencyProfile>? profiles;
 		try
 		{
-			profiles = sharedContext.JsonService.Deserialize<List<CurrencyProfile>>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+			profiles = _sharedContext.JsonService.Deserialize<List<CurrencyProfile>>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 		}
 		catch (JsonException exception)
 		{

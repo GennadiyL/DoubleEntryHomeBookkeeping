@@ -3,14 +3,13 @@ using Shared.Contracts;
 using DataAccess.Contracts;
 using DataAccess.EntityFramework.SqLite.Interceptors;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 
 namespace DataAccess.EntityFramework.SqLite;
 
 /// <summary>
 /// Creates and caches database units within one API dependency scope.
-/// Local is cached once; Master is cached by its working database path.
+/// Local and Master units are cached by their working database paths.
 /// Snapshots are cached by dataset key and exact revision.
 /// Each cache entry owns one directly instantiated AppDbContext.
 /// Repositories are created lazily using the current scoped service provider.
@@ -21,26 +20,33 @@ namespace DataAccess.EntityFramework.SqLite;
 internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyncDisposable
 {
 	private readonly IServiceProvider _serviceProvider;
-	private readonly Lazy<string> _localDirectory;
+	private readonly IDatabaseFiles _files;
+	private readonly Lazy<string?> _selection;
 	private readonly ISharedContext _sharedContext;
 	private readonly Dictionary<(Type Role, string Path, long Revision), AppUnitOfWork> _units = new();
 	private bool _disposed;
 
 	public UnitOfWorkFactory(
 		IServiceProvider serviceProvider,
-		IConfiguration configuration,
-		ISharedContext sharedContext)
+		ILocalSettings settings,
+		ISharedContext sharedContext,
+		IDatabaseFiles files)
 	{
 		_serviceProvider = serviceProvider;
-		_localDirectory = new Lazy<string>(() => GetDirectory(configuration, StorageValues.LocalDirectoryConfigurationKey));
+		_files = files;
 		_sharedContext = sharedContext;
+		_selection = new(settings.GetCurrentKey);
 	}
 
 	public IMasterUnitOfWork CreateMaster(string masterDatasetKey) =>
-		CreateMaster(masterDatasetKey, Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
+		CreateMaster(masterDatasetKey, Path.Combine(
+			_sharedContext.ConfigurationService.GetTempDirectory(),
+			StorageValues.MasterDirectoryName(masterDatasetKey)));
 
 	public Task CloseMaster(string masterDatasetKey) =>
-		CloseMaster(masterDatasetKey, Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.MasterDirectoryName(masterDatasetKey)));
+		CloseMaster(masterDatasetKey, Path.Combine(
+			_sharedContext.ConfigurationService.GetTempDirectory(),
+			StorageValues.MasterDirectoryName(masterDatasetKey)));
 
 	public IMasterUnitOfWork CreateMaster(string masterDatasetKey, string directoryPath)
 	{
@@ -95,35 +101,43 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			revision);
 	}
 
-	public ILocalUnitOfWork CreateLocal() =>
+	public ILocalUnitOfWork CreateLocal() => CreateLocal(_selection.Value);
+
+	public ILocalUnitOfWork CreateLocal(string? localDatasetKey) =>
 		GetOrCreate(
 			typeof(ILocalUnitOfWork),
 			0,
-			Path.Combine(_localDirectory.Value, StorageValues.LocalFileName),
+			_files.GetLocalPath(localDatasetKey),
 			(context, provider) => new LocalUnitOfWork(
 				context,
 				provider,
 				_sharedContext));
 
-	public Task CloseLocal() =>
+	public Task CloseLocal() => CloseLocal(_selection.Value);
+
+	public Task CloseLocal(string? localDatasetKey) =>
 		Close(
 			typeof(ILocalUnitOfWork),
-			Path.Combine(_localDirectory.Value, StorageValues.LocalFileName),
+			_files.GetLocalPath(localDatasetKey),
 			0);
 
 
-	public ICandidateUnitOfWork CreateCandidate() =>
+	public ICandidateUnitOfWork CreateCandidate() => CreateCandidate(_selection.Value);
+
+	public ICandidateUnitOfWork CreateCandidate(string? localDatasetKey) =>
 		GetOrCreate(
 			typeof(ICandidateUnitOfWork),
 			0,
-			Path.Combine(_localDirectory.Value, StorageValues.CandidateFileName),
+			_files.GetCandidatePath(localDatasetKey),
 			(context, provider) => new CandidateUnitOfWork(context, provider));
 
 
-	public Task CloseCandidate() =>
+	public Task CloseCandidate() => CloseCandidate(_selection.Value);
+
+	public Task CloseCandidate(string? localDatasetKey) =>
 		Close(
 			typeof(ICandidateUnitOfWork),
-			Path.Combine(_localDirectory.Value, StorageValues.CandidateFileName),
+			_files.GetCandidatePath(localDatasetKey),
 			0);
 
 
@@ -176,16 +190,6 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			context.Dispose();
 			throw;
 		}
-	}
-
-	private static string GetDirectory(IConfiguration configuration, string key)
-	{
-		string? directory = configuration[key];
-		if (string.IsNullOrWhiteSpace(directory))
-		{
-			throw new InvalidOperationException($"Configuration '{key}' is required.");
-		}
-		return Path.GetFullPath(directory);
 	}
 
 	private static void ValidateKey(string masterDatasetKey)

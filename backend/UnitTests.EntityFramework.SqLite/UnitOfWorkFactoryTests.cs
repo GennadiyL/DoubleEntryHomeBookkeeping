@@ -90,7 +90,10 @@ public sealed class UnitOfWorkFactoryTests
 		IPrepareCandidateCommand prepare = scope.ServiceProvider.GetRequiredService<IPrepareCandidateCommand>();
 		await using (IUnitOfWorkTransaction transaction = await candidate.BeginTransaction())
 		{
-			await prepare.Prepare(configuration, new LocalJson { Json = "cleaned" });
+			await prepare.Prepare(
+				candidate,
+				configuration,
+				new LocalJson { Json = "cleaned" });
 			await candidate.CommitTransaction(transaction);
 		}
 		foreach (string table in tables)
@@ -117,7 +120,10 @@ public sealed class UnitOfWorkFactoryTests
 		LocalConfig configuration = (await factory.CreateLocal().LocalConfigRepo.GetAll()).Single();
 		await using IUnitOfWorkTransaction transaction = await candidate.BeginTransaction();
 		Assert.ThrowsAsync<SqliteException>(() => scope.ServiceProvider.GetRequiredService<IPrepareCandidateCommand>()
-			.Prepare(configuration, new LocalJson { Json = "must not persist" }));
+			.Prepare(
+				candidate,
+				configuration,
+				new LocalJson { Json = "must not persist" }));
 		await candidate.RollbackTransaction(transaction);
 		await using AsyncServiceScope verification = provider.CreateAsyncScope();
 		ICandidateUnitOfWork reopened = verification.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateCandidate();
@@ -141,7 +147,10 @@ public sealed class UnitOfWorkFactoryTests
 		LocalConfig configuration = (await factory.CreateLocal().LocalConfigRepo.GetAll()).Single();
 		await using IUnitOfWorkTransaction transaction = await candidate.BeginTransaction();
 		Assert.ThrowsAsync<DbUpdateException>(() => scope.ServiceProvider.GetRequiredService<IPrepareCandidateCommand>()
-			.Prepare(configuration, new LocalJson { Json = "must not persist" }));
+			.Prepare(
+				candidate,
+				configuration,
+				new LocalJson { Json = "must not persist" }));
 		await candidate.RollbackTransaction(transaction);
 		await using AsyncServiceScope verification = provider.CreateAsyncScope();
 		ICandidateUnitOfWork reopened = verification.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateCandidate();
@@ -425,10 +434,13 @@ public sealed class UnitOfWorkFactoryTests
 		LocalConfig configuration = (await local.LocalConfigRepo.GetAll()).Single();
 		configuration.AccountNameSeparator = "|";
 		IPrepareCandidateCommand prepare = scope.ServiceProvider.GetRequiredService<IPrepareCandidateCommand>();
-		await scope.ServiceProvider.GetRequiredService<IValidateCandidateCommand>().Validate();
+		await scope.ServiceProvider.GetRequiredService<IValidateCandidateCommand>().Validate(candidate);
 		await using (IUnitOfWorkTransaction transaction = await candidate.BeginTransaction())
 		{
-			await prepare.Prepare(configuration, new LocalJson { Json = "{\"batches\":[]}" });
+			await prepare.Prepare(
+				candidate,
+				configuration,
+				new LocalJson { Json = "{\"batches\":[]}" });
 			await candidate.CommitTransaction(transaction);
 		}
 		Assert.That(await GetRevision(local), Is.EqualTo(3));
@@ -438,7 +450,7 @@ public sealed class UnitOfWorkFactoryTests
 			Assert.That(await command.ExecuteScalarAsync(), Is.EqualTo(8745000L));
 		}
 
-		await scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().Install();
+		await scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().InstallAfterSynchronization();
 
 		Assert.That(File.Exists(candidatePath), Is.False);
 		ILocalUnitOfWork installed = factory.CreateLocal();
@@ -464,7 +476,7 @@ public sealed class UnitOfWorkFactoryTests
 		await SetRevision(local, 3);
 		await SetRevision(factory.CreateCandidate(), 11);
 
-		Assert.ThrowsAsync<IOException>(() => scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().Install());
+		Assert.ThrowsAsync<IOException>(() => scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().InstallAfterSynchronization());
 
 		Assert.That(factory.CreateLocal(), Is.Not.SameAs(local));
 		Assert.That(await GetRevision(factory.CreateLocal()), Is.EqualTo(3));
@@ -482,7 +494,7 @@ public sealed class UnitOfWorkFactoryTests
 		await SetRevision(factory.CreateCandidate(), 11);
 
 		Assert.CatchAsync<OperationCanceledException>(() =>
-			scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().Install(new CancellationToken(true)));
+			scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().InstallAfterSynchronization(new CancellationToken(true)));
 
 		Assert.That(await GetRevision(factory.CreateLocal()), Is.EqualTo(3));
 		Assert.That(File.Exists(Path.Combine(_directory, StorageValues.CandidateFileName)), Is.True);

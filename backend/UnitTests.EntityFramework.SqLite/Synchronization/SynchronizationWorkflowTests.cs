@@ -39,8 +39,8 @@ public sealed class SynchronizationWorkflowTests
 {
 	private DirectoryInfo _directory = null!;
 	private ServiceProvider _provider = null!;
-	private IMasterAdapter _adapter = null!;
-	private LocalMasterAdapter _real = null!;
+	private IObsoleteMasterAdapter _adapter = null!;
+	private ObsoleteLocalMasterAdapter _real = null!;
 	private Guid _categoryId;
 	private string LocalPath => Path.Combine(_directory.FullName, StorageValues.LocalFileName);
 	private string MasterPath => Path.Combine(_directory.FullName, "storage", StorageValues.MasterDirectoryName("00000000-0000-0000-0000-000000000004"), StorageValues.MasterFileName);
@@ -73,10 +73,10 @@ public sealed class SynchronizationWorkflowTests
 		services.AddMasterModule();
 		services.AddEntityFrameworkSqLiteModule();
 		services.AddSynchronizationModule();
-		_adapter = Substitute.For<IMasterAdapter>();
+		_adapter = Substitute.For<IObsoleteMasterAdapter>();
 		services.AddSingleton(_adapter);
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-		_real = new LocalMasterAdapter(_provider.GetRequiredService<IServiceScopeFactory>());
+		_real = new ObsoleteLocalMasterAdapter(_provider.GetRequiredService<IServiceScopeFactory>());
 		ResetAdapter();
 		using IServiceScope scope = _provider.CreateScope();
 		ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();

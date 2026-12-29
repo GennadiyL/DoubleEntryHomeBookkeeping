@@ -51,8 +51,14 @@ public interface IUnitOfWorkFactory
 	/// </summary>
 	public Task CloseLocal();
 
+	/// <summary>Opens the specified Local without changing the current selection.</summary>
+	public ILocalUnitOfWork CreateLocal(string? localDatasetKey);
+
+	/// <summary>Closes the specified Local without changing the current selection.</summary>
+	public Task CloseLocal(string? localDatasetKey);
+
 	/// <summary>
-	/// Gets the candidate.db unit cached beside the Local database for download preparation.
+	/// Gets the candidate unit cached beside the selected Local database for download preparation.
 	/// The database file must already exist.
 	/// </summary>
 	public ICandidateUnitOfWork CreateCandidate();
@@ -62,5 +68,11 @@ public interface IUnitOfWorkFactory
 	/// Does nothing when no Candidate unit is cached.
 	/// </summary>
 	public Task CloseCandidate();
+
+	/// <summary>Opens the specified Candidate without changing the current selection.</summary>
+	public ICandidateUnitOfWork CreateCandidate(string? localDatasetKey);
+
+	/// <summary>Closes the specified Candidate without changing the current selection.</summary>
+	public Task CloseCandidate(string? localDatasetKey);
 
 }

@@ -1,10 +1,12 @@
 using Business.Models.Entities;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Interfaces;
+using Business.Models.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using DataAccess.Contracts;
+using DataAccess.EntityFramework.Utils;
 using Shared.Contracts;
 
 namespace DataAccess.EntityFramework;
@@ -35,6 +37,7 @@ internal sealed class LocalUnitOfWork : AppUnitOfWork, ILocalUnitOfWork
 
 	public override async Task SaveChanges(CancellationToken cancellationToken = default)
 	{
+		using IDisposable? write = LocalDatabaseLock.ProtectInstallation(_sharedContext, Database.GetDbConnection().DataSource);
 		EntityEntry<LocalConfig>? config = Context.ChangeTracker.Entries<LocalConfig>().SingleOrDefault();
 		if (config?.State == EntityState.Added)
 		{
@@ -57,11 +60,38 @@ internal sealed class LocalUnitOfWork : AppUnitOfWork, ILocalUnitOfWork
 			? await Database.BeginTransactionAsync(cancellationToken)
 			: null;
 		await AdvanceLastLocalEdit(config, cancellationToken);
+		bool purge = await Context.Set<SystemConfig>().AnyAsync(row => row.MasterDatasetKey == null, cancellationToken)
+			&& AcceptStandaloneEdits();
 		await base.SaveChanges(cancellationToken);
+		if (purge)
+		{
+			// Complete FK moves (for example CombineAccounts) before removing the source.
+			await TrackingSql.Purge(
+				Database,
+				long.MaxValue,
+				cancellationToken);
+		}
 		if (transaction is not null)
 		{
 			await transaction.CommitAsync(cancellationToken);
 		}
+	}
+
+	private bool AcceptStandaloneEdits()
+	{
+		bool purge = false;
+		foreach (EntityEntry<ITrackedEntity> entry in Context.ChangeTracker.Entries<ITrackedEntity>()
+			.Where(entry => entry.State is EntityState.Added or EntityState.Modified).ToList())
+		{
+			if (entry.Entity.DeleteRevision.HasValue)
+			{
+				purge = true;
+				continue;
+			}
+			entry.Entity.EditRevision = 0;
+			entry.Entity.ModificationType = ModificationType.None;
+		}
+		return purge;
 	}
 
 	private static bool IsBookkeepingChange(EntityEntry entry) =>

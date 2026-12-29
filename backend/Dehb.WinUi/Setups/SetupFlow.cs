@@ -25,16 +25,30 @@ namespace Dehb.WinUi.Setups;
 /// An installed Local remains usable if acknowledgement fails.
 /// No UI scope is reused by the normal workspace.
 /// </summary>
-internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings settings)
+internal sealed class SetupFlow
 {
+	private readonly Window _owner;
+	private readonly BusinessHost _host;
+	private readonly UiSettings _settings;
 	private readonly string _localKey = Guid.NewGuid().ToString("D");
 	private readonly PopupCoordinator _windows = new();
-	public Window Active => _windows.Top(owner);
+
+	public SetupFlow(
+		Window owner,
+		BusinessHost host,
+		UiSettings settings)
+	{
+		_owner = owner;
+		_host = host;
+		_settings = settings;
+	}
+
+	public Window Active => _windows.Top(_owner);
 	public string? PostInstallError { get; private set; }
 
 	public async Task<bool> Run()
 	{
-		await using AsyncServiceScope scope = host.CreateScope();
+		await using AsyncServiceScope scope = _host.CreateScope();
 		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
 		string? failure = null;
 		while (true)
@@ -98,11 +112,11 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 	}
 
 	private EditorWindow Popup(string title, UiEditorPopupSettings size) =>
-		new(owner, _windows, "Setup", title, new SizeInt32(size.Width, size.Height));
+		new(_owner, _windows, "Setup", title, new SizeInt32(size.Width, size.Height));
 
 	private async Task<bool> Error(string message, bool retry)
 	{
-		using EditorWindow dialog = Popup("Setup", settings.SetupMasterList);
+		using EditorWindow dialog = Popup("Setup", _settings.SetupMasterList);
 		dialog.SetFieldContent(new ScrollViewer { Content = Ui.Text(message) });
 		if (retry)
 		{
@@ -114,7 +128,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 
 	private async Task<string?> SelectMaster(IReadOnlyList<MasterInfo> masters, StartupState state, string? failure)
 	{
-		using EditorWindow dialog = Popup("Select a Master", settings.SetupMasterList);
+		using EditorWindow dialog = Popup("Select a Master", _settings.SetupMasterList);
 		Grid content = new() { RowSpacing = 10 };
 		content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		content.RowDefinitions.Add(new RowDefinition());
@@ -144,7 +158,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 
 	private async Task<CreateLocalParam?> CreateSettings(IReadOnlyList<CurrencyProfile> profiles)
 	{
-		using EditorWindow dialog = Popup("Create Master", settings.SetupMasterCreate);
+		using EditorWindow dialog = Popup("Create Master", _settings.SetupMasterCreate);
 		ComboBox currency = new()
 		{
 			ItemsSource = profiles.OrderBy(item => item.Code).ToList(),
@@ -182,7 +196,7 @@ internal sealed class SetupFlow(Window owner, BusinessHost host, UiSettings sett
 
 	private async Task Execute(ILocalSetupService service, string masterId, CreateLocalParam? input)
 	{
-		using EditorWindow dialog = Popup("Setup", settings.SynchronizationProgressPopup);
+		using EditorWindow dialog = Popup("Setup", _settings.SynchronizationProgressPopup);
 		using CancellationTokenSource cancellation = new();
 		TextBlock label = Ui.Text("Starting setup…");
 		dialog.Fields.Children.Add(label);

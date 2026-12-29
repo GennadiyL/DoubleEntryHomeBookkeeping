@@ -13,6 +13,7 @@ using Master.Contracts.Services.Synchronizations;
 using Master.Impl.Operations.ApplySyncBatch;
 using Master.Impl.Utils;
 using Shared.Contracts;
+using Master.Impl.Operations.MasterRegistry;
 using Master.Impl.Operations.MasterStorage;
 
 namespace Master.Impl.Services;
@@ -39,6 +40,7 @@ internal sealed class MasterService : IMasterService
 	private readonly ICreateSnapshotCommand _createSnapshotCommand;
 	private readonly IApplySyncBatchOperation _applySyncBatchOperation;
 	private readonly IMasterStorageOperation _masterStorageOperation;
+	private readonly IMasterRegistryOperation? _registry;
 	private readonly IStorageLockFactory _storageLockFactory;
 
 	public MasterService(
@@ -47,7 +49,8 @@ internal sealed class MasterService : IMasterService
 		ICreateSnapshotCommand createSnapshotCommand,
 		IApplySyncBatchOperation applySyncBatchOperation,
 		IMasterStorageOperation masterStorageOperation,
-		IStorageLockFactory storageLockFactory)
+		IStorageLockFactory storageLockFactory,
+		IMasterRegistryOperation? registry = null)
 	{
 		_sharedContext = sharedContext;
 		_unitOfWorkFactory = unitOfWorkFactory;
@@ -55,12 +58,17 @@ internal sealed class MasterService : IMasterService
 		_applySyncBatchOperation = applySyncBatchOperation;
 		_masterStorageOperation = masterStorageOperation;
 		_storageLockFactory = storageLockFactory;
+		_registry = registry;
 	}
 
 	public async Task<SynchronizeResponse> Synchronize(SynchronizeRequest request, CancellationToken cancellationToken = default)
 	{
 		ValidateRequest(request, cancellationToken);
 		SyncContainer container = CopyContainer(request.Container);
+		if (_registry is not null)
+		{
+			MasterKeyHelper.Parse(container.MasterDatasetKey);
+		}
 		await using IStorageLock storageLock =
 			await _storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath(container.MasterDatasetKey), cancellationToken) ??
 			throw new MasterBusyException();
@@ -70,18 +78,57 @@ internal sealed class MasterService : IMasterService
 			_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(container.MasterDatasetKey));
 		try
 		{
+			Business.Models.Entities.Administration.Master? publication = _registry is null ? null :
+				await _registry.Require(
+					container.MasterDatasetKey,
+					container.LocalDatasetKey,
+					cancellation.Token);
 			await _masterStorageOperation.DownloadMaster(
 				container.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
 				storageLock,
 				cancellation.Token);
 			IMasterUnitOfWork unitOfWork = _unitOfWorkFactory.CreateMaster(container.MasterDatasetKey);
+			if (_registry is not null)
+			{
+				string key = container.MasterDatasetKey;
+				SystemConfig config = await GetConfiguration(unitOfWork, key, cancellation.Token);
+				(bool registered, bool changed) = await _registry.Cleanup(
+					unitOfWork,
+					container.LocalDatasetKey,
+					cancellation.Token);
+				if (changed)
+				{
+					await _createSnapshotCommand.CreateSnapshot(key, cancellation.Token);
+					await _masterStorageOperation.UploadMaster(
+						key, Path.Combine(directory, MasterStorageNames.SnapshotFile(config.CurrentRevision)), storageLock, cancellation.Token);
+				}
+				if (!registered)
+				{
+					await _registry.Reclaim(
+						key,
+						storageLock,
+						config.CurrentRevision);
+					throw MasterKeyHelper.Removed();
+				}
+			}
 			long revision = await ProcessBatches(
 				unitOfWork,
 				container,
 				storageLock,
 				cancellation.Token);
 			cancellation.Token.ThrowIfCancellationRequested();
+			if (_registry is not null)
+			{
+				await _registry.Contact(
+					publication!,
+					true,
+					cancellation.Token);
+				await _registry.Reclaim(
+					container.MasterDatasetKey,
+					storageLock,
+					revision);
+			}
 			return new SynchronizeResponse { Revision = revision };
 		}
 		finally
@@ -356,6 +403,10 @@ internal sealed class MasterService : IMasterService
 		{
 			throw new InvalidSyncBatchException("The request does not identify the configured Master dataset.");
 		}
+		if (configurations.Single().OwnerKey != _registry?.GetOwnerKey())
+		{
+			throw MasterKeyHelper.Unavailable();
+		}
 		return configurations.Single();
 	}
 
@@ -367,6 +418,10 @@ internal sealed class MasterService : IMasterService
 		LocalRegistration? local = await unitOfWork.LocalRegistrationRepo.GetByLocalDatasetKey(localDatasetKey, cancellationToken);
 		if (local is null)
 		{
+			if (_registry is not null)
+			{
+				throw MasterKeyHelper.Removed();
+			}
 			throw new InvalidSyncBatchException("The submitting Local is not registered on this Master.");
 		}
 		return local;
@@ -383,6 +438,12 @@ internal sealed class MasterService : IMasterService
 		{
 			throw new InvalidSyncBatchException("Download requires both dataset identities and a nonnegative minimum revision.");
 		}
+		await using IStorageLock? lease = _registry is null ? null : await _registry.Acquire(download.MasterDatasetKey, cancellationToken);
+		Business.Models.Entities.Administration.Master? publication = _registry is null ? null :
+			await _registry.Require(
+				download.MasterDatasetKey,
+				download.LocalDatasetKey,
+				cancellationToken);
 		string directory = Path.Combine(_sharedContext.ConfigurationService.GetTempDirectory(), StorageValues.DownloadDirectoryName(Guid.NewGuid()));
 		MemoryStream content = new();
 		try
@@ -390,7 +451,7 @@ internal sealed class MasterService : IMasterService
 			await _masterStorageOperation.DownloadMaster(
 				download.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
-				null,
+				lease,
 				cancellationToken);
 			long revision;
 			try
@@ -435,6 +496,14 @@ internal sealed class MasterService : IMasterService
 				await source.CopyToAsync(content, cancellationToken);
 			}
 			cancellationToken.ThrowIfCancellationRequested();
+			if (_registry is not null)
+			{
+				lease!.CancellationToken.ThrowIfCancellationRequested();
+				await _registry.Contact(
+					publication!,
+					false,
+					cancellationToken);
+			}
 			content.Position = 0;
 			return new DownloadResponse { Revision = revision, Content = content };
 		}
@@ -460,6 +529,10 @@ internal sealed class MasterService : IMasterService
 		{
 			throw new InvalidSyncBatchException("Acknowledgement requires both dataset identities and a nonnegative installed revision.");
 		}
+		if (_registry is not null)
+		{
+			MasterKeyHelper.Parse(acknowledgement.MasterDatasetKey);
+		}
 		await using IStorageLock storageLock =
 			await _storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath(acknowledgement.MasterDatasetKey), cancellationToken) ??
 			throw new MasterBusyException();
@@ -469,6 +542,11 @@ internal sealed class MasterService : IMasterService
 			_sharedContext.ConfigurationService.GetTempDirectory(), MasterStorageNames.Directory(acknowledgement.MasterDatasetKey));
 		try
 		{
+			Business.Models.Entities.Administration.Master? publication = _registry is null ? null :
+				await _registry.Require(
+					acknowledgement.MasterDatasetKey,
+					acknowledgement.LocalDatasetKey,
+					cancellation.Token);
 			await _masterStorageOperation.DownloadMaster(
 				acknowledgement.MasterDatasetKey,
 				Path.Combine(directory, StorageValues.MasterFileName),
@@ -480,6 +558,13 @@ internal sealed class MasterService : IMasterService
 				acknowledgement,
 				cancellation.Token))
 			{
+				if (_registry is not null)
+				{
+					await _registry.Cleanup(
+						unitOfWork,
+						null,
+						cancellation.Token);
+				}
 				await _createSnapshotCommand.CreateSnapshot(acknowledgement.MasterDatasetKey, cancellation.Token);
 				SystemConfig config = await GetConfiguration(
 					unitOfWork,
@@ -492,6 +577,13 @@ internal sealed class MasterService : IMasterService
 					cancellation.Token);
 			}
 			cancellation.Token.ThrowIfCancellationRequested();
+			if (_registry is not null)
+			{
+				await _registry.Contact(
+					publication!,
+					true,
+					cancellation.Token);
+			}
 			return new AcknowledgeResponse { IsSuccess = true };
 		}
 		finally
@@ -545,7 +637,7 @@ internal sealed class MasterService : IMasterService
 			throw new InvalidSyncBatchException("The installed revision exceeds the current Master revision.");
 		}
 		if (request.InstalledRevision < local.SyncRevision ||
-			(request.InstalledRevision == local.SyncRevision && local.SyncDateTime is not null))
+			(_registry is null && request.InstalledRevision == local.SyncRevision && local.SyncDateTime is not null))
 		{
 			return false;
 		}

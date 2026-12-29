@@ -1,3 +1,5 @@
+using Exchange.Models.Databases;
+using DatabaseAdapter = Synchronization.Contracts.Adapters.Databases.IMasterAdapter;
 using Synchronization.Contracts.Services.Setups;
 using Business.Models.Constants;
 using Business.Models.Entities;
@@ -30,7 +32,9 @@ internal sealed class DownloadOperation : IDownloadOperation
 {
 	private readonly ISharedContext _shared;
 	private readonly IUnitOfWorkFactory _factory;
-	private readonly IMasterAdapter _master;
+	private readonly DatabaseAdapter? _adapter;
+	private readonly IDatabaseFiles? _files;
+	private readonly IObsoleteMasterAdapter? _master;
 	private readonly IPrepareCandidateCommand _prepareCandidate;
 	private readonly IValidateCandidateCommand _validateCandidate;
 	private readonly IInstallCandidateCommand _installCandidate;
@@ -40,14 +44,18 @@ internal sealed class DownloadOperation : IDownloadOperation
 	public DownloadOperation(
 		ISharedContext shared,
 		IUnitOfWorkFactory factory,
-		IMasterAdapter master,
 		IPrepareCandidateCommand prepareCandidate,
 		IValidateCandidateCommand validateCandidate,
 		IInstallCandidateCommand installCandidate,
 		IConfiguration configuration,
-		ICleanDataFilesCommand cleanDataFiles)
+		ICleanDataFilesCommand cleanDataFiles,
+		IObsoleteMasterAdapter? master = null,
+		DatabaseAdapter? adapter = null,
+		IDatabaseFiles? files = null)
 	{
 		_cleanDataFiles = cleanDataFiles;
+		_adapter = adapter;
+		_files = files;
 		_shared = shared;
 		_factory = factory;
 		_master = master;
@@ -67,8 +75,12 @@ internal sealed class DownloadOperation : IDownloadOperation
 		CancellationToken cancellationToken = default)
 		=> await Transfer(command, pending, progress, null, null, cancellationToken);
 
-	public Task<long> RunInitial(DownloadRequest command, Func<CancellationToken, Task<StartupState>> check,
-		IProgress<SetupStage>? progress, CancellationToken cancellationToken) =>
+	[Obsolete("Use ILocalSetupService.CreateLocal or ConnectLocal in the Databases namespace.")]
+	public Task<long> RunInitial(
+		DownloadRequest command,
+		Func<CancellationToken, Task<StartupState>> check,
+		IProgress<SetupStage>? progress,
+		CancellationToken cancellationToken) =>
 		Transfer(command, null, null, check, progress, cancellationToken);
 
 	private async Task<long> Transfer(DownloadRequest command, SyncContainer? pending,
@@ -78,14 +90,19 @@ internal sealed class DownloadOperation : IDownloadOperation
 		progress?.Report(SynchronizationStage.DownloadingSnapshot);
 		setup?.Report(SetupStage.Downloading);
 		await _factory.CloseCandidate();
-		_cleanDataFiles.CleanAll(_candidatePath);
-		DownloadResponse response = await _master.Download(command, cancellationToken);
+		string? owner = pending is null ? null :
+			(await _factory.CreateLocal().SystemConfigRepo.GetAll(cancellationToken)).Single().OwnerKey;
+		string path = owner is null ? _candidatePath : _files!.GetCandidatePath(command.LocalDatasetKey);
+		_cleanDataFiles.CleanAll(path);
+		DownloadResponse response = owner is null
+			? await _master!.Download(command, cancellationToken)
+			: await _adapter!.Download(owner, command, cancellationToken);
 		await using Stream content = response.Content;
 		if (response.Revision < command.MinimumRevision)
 		{
 			throw new InvalidSyncBatchException("Downloaded revision is below the required minimum.");
 		}
-		string path = _candidatePath;
+
 		try
 		{
 			await using (Stream destination = _shared.FileService.Open(path, new FileStreamOptions
@@ -101,8 +118,10 @@ internal sealed class DownloadOperation : IDownloadOperation
 			}
 			progress?.Report(SynchronizationStage.PreparingLocalData);
 			setup?.Report(SetupStage.PreparingLocal);
-			await _validateCandidate.Validate(cancellationToken);
+			ICandidateUnitOfWork candidate = _factory.CreateCandidate();
+			await _validateCandidate.Validate(candidate, cancellationToken);
 			await Prepare(
+				candidate,
 				command,
 				response.Revision,
 				pending,
@@ -110,7 +129,7 @@ internal sealed class DownloadOperation : IDownloadOperation
 			if (check is null)
 			{
 				progress?.Report(SynchronizationStage.InstallingLocalData);
-				await _installCandidate.Install(cancellationToken);
+				await _installCandidate.InstallAfterSynchronization(cancellationToken);
 			}
 			else
 			{
@@ -124,17 +143,17 @@ internal sealed class DownloadOperation : IDownloadOperation
 		finally
 		{
 			await _factory.CloseCandidate();
-			_cleanDataFiles.CleanAll(_candidatePath);
+			_cleanDataFiles.CleanAll(path);
 		}
 	}
 
 	private async Task Prepare(
+		ICandidateUnitOfWork candidate,
 		DownloadRequest command,
 		long revision,
 		SyncContainer? pending,
 		CancellationToken token)
 	{
-		ICandidateUnitOfWork candidate = _factory.CreateCandidate();
 		SystemConfig downloaded = (await candidate.SystemConfigRepo.GetAll(token)).Single();
 		if (downloaded.MasterDatasetKey != command.MasterDatasetKey || downloaded.CurrentRevision != revision)
 		{
@@ -185,6 +204,7 @@ internal sealed class DownloadOperation : IDownloadOperation
 		try
 		{
 			await _prepareCandidate.Prepare(
+				candidate,
 				local,
 				new LocalJson { Json = _shared.JsonService.Serialize(installed) },
 				token);

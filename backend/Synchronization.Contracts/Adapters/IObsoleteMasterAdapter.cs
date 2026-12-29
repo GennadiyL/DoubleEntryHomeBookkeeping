@@ -16,7 +16,7 @@ namespace Synchronization.Contracts.Adapters;
 /// Registration is separate from creation and precedes the initial download.
 /// </summary>
 [Obsolete("Use Synchronization.Contracts.Adapters.Databases.IMasterAdapter.")]
-public interface IMasterAdapter
+public interface IObsoleteMasterAdapter
 {
 	/// <summary>
 	/// Lists published Master identities in ascending order for the Setup selector.

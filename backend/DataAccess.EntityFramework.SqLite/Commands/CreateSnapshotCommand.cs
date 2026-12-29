@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace DataAccess.EntityFramework.SqLite.Commands;
 
 /// <summary>
-/// Creates a standalone SQLite snapshot of the committed Master database.
+/// Creates standalone SQLite snapshots of committed Master databases.
 /// Resolves the Master unit through the scoped caching factory.
 /// Uses its EF database facade to access the source connection.
 /// Reads the current revision from the Master configuration repository.
@@ -22,7 +22,10 @@ internal sealed class CreateSnapshotCommand : ICreateSnapshotCommand
 {
 	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
 
-	public CreateSnapshotCommand(IUnitOfWorkFactory unitOfWorkFactory) => _unitOfWorkFactory = unitOfWorkFactory;
+	public CreateSnapshotCommand(IUnitOfWorkFactory unitOfWorkFactory)
+	{
+		_unitOfWorkFactory = unitOfWorkFactory;
+	}
 
 	public async Task CreateSnapshot(string masterDatasetKey, CancellationToken cancellationToken = default)
 	{

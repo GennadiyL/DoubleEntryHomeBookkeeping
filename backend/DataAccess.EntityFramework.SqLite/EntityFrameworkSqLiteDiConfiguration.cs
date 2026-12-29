@@ -20,7 +20,12 @@ public static class EntityFrameworkSqLiteDiConfiguration
 {
 	public static void AddEntityFrameworkSqLiteModule(this IServiceCollection services)
 	{
+		services.AddScoped<IDatabaseFiles, DatabaseFiles>();
+		services.AddScoped<ILocalSettings, LocalSettings>();
+		services.AddScoped<IResetSynchronizationCommand, ResetSynchronizationCommand>();
+		services.AddScoped<IPurgeDeletedCommand, PurgeDeletedCommand>();
 		services.AddScoped<IUnitOfWorkFactory, UnitOfWorkFactory>();
+		services.AddScoped<ICreateBackupCommand, CreateBackupCommand>();
 		services.AddScoped<ICreateSnapshotCommand, CreateSnapshotCommand>();
 		services.AddScoped<ICleanDataFilesCommand, CleanDataFilesCommand>();
 		services.AddScoped<IPrepareCandidateCommand, PrepareCandidateCommand>();

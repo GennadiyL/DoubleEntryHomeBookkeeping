@@ -26,9 +26,12 @@ internal sealed class ValidateCandidateCommand : IValidateCandidateCommand
 
 	public ValidateCandidateCommand(IUnitOfWorkFactory factory) => _factory = factory;
 
-	public async Task Validate(CancellationToken cancellationToken = default)
+	[Obsolete("Use Validate with an explicit candidate unit of work.")]
+	public Task Validate(CancellationToken cancellationToken = default) =>
+		Validate(_factory.CreateCandidate(), cancellationToken);
+
+	public async Task Validate(IAppUnitOfWork candidate, CancellationToken cancellationToken = default)
 	{
-		ICandidateUnitOfWork candidate = _factory.CreateCandidate();
 		int version = await candidate.GetSchemaVersion(cancellationToken);
 		if (version != StorageValues.SchemaVersion)
 		{
@@ -39,6 +42,11 @@ internal sealed class ValidateCandidateCommand : IValidateCandidateCommand
 		await unit.Database.OpenConnectionAsync(cancellationToken);
 		SqliteConnection connection = (SqliteConnection)unit.Database.GetDbConnection();
 		await using SqliteCommand check = connection.CreateCommand();
+		check.CommandText = "PRAGMA trusted_schema = OFF; SELECT COUNT(*) FROM sqlite_schema WHERE type IN ('trigger','view') OR sql LIKE 'CREATE VIRTUAL TABLE%';";
+		if (await check.ExecuteScalarAsync(cancellationToken) is not 0L)
+		{
+			throw new InvalidDataException("Unexpected executable schema objects.");
+		}
 		check.CommandText = "PRAGMA quick_check;";
 		if (!Equals(await check.ExecuteScalarAsync(cancellationToken), "ok"))
 		{

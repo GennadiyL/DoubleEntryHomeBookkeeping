@@ -219,11 +219,23 @@ public sealed class SetupWorkflowTests
 		Assert.That(Sql(Master(id), "SELECT COUNT(*) FROM LocalRegistration WHERE SyncDateTime IS NOT NULL"), Is.EqualTo(1));
 	}
 
-	private sealed class CancelAt(SetupStage target, CancellationTokenSource source) : IProgress<SetupStage>
+	private sealed class CancelAt : IProgress<SetupStage>
 	{
+		private readonly SetupStage _target;
+		private readonly CancellationTokenSource _source;
+
+		public CancelAt(SetupStage target, CancellationTokenSource source)
+		{
+			_target = target;
+			_source = source;
+		}
+
 		public void Report(SetupStage value)
 		{
-			if (value == target) { source.Cancel(); }
+			if (value == _target)
+			{
+				_source.Cancel();
+			}
 		}
 	}
 
