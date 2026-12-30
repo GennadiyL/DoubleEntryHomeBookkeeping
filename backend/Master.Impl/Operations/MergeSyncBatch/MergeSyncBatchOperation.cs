@@ -73,7 +73,10 @@ internal sealed class MergeSyncBatchOperation : IMergeSyncBatchOperation
 		BaseEntity candidate = _mapping.Read(set, item, content, set.IsOrdered && (added || deleted || order));
 		SyncMergeRow? row = FindCurrentRow(state, set, candidate);
 		ValidateExistence(item, candidate, row, added);
-		if (IgnoreProtectedRoot(state, item, set)) { return; }
+		if (IgnoreProtectedRoot(item, set))
+		{
+			return;
+		}
 		if (row is null)
 		{
 			row = AddCandidate(state, set, candidate);
@@ -136,10 +139,16 @@ internal sealed class MergeSyncBatchOperation : IMergeSyncBatchOperation
 		}
 	}
 
-	private bool IgnoreProtectedRoot(SyncBatchMergeState state, SyncObject item, SyncEntityState set)
+	private bool IgnoreProtectedRoot(SyncObject item, SyncEntityState set)
 	{
-		if (set.RootId != item.Id) { return false; }
-		_sharedContext.LogService.Warn($"Batch {state.Batch.SyncKey}: ignored a change to protected root {item.Type}/{item.Id}.");
+		if (set.RootId != item.Id)
+		{
+			return false;
+		}
+		if (_sharedContext.LogService.IsWarnEnabled)
+		{
+			_sharedContext.LogService.Warn($"Ignored a change to protected root {set.Type}/{item.Id}.");
+		}
 		return true;
 	}
 

@@ -1,16 +1,12 @@
-using DataAccess.EntityFramework.SqLite;
+using Master.Azure;
 using Master.Azure.Authentication;
-using Master.Impl;
-using Shared.Azure;
-using Shared.Impl;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 FunctionsApplicationBuilder builder = FunctionsApplication.CreateBuilder(args);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.ConfigureFunctionsWebApplication();
 builder.UseMasterAuthentication();
-builder.Services.AddSharedModule();
-builder.Services.AddSharedAzureModule();
-builder.Services.AddEntityFrameworkSqLiteModule();
-builder.Services.AddMasterModule();
+builder.Services.AddAzureMaster(builder.Configuration);
 builder.Build().Run();

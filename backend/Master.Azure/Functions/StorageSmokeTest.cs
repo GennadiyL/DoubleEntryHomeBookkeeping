@@ -1,11 +1,13 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
-using Microsoft.Extensions.Logging;
+using Shared.Contracts;
 using Shared.Contracts.Storage;
 
-namespace Master.Azure;
+namespace Master.Azure.Functions;
 
 /// <summary>
 /// Checks the configured Blob container through the same processor factory as Master.
@@ -16,23 +18,33 @@ namespace Master.Azure;
 /// A rejected write never authorizes deletion of an existing object.
 /// Responses identify the operation without exposing exception messages or data.
 /// </summary>
-public sealed partial class StorageSmokeTest
+public sealed class StorageSmokeTest
 {
 	private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(15);
 	private readonly IStorageProcessorFactory _factory;
-	private readonly ILogger<StorageSmokeTest> _logger;
+	private readonly ISharedContext _sharedContext;
 
-	public StorageSmokeTest(IStorageProcessorFactory factory, ILogger<StorageSmokeTest> logger)
+	public StorageSmokeTest(IStorageProcessorFactory factory, ISharedContext sharedContext)
 	{
 		_factory = factory;
-		_logger = logger;
+		_sharedContext = sharedContext;
 	}
 
 	[Function(nameof(StorageSmokeTest))]
 	public async Task<IActionResult> Run([HttpTrigger(AuthorizationLevel.Anonymous, "post")] HttpRequest request, CancellationToken cancellationToken)
 	{
+		const string functionName = nameof(StorageSmokeTest);
+		ILogService log = _sharedContext.LogService;
+		string requestId = request.HttpContext.TraceIdentifier;
+		long started = Stopwatch.GetTimestamp();
+		if (log.IsWarnEnabled)
+		{
+			log.Warn($"On Enter {functionName}. Request {requestId}.", memberName: functionName);
+		}
+
 		string name = $"test/{Guid.NewGuid():N}.txt";
 		string step = "configure";
+		int? status = null;
 		try
 		{
 			IStorageProcessor storage = _factory.CreateProcessor();
@@ -55,6 +67,11 @@ public sealed partial class StorageSmokeTest
 				step = "compare";
 				if (!expected.AsSpan().SequenceEqual(destination.ToArray()))
 				{
+					status = StatusCodes.Status500InternalServerError;
+					if (log.IsErrorEnabled)
+					{
+						log.Error($"On Exit {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.", memberName: functionName);
+					}
 					return Failure(name, step);
 				}
 			}
@@ -67,24 +84,36 @@ public sealed partial class StorageSmokeTest
 				step = previousStep;
 			}
 
+			status = StatusCodes.Status200OK;
 			return new JsonResult(new { success = true, blob = name });
 		}
-		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
-			throw;
-		}
-		catch (Exception exception)
-		{
-			LogFailure(step, name, exception.GetType().Name);
+			status = StatusCodes.Status500InternalServerError;
+			if (log.IsErrorEnabled)
+			{
+				log.Error(
+					$"On Exit {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.",
+					exception,
+					memberName: functionName);
+			}
 			return Failure(name, step);
 		}
+		finally
+		{
+			if (log.IsWarnEnabled)
+			{
+				string outcome = status switch
+				{
+					null => "Cancelled",
+					StatusCodes.Status200OK => $"HTTP {status} Completed",
+					_ => $"HTTP {status} {step}"
+				};
+				string elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds.ToString("F3", CultureInfo.InvariantCulture);
+				log.Warn($"On Exit {functionName}. Request {requestId}. {outcome}. ElapsedMs={elapsed}", memberName: functionName);
+			}
+		}
 	}
-
-	[LoggerMessage(Level = LogLevel.Error, Message = "Storage smoke test failed at {Step} for {Blob} with {ErrorType}.")]
-	private partial void LogFailure(
-		string step,
-		string blob,
-		string errorType);
 
 	private static JsonResult Failure(string name, string step)
 	{

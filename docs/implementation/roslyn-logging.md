@@ -1,6 +1,6 @@
 # DEHB diagnostic logging
 
-Agreed design for version 1, 2026-12-15. This document describes intended behavior. The current shared DI registration still uses `NullLogService`. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the Windows file conventions in the [TRD](../requirements/TRD.md).
+Agreed design for version 1, 2026-12-15. This document describes intended behavior. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the Windows file conventions in the [TRD](../requirements/TRD.md).
 
 ## Host responsibilities
 
@@ -9,14 +9,18 @@ Keep `ILogService` in `Shared.Contracts`. Each executable selects its implementa
 | Host | Planned implementation | Destination | Level configuration |
 | --- | --- | --- | --- |
 | WinUI | `Log4NetLogService` | Daily local JSON Lines files | Local configuration with automatic reload |
-| Master.Azure | `TelemetryLogService` | `ILogger` through OpenTelemetry and Azure Monitor to Application Insights | Azure App Configuration with dynamic refresh |
+| Master.Azure | `AzureLogService` | `ILogger` through OpenTelemetry and Azure Monitor to Application Insights | Azure App Configuration with dynamic refresh |
 | Tests without a logging requirement | `NullLogService` | None | None |
+
+`Shared.Impl` registers `NullLogService` by default. `Master.Azure` calls `AddAzureLogging()` to select the singleton `AzureLogService` from `Shared.Azure`. It forwards manual diagnostics to the worker's `ILogger` providers. The worker defaults to Warning. Roslyn instrumentation, direct OpenTelemetry export and Azure App Configuration refresh remain planned.
 
 Use the same event conventions in both hosts. Keep diagnostic logs separate from synchronized business data and the in-memory latest synchronization report. Query Azure logs in Application Insights or the linked Log Analytics workspace (`AppTraces`). No dedicated NoSQL database is planned.
 
 ## Roslyn instrumentation and levels
 
-Use Roslyn source transformation at build time, including Release builds. Generate `OnEnter`, `OnError` in `catch` with `throw;`, and `OnExit` in `finally`. Exit records completion of the instrumented scope, including failure. It does not imply success. Record elapsed time on exit. Do not capture return values.
+Start automatic Roslyn instrumentation at the business layer, including Release builds. `OnEnter`, `OnError` and `OnExit` name AOP advice used only by the transformer. During weaving, insert the advice bodies at method entry, at the end of `catch` before `throw;`, and in `finally`, respectively. Only the inserted statements, including ordinary `ILogService` calls, remain at runtime. Keep advice names out of the logging interface. Record elapsed time on exit even after a failure. Do not capture return values.
+
+Azure Functions use manual instrumentation. Exclude these entry points from automatic instrumentation to avoid duplicate events. `MasterFunctions.Execute` and `StorageSmokeTest.Run` call `Warn("On Enter ...")` at entry, `Error("On Exit ...", exception)` for handled failures, and `Warn("On Exit ...")` in `finally`. Messages include the function name and request ID. Exit records elapsed milliseconds and the selected HTTP status with a safe outcome code. Request cancellation propagates and records a cancelled exit without an HTTP status. For downloads, the measured scope ends when the function returns the stream result.
 
 | Event | Level | Default visibility |
 | --- | --- | --- |
@@ -28,7 +32,7 @@ Use Roslyn source transformation at build time, including Release builds. Genera
 
 Resolve each method against all implemented interfaces, including inherited interfaces and explicit implementations. One matching publicly accessible interface is sufficient for Warn, even on an internal class. Methods implementing only internal interfaces, public methods with no interface mapping, and private helpers use Info. An unrelated public interface on the same class has no effect.
 
-Keep the chosen severity when exporting. Use `EventType` to distinguish `MethodEnter`, `MethodExit`, `MethodException`, `Diagnostic` and `Warning`. For example, an operational warning query selects `EventType = Warning`. A severity-only count also includes normal boundary calls. No additional Trace log level is required.
+Keep the chosen severity when exporting. The planned Roslyn instrumentation distinguishes `MethodEnter`, `MethodExit`, `MethodException`, `Diagnostic` and `Warning` through `EventType`. The current manual Azure `Warn` calls share `EventType = Warning`. Their message prefixes identify entry and exit. No additional Trace log level is required.
 
 At public interface boundaries, record sanitized exception details and stack traces. For intermediate calls record the method and exception type to limit duplication. Preserve the original stack on rethrow. When translating an exception, preserve the cause through `InnerException` and sanitize the entire chain before logging.
 

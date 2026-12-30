@@ -1,13 +1,13 @@
 using System.Text.Json;
-using Master.Azure;
+using Master.Azure.Functions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NUnit.Framework;
 using Shared.Azure;
+using Shared.Contracts;
 using Shared.Contracts.Storage;
 using Shared.Impl;
 
@@ -25,6 +25,7 @@ namespace UnitTests.Master;
 internal sealed class StorageSmokeTestTests
 {
 	private IStorageProcessor _storage = null!;
+	private ILogService _log = null!;
 	private StorageSmokeTest _function = null!;
 	private byte[] _payload = [];
 	private string _name = string.Empty;
@@ -35,7 +36,11 @@ internal sealed class StorageSmokeTestTests
 		IStorageProcessorFactory factory = Substitute.For<IStorageProcessorFactory>();
 		_storage = Substitute.For<IStorageProcessor>();
 		factory.CreateProcessor().Returns(_storage);
-		_function = new StorageSmokeTest(factory, NullLogger<StorageSmokeTest>.Instance);
+		ISharedContext shared = Substitute.For<ISharedContext>();
+		_log = shared.LogService;
+		_log.IsErrorEnabled.Returns(true);
+		_log.IsWarnEnabled.Returns(true);
+		_function = new StorageSmokeTest(factory, shared);
 		_storage.Write(
 			Arg.Any<string>(),
 			Arg.Any<Stream>(),
@@ -86,6 +91,7 @@ internal sealed class StorageSmokeTestTests
 		Assert.That(body.GetProperty("blob").GetString(), Is.EqualTo(_name));
 		Assert.That(_name, Does.Match(@"^test/[0-9a-f]{32}\.txt$"));
 		Assert.That(_payload, Is.Not.Empty);
+		AssertLogged("HTTP 200 Completed");
 		await _storage.Received(1).Read(
 			_name,
 			Arg.Any<Stream>(),
@@ -129,6 +135,21 @@ internal sealed class StorageSmokeTestTests
 		Assert.That(body.GetProperty("success").GetBoolean(), Is.False);
 		Assert.That(body.GetProperty("failedStep").GetString(), Is.EqualTo(step));
 		Assert.That(body.GetRawText(), Does.Not.Contain("sensitive details"));
+		_log.Received(step == "compare" ? 0 : 1).Error(
+			$"On Exit StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {body.GetProperty("blob").GetString()}.",
+			Arg.Any<IOException>(),
+			Arg.Any<string>(),
+			Arg.Any<int>(),
+			nameof(StorageSmokeTest));
+		if (step == "compare")
+		{
+			_log.Received(1).Error(
+				$"On Exit StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {_name}.",
+				Arg.Any<string>(),
+				Arg.Any<int>(),
+				nameof(StorageSmokeTest));
+		}
+		AssertLogged($"HTTP 500 {step}");
 		await _storage.Received(step == "write" ? 0 : 1).Delete(Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>());
 	}
 
@@ -146,12 +167,28 @@ internal sealed class StorageSmokeTestTests
 		});
 
 		Assert.CatchAsync<OperationCanceledException>(async () => await Invoke(request.Token));
+		AssertLogged("Cancelled");
 		await _storage.Received(1).Delete(_name, cancellationToken: Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
+	}
+
+	private void AssertLogged(string outcome)
+	{
+		_log.Received(1).Warn(
+			"On Enter StorageSmokeTest. Request smoke-id.",
+			Arg.Any<string>(),
+			Arg.Any<int>(),
+			nameof(StorageSmokeTest));
+		string prefix = $"On Exit StorageSmokeTest. Request smoke-id. {outcome}. ElapsedMs=";
+		_log.Received(1).Warn(
+			Arg.Is<string>(message => message.StartsWith(prefix, StringComparison.Ordinal)),
+			Arg.Any<string>(),
+			Arg.Any<int>(),
+			nameof(StorageSmokeTest));
 	}
 
 	private async Task<JsonResult> Invoke(CancellationToken cancellationToken = default)
 	{
-		DefaultHttpContext context = new();
+		DefaultHttpContext context = new() { TraceIdentifier = "smoke-id" };
 		context.Request.Method = HttpMethods.Post;
 		return (JsonResult)await _function.Run(context.Request, cancellationToken);
 	}

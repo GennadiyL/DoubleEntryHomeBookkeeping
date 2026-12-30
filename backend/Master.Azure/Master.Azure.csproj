@@ -15,6 +15,7 @@
         <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.1.0" />
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="..\Administration.DataAccess.EntityFramework.AzureSql\Administration.DataAccess.EntityFramework.AzureSql.csproj" />
         <ProjectReference Include="..\Master.Impl\Master.Impl.csproj" />
         <ProjectReference Include="..\DataAccess.EntityFramework.SqLite\DataAccess.EntityFramework.SqLite.csproj" />
         <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Master.Azure.Authentication;
+using Master.Contracts.Services.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -32,6 +33,7 @@ internal sealed class MasterAuthenticationTests
 	private ServiceProvider _provider = null!;
 	private IServiceScope _scope = null!;
 	private DefaultHttpContext _http = null!;
+	private AzureMasterOwnerContext _ownerContext = null!;
 	private string Issuer => $"https://{_tenant:D}.ciamlogin.com/{_tenant:D}/v2.0";
 
 	[OneTimeSetUp]
@@ -64,6 +66,7 @@ internal sealed class MasterAuthenticationTests
 	public void CreateRequest()
 	{
 		_scope = _provider.CreateScope();
+		_ownerContext = _scope.ServiceProvider.GetRequiredService<AzureMasterOwnerContext>();
 		_http = new DefaultHttpContext { RequestServices = _scope.ServiceProvider };
 	}
 
@@ -90,12 +93,24 @@ internal sealed class MasterAuthenticationTests
 	[Test]
 	public async Task ValidTokenExposesOnlyTheVerifiedCaller()
 	{
+		_http.Request.Headers["X-Owner-Key"] = Guid.NewGuid().ToString();
 		_http.Request.Headers.Authorization = "Bearer " + Token(string.Empty, string.Empty);
 		_http.Request.Headers["X-MS-CLIENT-PRINCIPAL-ID"] = Guid.NewGuid().ToString();
-		Assert.That(await MasterAuthentication.AuthorizeAsync(_http), Is.EqualTo(200));
-		MasterCaller caller = _http.Features.Get<MasterCaller>()!;
-		Assert.That(caller.TenantId, Is.EqualTo(_tenant));
-		Assert.That(caller.ObjectId, Is.EqualTo(_user));
+		Assert.That(await MasterAuthentication.AuthorizeAsync(_http, _ownerContext), Is.EqualTo(200));
+		AzureMasterOwnerContext ownerContext = _http.Features.Get<AzureMasterOwnerContext>()!;
+		Assert.That(ownerContext.TenantId, Is.EqualTo(_tenant));
+		Assert.That(ownerContext.ObjectId, Is.EqualTo(_user));
+		IMasterOwnerContext owner = _scope.ServiceProvider.GetRequiredService<IMasterOwnerContext>();
+		Assert.That(owner, Is.SameAs(ownerContext));
+		Assert.That(await owner.Authenticate(_user.ToString("D")), Is.True);
+		Assert.That(await owner.Authenticate(Guid.NewGuid().ToString()), Is.False);
+		Assert.That(owner.GetOwnerKey(), Is.EqualTo(_user.ToString("D")));
+		Assert.Throws<InvalidOperationException>(() => _ownerContext.Initialize(_tenant, Guid.NewGuid()));
+
+		using IServiceScope other = _provider.CreateScope();
+		IMasterOwnerContext next = other.ServiceProvider.GetRequiredService<IMasterOwnerContext>();
+		Assert.That(await next.Authenticate(_user.ToString()), Is.False);
+		Assert.Throws<InvalidOperationException>(() => next.GetOwnerKey());
 	}
 
 	[TestCase("")]
@@ -106,9 +121,10 @@ internal sealed class MasterAuthenticationTests
 		_http.Request.Headers["X-MS-CLIENT-PRINCIPAL"] = "e30=";
 		_http.Request.Headers["X-MS-CLIENT-PRINCIPAL-ID"] = _user.ToString();
 		_http.Request.Headers["x-functions-key"] = "local";
-		Assert.That(await MasterAuthentication.AuthorizeAsync(_http), Is.EqualTo(401));
+		Assert.That(await MasterAuthentication.AuthorizeAsync(_http, _ownerContext), Is.EqualTo(401));
 		Assert.That(_http.Response.Headers.WWWAuthenticate.ToString(), Is.EqualTo("Bearer"));
-		Assert.That(_http.Features.Get<MasterCaller>(), Is.Null);
+		Assert.That(_http.Features.Get<AzureMasterOwnerContext>(), Is.Null);
+		Assert.Throws<InvalidOperationException>(() => _ownerContext.GetOwnerKey());
 	}
 
 	[TestCase("iss", "https://other.invalid", 401)]
@@ -132,8 +148,9 @@ internal sealed class MasterAuthenticationTests
 		int expected)
 	{
 		_http.Request.Headers.Authorization = "Bearer " + Token(field, value);
-		Assert.That(await MasterAuthentication.AuthorizeAsync(_http), Is.EqualTo(expected));
-		Assert.That(_http.Features.Get<MasterCaller>(), Is.Null);
+		Assert.That(await MasterAuthentication.AuthorizeAsync(_http, _ownerContext), Is.EqualTo(expected));
+		Assert.That(_http.Features.Get<AzureMasterOwnerContext>(), Is.Null);
+		Assert.Throws<InvalidOperationException>(() => _ownerContext.GetOwnerKey());
 	}
 
 	private string Token(string field, string? value)

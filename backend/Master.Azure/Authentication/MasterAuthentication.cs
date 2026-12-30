@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Master.Contracts.Services.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -33,7 +34,8 @@ internal static class MasterAuthentication
 			async (context, next) =>
 			{
 				HttpContext http = context.GetHttpContext() ?? throw new InvalidOperationException("Missing HTTP context.");
-				int status = await AuthorizeAsync(http);
+				AzureMasterOwnerContext ownerContext = context.InstanceServices.GetRequiredService<AzureMasterOwnerContext>();
+				int status = await AuthorizeAsync(http, ownerContext);
 				if (status != StatusCodes.Status200OK)
 				{
 					context.GetInvocationResult().Value = Results.StatusCode(status);
@@ -50,6 +52,8 @@ internal static class MasterAuthentication
 		Guid audience = RequiredId(configuration, "Entra:ApiClientId");
 		Guid desktop = RequiredId(configuration, "Entra:DesktopClientId");
 		string issuer = $"https://{tenant:D}.ciamlogin.com/{tenant:D}/v2.0";
+		services.AddScoped<AzureMasterOwnerContext>();
+		services.AddScoped<IMasterOwnerContext>(provider => provider.GetRequiredService<AzureMasterOwnerContext>());
 		services.AddAuthentication().AddJwtBearer(options =>
 		{
 			options.Authority = issuer;
@@ -84,7 +88,7 @@ internal static class MasterAuthentication
 				context.User.FindAll("scp").Any(claim => claim.Value.Split(' ').Contains(RequiredScope))));
 	}
 
-	internal static async Task<int> AuthorizeAsync(HttpContext http)
+	internal static async Task<int> AuthorizeAsync(HttpContext http, AzureMasterOwnerContext ownerContext)
 	{
 		AuthenticateResult result = await http.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme);
 		if (!result.Succeeded)
@@ -101,7 +105,8 @@ internal static class MasterAuthentication
 		}
 
 		http.User = principal;
-		http.Features.Set(new MasterCaller(ReadId(principal, "tid"), ReadId(principal, "oid")));
+		ownerContext.Initialize(ReadId(principal, "tid"), ReadId(principal, "oid"));
+		http.Features.Set(ownerContext);
 		return StatusCodes.Status200OK;
 	}
 

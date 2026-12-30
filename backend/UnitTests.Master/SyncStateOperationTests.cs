@@ -163,6 +163,48 @@ public sealed class SyncStateOperationTests
 	}
 
 	[Test]
+	public void ProtectedRootWarningOmitsClientSuppliedData()
+	{
+		ILogService log = _scope.ServiceProvider.GetRequiredService<ISharedContext>().LogService;
+		log.IsWarnEnabled.Returns(true);
+		IMergeSyncBatchOperation operation = _scope.ServiceProvider.GetRequiredService<IMergeSyncBatchOperation>();
+		Dictionary<string, SyncEntityState> graph = Graph();
+		graph[nameof(CategoryGroup)] = graph[nameof(CategoryGroup)] with
+		{
+			RootId = RootsIds.CategoryGroupId,
+			ContentFields = [nameof(CategoryGroup.Name)]
+		};
+		SyncBatch batch = new()
+		{
+			SyncKey = "private key",
+			CreatedAt = DateTime.UtcNow,
+			Priority = ConflictPriority.Local
+		};
+		SyncObject item = new()
+		{
+			Type = nameof(CategoryGroup),
+			Id = RootsIds.CategoryGroupId,
+			EditRevision = 0,
+			ModificationType = ModificationType.Content
+		};
+		item.Properties.Add(nameof(CategoryGroup.Name), JsonSerializer.SerializeToElement("private name"));
+		batch.Updated.Add(item);
+
+		operation.Run(
+			batch,
+			Guid.NewGuid(),
+			1,
+			graph,
+			new());
+
+		log.Received(1).Warn(
+			$"Ignored a change to protected root {nameof(CategoryGroup)}/{RootsIds.CategoryGroupId}.",
+			Arg.Any<string>(),
+			Arg.Any<int>(),
+			Arg.Any<string>());
+	}
+
+	[Test]
 	public void MappingPreservesInvalidPropertyCause()
 	{
 		IMapSyncEntityOperation operation = _scope.ServiceProvider.GetRequiredService<IMapSyncEntityOperation>();
