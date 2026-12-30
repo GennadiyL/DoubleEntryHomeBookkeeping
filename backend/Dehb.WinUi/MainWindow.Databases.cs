@@ -1,0 +1,268 @@
+using Business.Models.Enums;
+using Dehb.WinUi.Common;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Security.Contracts.Authentication;
+using Synchronization.Contracts.Services.Databases;
+
+namespace Dehb.WinUi;
+
+public sealed partial class MainWindow
+{
+	private async Task OpenStartupLocal()
+	{
+		_busy = true;
+		try
+		{
+			LocalInfo? local = await _session!.Host.CallAsync<ILocalSetupService, LocalInfo?>(s => s.GetCurrentLocal());
+			if (local is not null)
+			{
+				await OpenLocal(local.LocalDatasetKey);
+			}
+		}
+		catch (Exception error)
+		{
+			_error.Text = error.Message;
+		}
+		finally
+		{
+			_busy = false;
+		}
+		if (ShouldSynchronize(SyncTrigger.OnStart))
+		{
+			await Synchronize(SyncTrigger.OnStart);
+		}
+		if (_current is null)
+		{
+			await ShowDatabases();
+			return;
+		}
+		Show("Ledger");
+	}
+
+	private async Task OpenLocal(string key)
+	{
+		string? previous = _current?.LocalDatasetKey;
+		await _session!.Host.CallAsync<ILocalSetupService>(s => s.OpenLocal(key));
+		try
+		{
+			await RefreshLocal(key);
+		}
+		catch
+		{
+			if (previous is not null)
+			{
+				await _session.Host.CallAsync<ILocalSetupService>(s => s.OpenLocal(previous));
+				await RefreshLocal(previous);
+			}
+			throw;
+		}
+	}
+
+	private async Task RefreshLocal(string? expectedKey = null, bool forceReload = false)
+	{
+		LocalInfo? local = await _session!.Host.CallAsync<ILocalSetupService, LocalInfo?>(s => s.GetCurrentLocal());
+		if (expectedKey is not null && local?.LocalDatasetKey != expectedKey)
+		{
+			throw new InvalidDataException("The selected Local is unavailable.");
+		}
+		if (!forceReload && _current == local)
+		{
+			return;
+		}
+		if (local is not null)
+		{
+			_session.ReloadSettings();
+		}
+		if (_current is not null && local?.LocalDatasetKey == _current.LocalDatasetKey && local.MasterDatasetKey != _current.MasterDatasetKey)
+		{
+			_latest.Remove(_current.LocalDatasetKey);
+		}
+		_current = local;
+		Title = local is null ? "Double Entry Home Bookkeeping" : $"Double Entry Home Bookkeeping — {local.DisplayName}";
+		_screens.Clear();
+		_screen.Content = null;
+		UpdateNavigation();
+	}
+
+	private void UpdateNavigation()
+	{
+		foreach (string name in _navigation.Keys)
+		{
+			if (name is not ("Databases" or "Settings" or "Help" or "Exit"))
+			{
+				_navigation[name].Button.IsEnabled = _current is not null;
+			}
+		}
+	}
+
+	private async Task RunDatabaseCommand(Func<Task<string?>> action)
+	{
+		if (_busy || !ReferenceEquals(_session!.Coordinator.Top(this), this))
+		{
+			return;
+		}
+		_busy = true;
+		_screen.IsEnabled = false;
+		bool opened = false;
+		try
+		{
+			if (await action() is string key)
+			{
+				await OpenLocal(key);
+				opened = _current is not null;
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			_error.Text = "Cancelled.";
+		}
+		catch (Exception error)
+		{
+			_error.Text = error.Message;
+		}
+		finally
+		{
+			if (!opened)
+			{
+				try
+				{
+					await RefreshLocal();
+				}
+				catch (Exception error)
+				{
+					_current = null;
+					_error.Text = error.Message;
+				}
+			}
+			_screen.IsEnabled = true;
+			_busy = false;
+		}
+		if (opened)
+		{
+			Show("Ledger");
+			return;
+		}
+		await ShowDatabases();
+	}
+
+	private Task RunDatabaseCommand(Func<Task> action) => RunDatabaseCommand(async () =>
+	{
+		await action();
+		return null;
+	});
+
+	private async Task ShowDatabases()
+	{
+		if (_busy || _session is null || !ReferenceEquals(_session.Coordinator.Top(this), this))
+		{
+			return;
+		}
+		_busy = true;
+		_screen.IsEnabled = false;
+		UpdateNavigation();
+		IReadOnlyList<LocalInfo> locals = [];
+		IReadOnlyList<AuthenticationAccountInfo> accounts = [];
+		try
+		{
+			locals = await _session.Host.CallAsync<ILocalSetupService, IReadOnlyList<LocalInfo>>(s => s.GetLocals());
+			if (locals.Any(row => row.OwnerKey is not null))
+			{
+				accounts = await _session.Host.CallAsync<IAuthenticationAdapter, IReadOnlyList<AuthenticationAccountInfo>>(s => s.GetAccounts());
+			}
+		}
+		catch (Exception error)
+		{
+			_error.Text = error.Message;
+		}
+		finally
+		{
+			_screen.IsEnabled = true;
+			_busy = false;
+		}
+		_screens["Databases"] = CreateDatabasesView(locals, accounts);
+		Show("Databases");
+	}
+
+	private ScrollViewer CreateDatabasesView(IReadOnlyList<LocalInfo> locals, IReadOnlyList<AuthenticationAccountInfo> accounts)
+	{
+		string Account(LocalInfo row) => row.AccountLabel ??
+			accounts.FirstOrDefault(account => account.OwnerKey == row.OwnerKey)?.Username ?? row.OwnerKey ?? "Standalone";
+
+		StackPanel panel = new() { Spacing = 14 };
+		panel.Children.Add(Heading("Databases"));
+		if (_current is LocalInfo local)
+		{
+			panel.Children.Add(Ui.Text($"Current Local   {local.DisplayName}     ·     {Account(local)}"));
+			if (local.OwnerKey is string owner)
+			{
+				panel.Children.Add(Ui.Text($"Master   {local.MasterDatasetKey}     ·     Installed revision   {_session!.Host.ReadInstalledRevision()}"));
+				Button latest = Ui.AsyncButton(
+					"Latest result",
+					ShowLatestResult,
+					_error);
+				latest.IsEnabled = _latest.ContainsKey(local.LocalDatasetKey);
+				panel.Children.Add(Ui.Row(
+					Ui.AsyncButton("Sync now", SyncNow, _error),
+					latest,
+					Ui.AsyncButton("Sign in", () => RunDatabaseCommand(() => _setup.SignIn(owner)), _error),
+					Ui.AsyncButton("Disconnect", () => RunDatabaseCommand(() => _setup.Disconnect(local)), _error)));
+			}
+			else
+			{
+				panel.Children.Add(Ui.AsyncButton(
+					"Enable synchronization",
+					() => RunDatabaseCommand(() => _setup.Enable(local)),
+					_error));
+			}
+		}
+		panel.Children.Add(Heading(_current is null ? "Open a Local" : "Other Locals"));
+		ListView list = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = Ui.RowHeight * 10 };
+		Ui.StretchRows(list);
+		foreach (LocalInfo row in locals.Where(row => row.LocalDatasetKey != _current?.LocalDatasetKey))
+		{
+			Grid item = LocalRow(row.DisplayName, Account(row));
+			item.Tag = row.LocalDatasetKey;
+			list.Items.Add(item);
+		}
+		if (list.Items.Count > 0)
+		{
+			panel.Children.Add(LocalRow("Local name", "Account"));
+			panel.Children.Add(list);
+		}
+		else
+		{
+			panel.Children.Add(Ui.Text(_current is null
+				? "Create a Local offline or select a Master to attach."
+				: "No other Locals are available."));
+		}
+		Button open = Ui.AsyncButton(
+			"Open",
+			() => RunDatabaseCommand(() => Task.FromResult(((Grid)list.SelectedItem).Tag as string)),
+			_error);
+		open.IsEnabled = false;
+		list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedIndex >= 0;
+		panel.Children.Add(Ui.Row(
+			open,
+			Ui.AsyncButton("Create Local", () => RunDatabaseCommand(_setup.CreateLocal), _error),
+			Ui.AsyncButton("Browse Masters", () => RunDatabaseCommand(_setup.BrowseMasters), _error)));
+		return new ScrollViewer { Content = panel, IsTabStop = false };
+	}
+
+	private static TextBlock Heading(string title) => new() { Text = title, FontWeight = FontWeights.SemiBold };
+
+	private static Grid LocalRow(string name, string account)
+	{
+		Grid row = new() { ColumnSpacing = 16 };
+		foreach (string value in new[] { name, account })
+		{
+			TextBlock text = new() { Text = value, TextTrimming = TextTrimming.CharacterEllipsis };
+			ToolTipService.SetToolTip(text, value);
+			Grid.SetColumn(text, row.ColumnDefinitions.Count);
+			row.ColumnDefinitions.Add(new ColumnDefinition());
+			row.Children.Add(text);
+		}
+		return row;
+	}
+}

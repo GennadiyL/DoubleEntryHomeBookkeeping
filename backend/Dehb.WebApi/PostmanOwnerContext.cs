@@ -26,5 +26,11 @@ internal sealed class PostmanOwnerContext : IMasterOwnerContext
 		_ownerKey = key.ToString("D");
 	}
 
+	public Task<bool> Authenticate(string expectedOwnerKey, CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		return Task.FromResult(_ownerKey == expectedOwnerKey);
+	}
+
 	public string GetOwnerKey() => _ownerKey;
 }

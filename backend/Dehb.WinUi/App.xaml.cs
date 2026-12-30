@@ -25,7 +25,7 @@ public partial class App : Application
 			IConfiguration configuration = _sharedScope!.ServiceProvider.GetRequiredService<IConfiguration>();
 			string directory = Path.GetFullPath(configuration[Business.Models.Constants.StorageValues.LocalDirectoryConfigurationKey]
 				?? throw new InvalidDataException("DataAccess:LocalDirectory is required."), AppContext.BaseDirectory);
-			string localPath = Path.Combine(directory, Business.Models.Constants.StorageValues.LocalFileName).ToUpperInvariant();
+			string localPath = Path.TrimEndingDirectorySeparator(directory).ToUpperInvariant();
 			string instanceKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(localPath)));
 			instance = AppInstance.FindOrRegisterForKey("DoubleEntryHomeBookkeeping.Local." + instanceKey);
 			if (!instance.IsCurrent)

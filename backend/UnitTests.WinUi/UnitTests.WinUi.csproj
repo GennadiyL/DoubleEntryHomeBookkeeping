@@ -9,6 +9,20 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\Adapter.WinUi\Adapter.WinUi.csproj" />
+        <ProjectReference Include="..\Administration.DataAccess.EntityFramework\Administration.DataAccess.EntityFramework.csproj" />
+        <ProjectReference Include="..\Business.Impl\Business.Impl.csproj" />
+        <ProjectReference Include="..\DataAccess.EntityFramework.SqLite\DataAccess.EntityFramework.SqLite.csproj" />
+        <ProjectReference Include="..\Master.Impl\Master.Impl.csproj" />
+        <ProjectReference Include="..\Messaging.InProcessBus\Messaging.InProcessBus.csproj" />
+        <ProjectReference Include="..\Reporting.Impl\Reporting.Impl.csproj" />
+        <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
+        <ProjectReference Include="..\Synchronization.Impl\Synchronization.Impl.csproj" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.12" />
+        <PackageReference Include="NSubstitute" Version="5.3.0" />
+        <Compile Include="..\Dehb.WinUi\Hosting\BusinessHost.cs" Link="Hosting\BusinessHost.cs" />
+        <Compile Include="..\Dehb.WinUi\Hosting\LocalMasterOwnerContext.cs" Link="Hosting\LocalMasterOwnerContext.cs" />
+        <Compile Include="..\Dehb.WinUi\Hosting\LocalMasterRegistry.cs" Link="Hosting\LocalMasterRegistry.cs" />
+        <Compile Include="..\Dehb.WinUi\Synchronizations\SynchronizationResult.cs" Link="Synchronizations\SynchronizationResult.cs" />
         <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.12" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
 

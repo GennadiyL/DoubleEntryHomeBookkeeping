@@ -1,4 +1,10 @@
 using Adapter.WinUi;
+using Administration.DataAccess.EntityFramework;
+using Business.Models.Enums;
+using Master.Contracts.Services.Security;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Synchronization.Contracts.Services.Diagnostics;
 using Business.Models.Constants;
 using Business.Impl;
 using DataAccess.Contracts;
@@ -27,8 +33,17 @@ internal sealed partial class BusinessHost : IDisposable
 		_sharedContext = sharedContext;
 		IConfigurationRoot configuration = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
 			.AddJsonFile("appsettings.json", false).Build();
+		ServiceCollection services = ConfigureServices(configuration);
+		_services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	internal static ServiceCollection ConfigureServices(IConfiguration configuration)
+	{
 		string directory = Path.GetFullPath(configuration[StorageValues.LocalDirectoryConfigurationKey]!, AppContext.BaseDirectory);
 		configuration[StorageValues.LocalDirectoryConfigurationKey] = directory;
+		string root = Path.GetFullPath(configuration["fileStorage:Root"]!, AppContext.BaseDirectory);
+		configuration["fileStorage:Root"] = root;
+		SqliteConnectionStringBuilder registry = new() { DataSource = Path.Combine(root, "registry.db"), Pooling = false };
 		ServiceCollection services = new();
 		services.AddLogging();
 		services.AddSingleton<IConfiguration>(configuration);
@@ -36,16 +51,29 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddAdapterWinUiModule();
 		services.AddBusinessModule();
 		services.AddEntityFrameworkSqLiteModule();
+		services.AddAdministrationEntityFrameworkModule(options => options.UseSqlite(registry.ConnectionString));
+		services.AddSingleton<LocalMasterRegistry>();
+		services.AddScoped<IMasterOwnerContext, LocalMasterOwnerContext>();
 		services.AddMasterModule();
-		services.AddMasterSetup();
-		services.AddSynchronizationModule();
+		services.AddMasterAdministration();
+		services.AddDatabaseSynchronization();
 		services.AddReportingModule();
-		services.AddLocalMasterAdapter();
+		services.AddLocalDatabaseMasterAdapter();
 		services.AddMessagingInProcessBusModule();
-		_services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+		return services;
 	}
 
-	public AsyncServiceScope CreateScope() => _services.CreateAsyncScope();
+	public Task CallAsync<TS>(Func<TS, Task> operation) where TS : notnull => CallAsync<TS, bool>(async service =>
+	{
+		await operation(service).ConfigureAwait(false);
+		return true;
+	});
+
+	public SyncTrigger ReadSyncTrigger() => Call<IUnitOfWorkFactory, SyncTrigger>(async factory =>
+		(await factory.CreateLocal().LocalConfigRepo.GetAll().ConfigureAwait(false)).Single().SyncTrigger);
+
+	public Task<SyncReportInfo?> ReadLatestReport() => CallAsync<IServiceProvider, SyncReportInfo?>(provider =>
+		provider.GetService<IDiagnosticsService>()?.GetLatestSyncReport() ?? Task.FromResult<SyncReportInfo?>(null));
 
 	public T Call<TS, T>(Func<TS, Task<T>> operation) where TS : notnull
 	{
@@ -92,6 +120,8 @@ internal sealed partial class BusinessHost : IDisposable
 		}
 		return new SystemConfig
 		{
+			OwnerKey = settings.OwnerKey,
+			MasterDatasetKey = settings.MasterDatasetKey,
 			BaseCurrencyId = settings.BaseCurrencyId,
 			CurrentRevision = settings.CurrentRevision,
 			AmountPrecision = settings.AmountPrecision,

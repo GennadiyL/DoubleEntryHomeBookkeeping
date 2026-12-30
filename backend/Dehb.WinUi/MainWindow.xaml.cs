@@ -16,8 +16,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Xml.Linq;
 using Shared.Contracts;
-using Dehb.WinUi.Synchronizations;
-using Synchronization.Contracts.Services.Synchronizations;
+using Synchronization.Contracts.Services.Databases;
 
 namespace Dehb.WinUi;
 
@@ -26,9 +25,10 @@ public sealed partial class MainWindow : IDisposable
 	private readonly ISharedContext _sharedContext;
 	private readonly Dictionary<string, (Button Button, Image Icon)> _navigation = new();
 	private UiSession? _session;
-	private SetupFlow? _setup;
-	private bool _synchronizing;
-	private bool _localReady = true;
+	private SetupFlow _setup = null!;
+	private LocalInfo? _current;
+	private bool _busy;
+	private bool _exitConfirmed;
 	private Action? _cancelSynchronization;
 	private readonly Dictionary<string, FrameworkElement> _screens = new();
 	private readonly ContentControl _screen = new() { IsTabStop = false, TabFocusNavigation = KeyboardNavigationMode.Cycle, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
@@ -42,19 +42,7 @@ public sealed partial class MainWindow : IDisposable
 		Root.Resources["SidebarBackground"] = new SolidColorBrush(Ui.ParseColor(((App)Application.Current).UiSettings.MainWindow.SideBarBackColor));
 		WindowPlacement.Attach(_sharedContext, this, ((App)Application.Current).UiSettings.MainWindow);
 		Root.Loaded += StartOnce;
-		AppWindow.Closing += (_, args) =>
-		{
-			if (_setup is not null)
-			{
-				args.Cancel = true;
-				ActivateTop();
-				return;
-			}
-			if (!_synchronizing) { return; }
-			args.Cancel = true;
-			_cancelSynchronization?.Invoke();
-			ActivateTop();
-		};
+		AppWindow.Closing += OnClosing;
 		Activated += (_, args) =>
 		{
 			if (args.WindowActivationState != WindowActivationState.Deactivated &&
@@ -65,7 +53,7 @@ public sealed partial class MainWindow : IDisposable
 		};
 		Closed += (_, _) => Dispose();
 	}
-	public void ActivateTop() => (_setup?.Active ?? _session?.Coordinator.Top(this) ?? this).Activate();
+	public void ActivateTop() => (_session?.Coordinator.Top(this) ?? this).Activate();
 	public void Dispose() { _session?.Dispose(); _session = null; GC.SuppressFinalize(this); }
 	private void StartOnce(object sender, RoutedEventArgs args)
 	{
@@ -75,7 +63,7 @@ public sealed partial class MainWindow : IDisposable
 
 	private async void Start()
 	{
-		if (_setup is not null) { return; }
+		if (_busy) { return; }
 		Dispose();
 		_screens.Clear();
 		if (_error.Parent is Panel previousParent)
@@ -85,26 +73,11 @@ public sealed partial class MainWindow : IDisposable
 
 		try
 		{
-			BusinessHost host = new(_sharedContext);
-			_setup = new SetupFlow(this, host, ((App)Application.Current).UiSettings);
-			try
-			{
-				if (!await _setup.Run())
-				{
-					host.Dispose();
-					_setup = null;
-					Close();
-					return;
-				}
-				_error.Text = _setup.PostInstallError ?? "";
-			}
-			catch
-			{
-				host.Dispose();
-				throw;
-			}
-			finally { _setup = null; }
-			_session = new(host);
+			_session = new(new BusinessHost(_sharedContext));
+			_setup = new SetupFlow(
+				this,
+				_session,
+				((App)Application.Current).UiSettings);
 			Root.ColumnDefinitions.Clear();
 			Root.Children.Clear();
 			Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
@@ -124,7 +97,7 @@ public sealed partial class MainWindow : IDisposable
 				AddSidebarItem(navigation, catalog, true, () => { Show(catalog); return Task.CompletedTask; });
 			}
 			AddSidebarHeading(navigation, "Application", true);
-			AddSidebarItem(navigation, "Synchronization", true, () => { Show("Synchronization"); return Task.CompletedTask; });
+			AddSidebarItem(navigation, "Databases", true, ShowDatabases);
 			AddSidebarItem(navigation, "Settings", false, () => Task.CompletedTask);
 			AddSidebarItem(navigation, "Help", true, async () =>
 			{
@@ -164,11 +137,15 @@ public sealed partial class MainWindow : IDisposable
 			_screen.Margin = new Thickness(20, 16, 16, 16);
 			Grid.SetColumn(_screen, 1);
 			Root.Children.Add(_screen);
-			Show("Ledger");
+			await OpenStartupLocal();
 		}
 		catch (Exception e)
 		{
 			Root.Children.Clear();
+			if (_error.Parent is Panel parent)
+			{
+				parent.Children.Remove(_error);
+			}
 			_error.Text = "Cannot open Local database: " + e.Message;
 			StackPanel failure = new() { Spacing = 12 };
 			failure.Children.Add(_error);
@@ -199,7 +176,10 @@ public sealed partial class MainWindow : IDisposable
 		TextBlock label = new() { Text = name, FontSize = ((App)Application.Current).UiSettings.MainWindow.SideBarFontSize, VerticalAlignment = VerticalAlignment.Center };
 		Grid.SetColumn(label, 1);
 		content.Children.Add(label);
-		Button button = Ui.AsyncButton(name, action, _error);
+		Button button = Ui.AsyncButton(
+			name,
+			() => _busy ? Task.CompletedTask : action(),
+			_error);
 		Style sidebarStyle = new(typeof(Button)) { BasedOn = (Style)Root.Resources["SidebarButtonStyle"] };
 		Ui.ApplyFocusStyle(sidebarStyle);
 		button.Style = sidebarStyle;
@@ -219,7 +199,7 @@ public sealed partial class MainWindow : IDisposable
 			"Projects" => VirtualKey.F8,
 			"Templates" => VirtualKey.F9,
 			"Currencies" => VirtualKey.F10,
-			"Synchronization" => VirtualKey.F3,
+			"Databases" => VirtualKey.F3,
 			"Settings" => VirtualKey.F2,
 			"Help" => VirtualKey.F1,
 			"Exit" => VirtualKey.F4,
@@ -229,7 +209,7 @@ public sealed partial class MainWindow : IDisposable
 		shortcut.Invoked += async (_, args) =>
 		{
 			args.Handled = true;
-			if (!button.IsEnabled || _session is null || !ReferenceEquals(_session.Coordinator.Top(this), this))
+			if (_busy || !button.IsEnabled || _session is null || !ReferenceEquals(_session.Coordinator.Top(this), this))
 			{
 				return;
 			}
@@ -292,13 +272,13 @@ public sealed partial class MainWindow : IDisposable
 		{
 			return;
 		}
-		if (_synchronizing || !ReferenceEquals(_session.Coordinator.Top(this), this)) { return; }
-		if (!_localReady && name != "Synchronization") { throw new InvalidOperationException("Local refresh failed. Retry synchronization before opening data screens."); }
+		if (_busy || !ReferenceEquals(_session.Coordinator.Top(this), this)) { return; }
+		if (_current is null && name != "Databases") { return; }
 
 		_session.Coordinator.DockedCatalog = name;
 		if (!_screens.TryGetValue(name, out FrameworkElement? view))
 		{
-			view = name == "Synchronization" ? CreateSynchronizationView() : name == "Ledger" ? new LedgerView(_session, this) : name == "Currencies" ? new CurrencyView(_session, this) : new CatalogView(_session, this, name, false, false, false);
+			view = name == "Ledger" ? new LedgerView(_session, this) : name == "Currencies" ? new CurrencyView(_session, this) : new CatalogView(_session, this, name, false, false, false);
 			_screens[name] = view;
 		}
 		else if (view is CatalogView catalog)
@@ -344,98 +324,4 @@ public sealed partial class MainWindow : IDisposable
 		}
 	}
 
-	private StackPanel CreateSynchronizationView()
-	{
-		StackPanel panel = new() { Spacing = 16 };
-		panel.Children.Add(Ui.Text("Synchronization"));
-		if (_localReady && _session is not null)
-		{
-			long revision = _session.Host.ReadInstalledRevision();
-			panel.Children.Add(Ui.Text("Installed revision: " + revision.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-		}
-		Button synchronize = Ui.AsyncButton("Sync now", Synchronize, _error);
-		synchronize.HorizontalAlignment = HorizontalAlignment.Left;
-		panel.Children.Add(synchronize);
-		return panel;
-	}
-
-	private async Task Synchronize()
-	{
-		if (_session is null || _synchronizing || !ReferenceEquals(_session.Coordinator.Top(this), this)) { return; }
-		_synchronizing = true;
-		try
-		{
-			using SynchronizationViewModel model = new();
-			UiSettings settings = ((App)Application.Current).UiSettings;
-			using SynchronizationPopup popup = new(this, _session.Coordinator, model, settings.SynchronizationProgressPopup);
-			_cancelSynchronization = () => model.CancelCommand.Execute(null);
-			Task<bool> closed = popup.Show();
-			SynchronizeInfo? result = null;
-			Exception? failure = null;
-			long? installedRevision = null;
-			string? reloadError = null;
-			IProgress<SynchronizationStage> progress = new Progress<SynchronizationStage>(stage =>
-				DispatcherQueue.TryEnqueue(() => model.Report(stage)));
-			try
-			{
-				result = await _session.Host.Synchronize(progress, model.Token);
-			}
-			catch (Exception exception) { failure = exception; }
-			finally
-			{
-				model.Complete();
-				_cancelSynchronization = null;
-				_screens.Clear();
-				_screen.Content = null;
-				try
-				{
-					_session.ReloadSettings();
-					_session.Currencies();
-					installedRevision = _session.Host.ReadInstalledRevision();
-					_localReady = true;
-					_error.Text = "";
-				}
-				catch (Exception exception)
-				{
-					_localReady = false;
-					reloadError = "Local refresh failed: " + exception.Message;
-					_error.Text = reloadError;
-				}
-				popup.Finish();
-				await closed;
-			}
-			await ShowSynchronizationResult(result, failure, installedRevision, reloadError, settings.SynchronizationResultPopup);
-		}
-		finally
-		{
-			_cancelSynchronization = null;
-			_synchronizing = false;
-			Show("Synchronization");
-		}
-	}
-
-	private async Task ShowSynchronizationResult(SynchronizeInfo? result, Exception? failure, long? installedRevision, string? reloadError, UiEditorPopupSettings settings)
-	{
-		using EditorWindow summary = new(this, _session!.Coordinator, "Synchronization.Result", "Synchronization result", new SizeInt32(settings.Width, settings.Height));
-		List<string> lines = ["Outcome: " + (failure is null ? result?.Outcome.ToString() ?? "Unknown" : "Failed")];
-		if (failure is not null) { lines.Add("Error: " + failure.Message); }
-		if (result?.Reason is { } reason) { lines.Add("Reason: " + reason); }
-		lines.Add("Installed revision: " + (installedRevision?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "Unavailable"));
-		if (result?.Outcome != SynchronizationOutcome.Complete || failure is not null)
-		{
-			lines.Add("Changes already applied to Master or installed locally are not rolled back. Choose Sync now to try again.");
-		}
-		if (reloadError is not null) { lines.Add(reloadError); }
-		TextBlock text = Ui.Text(string.Join("\n\n", lines));
-		text.TextWrapping = TextWrapping.Wrap;
-		text.IsTextSelectionEnabled = true;
-		text.Margin = new Thickness(0, 0, 24, 0);
-		summary.SetFieldContent(new ScrollViewer { Content = text, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-		summary.Commands.HorizontalAlignment = HorizontalAlignment.Center;
-		Grid.SetColumnSpan(summary.Commands, 2);
-		Button closeButton = Ui.DialogButton("Close", summary.Close, summary.Error);
-		EditorToolTips.SetHint(closeButton, "Close (Escape)");
-		summary.Commands.Children.Add(closeButton);
-		await summary.Show();
-	}
 }

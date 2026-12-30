@@ -109,6 +109,7 @@ public sealed class DatabasesTests
 			services.AddSingleton(locks);
 		}
 		IMasterOwnerContext caller = Substitute.For<IMasterOwnerContext>();
+		caller.Authenticate(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>() == _owner);
 		caller.GetOwnerKey().Returns(_ => _owner);
 		services.AddSingleton(caller);
 		services.AddMasterModule();

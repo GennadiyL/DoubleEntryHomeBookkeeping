@@ -20,13 +20,10 @@ internal sealed partial class UiSession : IDisposable
 {
 	public BusinessHost Host { get; }
 	public PopupCoordinator Coordinator { get; } = new();
-	public SystemConfig Settings { get; private set; }
-	public void ReloadSettings() => Settings = Host.ReadSettings();
-	public UiSession(BusinessHost host)
-	{
-		Host = host;
-		try { Settings = Host.ReadSettings(); } catch { Host.Dispose(); throw; }
-	}
+	private SystemConfig? _settings;
+	public SystemConfig Settings => _settings ?? throw new InvalidOperationException("Open a Local first.");
+	public void ReloadSettings() => _settings = Host.ReadSettings();
+	public UiSession(BusinessHost host) => Host = host;
 	public List<CurrencyInfo> Currencies() => Host.Call<ICurrencyService, List<CurrencyInfo>>(s => s.GetAllCurrencies());
 	public string CurrencyCode(Guid id) => Currencies().Single(c => c.Id == id).Code;
 	public decimal BaseAmount(decimal amount, decimal rate) => decimal.Round(checked(amount * rate), Settings.AmountPrecision, MidpointRounding.ToEven);

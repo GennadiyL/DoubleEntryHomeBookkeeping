@@ -64,6 +64,7 @@
         <ProjectReference Include="..\WinUi.Controls\WinUi.Controls.csproj" />
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="..\Administration.DataAccess.EntityFramework\Administration.DataAccess.EntityFramework.csproj" />
         <ProjectReference Include="..\Business.Impl\Business.Impl.csproj" />
         <ProjectReference Include="..\Reporting.Impl\Reporting.Impl.csproj" />
         <ProjectReference Include="..\Master.Impl\Master.Impl.csproj" />

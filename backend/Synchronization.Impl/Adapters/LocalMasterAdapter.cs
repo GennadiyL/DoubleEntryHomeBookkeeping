@@ -32,14 +32,19 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		return MatchesOwner(scope.ServiceProvider, ownerKey) ? AuthorizationResult.Authorized : AuthorizationResult.LoginRequired;
+		IMasterOwnerContext owner = scope.ServiceProvider.GetRequiredService<IMasterOwnerContext>();
+		return await owner.Authenticate(ownerKey, cancellationToken) ? AuthorizationResult.Authorized : AuthorizationResult.LoginRequired;
 	}
 
 	public async Task<IReadOnlyList<MasterPublicInfo>> ListMasters(string ownerKey, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		return await Resolve<IMasterAdministrationService>(scope.ServiceProvider, ownerKey).ListMasters(cancellationToken);
+		IMasterAdministrationService service = await Resolve<IMasterAdministrationService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
+		return await service.ListMasters(cancellationToken);
 	}
 
 	public async Task<string> CreateMaster(
@@ -49,7 +54,11 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		return await Resolve<IMasterAdministrationService>(scope.ServiceProvider, ownerKey).CreateMaster(param, cancellationToken);
+		IMasterAdministrationService service = await Resolve<IMasterAdministrationService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
+		return await service.CreateMaster(param, cancellationToken);
 	}
 
 	public async Task<long> RegisterLocal(
@@ -60,7 +69,11 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		return await Resolve<IMasterAdministrationService>(scope.ServiceProvider, ownerKey).RegisterLocal(
+		IMasterAdministrationService service = await Resolve<IMasterAdministrationService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
+		return await service.RegisterLocal(
 			masterDatasetKey,
 			localDatasetKey,
 			cancellationToken);
@@ -74,7 +87,11 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		await Resolve<IMasterAdministrationService>(scope.ServiceProvider, ownerKey).UnregisterLocal(
+		IMasterAdministrationService service = await Resolve<IMasterAdministrationService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
+		await service.UnregisterLocal(
 			masterDatasetKey,
 			localDatasetKey,
 			cancellationToken);
@@ -87,7 +104,11 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		await Resolve<IMasterAdministrationService>(scope.ServiceProvider, ownerKey).DeleteMaster(masterDatasetKey, cancellationToken);
+		IMasterAdministrationService service = await Resolve<IMasterAdministrationService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
+		await service.DeleteMaster(masterDatasetKey, cancellationToken);
 	}
 
 	public async Task<SynchronizeResponse> Synchronize(
@@ -97,7 +118,10 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		IMasterService service = Resolve<IMasterService>(scope.ServiceProvider, ownerKey);
+		IMasterService service = await Resolve<IMasterService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
 		MasterDtos.SynchronizeRequest command = new() { Container = request.Container };
 		MasterDtos.SynchronizeResponse result = await service.Synchronize(command, cancellationToken);
 		return new SynchronizeResponse { Revision = result.Revision };
@@ -110,7 +134,10 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		IMasterService service = Resolve<IMasterService>(scope.ServiceProvider, ownerKey);
+		IMasterService service = await Resolve<IMasterService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
 		MasterDtos.DownloadRequest command = new()
 		{
 			MasterDatasetKey = request.MasterDatasetKey,
@@ -128,7 +155,10 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-		IMasterService service = Resolve<IMasterService>(scope.ServiceProvider, ownerKey);
+		IMasterService service = await Resolve<IMasterService>(
+			scope.ServiceProvider,
+			ownerKey,
+			cancellationToken);
 		MasterDtos.AcknowledgeRequest command = new()
 		{
 			MasterDatasetKey = request.MasterDatasetKey,
@@ -139,13 +169,13 @@ internal sealed class LocalMasterAdapter : IMasterAdapter
 		return new AcknowledgeResponse { IsSuccess = result.IsSuccess };
 	}
 
-	private static bool MatchesOwner(IServiceProvider services, string ownerKey) =>
-		!string.IsNullOrWhiteSpace(ownerKey) &&
-		services.GetRequiredService<IMasterOwnerContext>().GetOwnerKey() == ownerKey;
-
-	private static TService Resolve<TService>(IServiceProvider services, string ownerKey) where TService : class
+	private static async Task<TService> Resolve<TService>(
+		IServiceProvider services,
+		string ownerKey,
+		CancellationToken cancellationToken) where TService : class
 	{
-		if (!MatchesOwner(services, ownerKey))
+		IMasterOwnerContext owner = services.GetRequiredService<IMasterOwnerContext>();
+		if (!await owner.Authenticate(ownerKey, cancellationToken) || owner.GetOwnerKey() != ownerKey)
 		{
 			throw new MasterOperationException(MasterFailure.MasterUnavailable, "The selected account is unavailable.");
 		}
