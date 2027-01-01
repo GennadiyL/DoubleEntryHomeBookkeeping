@@ -14,9 +14,9 @@ public interface ILocalSetupService
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Lists openable Local databases for startup and switching.
+	/// Lists usable Locals and reports unavailable files with their failure reasons.
 	/// </summary>
-	public Task<IReadOnlyList<LocalInfo>> GetLocals(
+	public Task<LocalDiscoveryInfo> GetLocals(
 		CancellationToken cancellationToken = default);
 
 	/// <summary>

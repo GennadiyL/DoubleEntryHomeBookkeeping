@@ -31,6 +31,7 @@ internal sealed class SetupFlow
 	private readonly UiSession _session;
 	private readonly UiSettings _settings;
 	private BusinessHost Host => _session.Host;
+	public LocalAvailability Availability { get; } = new();
 
 	public SetupFlow(
 		Window owner,
@@ -48,6 +49,20 @@ internal sealed class SetupFlow
 		"Databases." + title,
 		title,
 		new SizeInt32(size.Width, size.Height));
+
+	public async Task ReadLocals(LocalInfo? current = null)
+	{
+		try
+		{
+			LocalDiscoveryInfo discovery = await Host.CallAsync<ILocalSetupService, LocalDiscoveryInfo>(s => s.GetLocals());
+			Availability.Update(discovery, current);
+		}
+		catch (Exception error)
+		{
+			Availability.Update(null, current);
+			Host.SharedContext.LogService.Warn("Could not check the Databases folder.", error);
+		}
+	}
 
 	public async Task<string?> CreateLocal()
 	{
@@ -101,6 +116,12 @@ internal sealed class SetupFlow
 			try
 			{
 				key = await Host.CallAsync<ILocalSetupService, string>(s => s.CreateLocal(input));
+			}
+			catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
+			{
+				await ReadLocals();
+				dialog.Error.Text = Availability.CreateError();
+				return;
 			}
 			catch (Exception error)
 			{

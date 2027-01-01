@@ -38,7 +38,7 @@ public sealed class AdministrationDbContext : DbContext
 		modelBuilder.Entity<MasterEntity>(master =>
 		{
 			master.ToTable("Master", table => table.HasCheckConstraint("CK_Master_Publication",
-				"([State] = 1 AND LastOriginatorContact IS NULL) OR ([State] IN (2, 3) AND LastOriginatorContact IS NOT NULL)"));
+				"([State] = 1 AND LastOriginatorContact IS NULL) OR ([State] IN (2, 3, 4) AND LastOriginatorContact IS NOT NULL)"));
 			master.Property(row => row.Id).ValueGeneratedNever();
 			master.HasOne(row => row.Owner).WithMany().HasForeignKey(row => row.OwnerId)
 				.OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_Master_Owner");

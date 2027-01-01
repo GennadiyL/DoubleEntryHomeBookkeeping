@@ -1,5 +1,6 @@
 using Business.Models.Enums;
 using Dehb.WinUi.Common;
+using Dehb.WinUi.Setups;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -21,6 +22,10 @@ public sealed partial class MainWindow
 			{
 				await OpenLocal(local.LocalDatasetKey);
 			}
+		}
+		catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
+		{
+			_error.Text = "The last Local could not be opened. Check its file access or open another Local.";
 		}
 		catch (Exception error)
 		{
@@ -119,6 +124,10 @@ public sealed partial class MainWindow
 		{
 			_error.Text = "Cancelled.";
 		}
+		catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
+		{
+			_error.Text = "The operation could not finish. Check file access and try again.";
+		}
 		catch (Exception error)
 		{
 			_error.Text = error.Message;
@@ -134,7 +143,9 @@ public sealed partial class MainWindow
 				catch (Exception error)
 				{
 					_current = null;
-					_error.Text = error.Message;
+					_error.Text = LocalAvailability.IsAccessFailure(error)
+						? "The current Local could not be opened. Check its file access or open another Local."
+						: error.Message;
 				}
 			}
 			_screen.IsEnabled = true;
@@ -163,12 +174,11 @@ public sealed partial class MainWindow
 		_busy = true;
 		_screen.IsEnabled = false;
 		UpdateNavigation();
-		IReadOnlyList<LocalInfo> locals = [];
 		IReadOnlyList<AuthenticationAccountInfo> accounts = [];
 		try
 		{
-			locals = await _session.Host.CallAsync<ILocalSetupService, IReadOnlyList<LocalInfo>>(s => s.GetLocals());
-			if (locals.Any(row => row.OwnerKey is not null))
+			await _setup.ReadLocals(_current);
+			if (_setup.Availability.Locals.Any(row => row.OwnerKey is not null))
 			{
 				accounts = await _session.Host.CallAsync<IAuthenticationAdapter, IReadOnlyList<AuthenticationAccountInfo>>(s => s.GetAccounts());
 			}
@@ -182,18 +192,39 @@ public sealed partial class MainWindow
 			_screen.IsEnabled = true;
 			_busy = false;
 		}
-		_screens["Databases"] = CreateDatabasesView(locals, accounts);
+		_screens["Databases"] = CreateDatabasesView(_setup.Availability, accounts);
 		Show("Databases");
 	}
 
-	private ScrollViewer CreateDatabasesView(IReadOnlyList<LocalInfo> locals, IReadOnlyList<AuthenticationAccountInfo> accounts)
+	private ScrollViewer CreateDatabasesView(LocalAvailability availability, IReadOnlyList<AuthenticationAccountInfo> accounts)
 	{
 		string Account(LocalInfo row) => row.AccountLabel ??
 			accounts.FirstOrDefault(account => account.OwnerKey == row.OwnerKey)?.Username ?? row.OwnerKey ?? "Standalone";
 
 		StackPanel panel = new() { Spacing = 14 };
 		panel.Children.Add(Heading("Databases"));
-		if (_current is LocalInfo local)
+		if (availability.Warning() is string warning)
+		{
+			StackPanel details = new() { Spacing = 8 };
+			if (availability.Restriction is string restriction)
+			{
+				details.Children.Add(Ui.Text(restriction));
+			}
+			TextBlock files = Ui.Text(warning);
+			files.IsTextSelectionEnabled = true;
+			details.Children.Add(files);
+			details.Children.Add(Ui.AsyncButton("Retry", ShowDatabases, _error));
+			panel.Children.Add(new InfoBar
+			{
+				Title = "Local databases unavailable",
+				Severity = InfoBarSeverity.Warning,
+				IsClosable = false,
+				IsOpen = true,
+				Content = details
+			});
+		}
+		LocalInfo? current = availability.Locals.FirstOrDefault(row => row.LocalDatasetKey == _current?.LocalDatasetKey);
+		if (current is LocalInfo local)
 		{
 			panel.Children.Add(Ui.Text($"Current Local   {local.DisplayName}     ·     {Account(local)}"));
 			if (local.OwnerKey is string owner)
@@ -218,10 +249,10 @@ public sealed partial class MainWindow
 					_error));
 			}
 		}
-		panel.Children.Add(Heading(_current is null ? "Open a Local" : "Other Locals"));
+		panel.Children.Add(Heading(current is null ? "Open a Local" : "Other Locals"));
 		ListView list = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = Ui.RowHeight * 10 };
 		Ui.StretchRows(list);
-		foreach (LocalInfo row in locals.Where(row => row.LocalDatasetKey != _current?.LocalDatasetKey))
+		foreach (LocalInfo row in availability.Locals.Where(row => row.LocalDatasetKey != current?.LocalDatasetKey))
 		{
 			Grid item = LocalRow(row.DisplayName, Account(row));
 			item.Tag = row.LocalDatasetKey;
@@ -232,9 +263,9 @@ public sealed partial class MainWindow
 			panel.Children.Add(LocalRow("Local name", "Account"));
 			panel.Children.Add(list);
 		}
-		else
+		else if (availability.CanVerifyLinksAndNames)
 		{
-			panel.Children.Add(Ui.Text(_current is null
+			panel.Children.Add(Ui.Text(current is null
 				? "Create a Local offline or select a Master to attach."
 				: "No other Locals are available."));
 		}
@@ -244,10 +275,10 @@ public sealed partial class MainWindow
 			_error);
 		open.IsEnabled = false;
 		list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedIndex >= 0;
-		panel.Children.Add(Ui.Row(
-			open,
-			Ui.AsyncButton("Create Local", () => RunDatabaseCommand(_setup.CreateLocal), _error),
-			Ui.AsyncButton("Browse Masters", () => RunDatabaseCommand(_setup.BrowseMasters), _error)));
+		Button create = Ui.AsyncButton("Create Local", () => RunDatabaseCommand(_setup.CreateLocal), _error);
+		Button browse = Ui.AsyncButton("Browse Masters", () => RunDatabaseCommand(_setup.BrowseMasters), _error);
+		create.IsEnabled = browse.IsEnabled = availability.CanVerifyLinksAndNames;
+		panel.Children.Add(Ui.Row(open, create, browse));
 		return new ScrollViewer { Content = panel, IsTabStop = false };
 	}
 

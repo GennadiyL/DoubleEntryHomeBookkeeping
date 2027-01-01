@@ -283,7 +283,6 @@ internal sealed class MasterPublicationOperation : IMasterPublicationOperation
 				!await _admin.MasterRepo.DeleteIfCreated(
 					row.OwnerId,
 					old.Id,
-					null,
 					token))
 			{
 				throw MasterKeyHelper.Unavailable();

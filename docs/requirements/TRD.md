@@ -2,21 +2,33 @@
 
 ## Setup Databases handoff
 
-**TRD 0.315, 2027-01-01, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
+**TRD 0.319, 2027-01-01, Draft.** The requesting user approved [BRD 0.262](BRD.md#approval) on 2026-12-24 for Setup / Databases and related synchronization and cleanup. The retry changes in 0.263 and Attach clarification in 0.264 remain drafts. [BRD 0.267](BRD.md#initial-creation-from-a-standalone-local) includes unavailable Local handling and recovery after expiry or Disconnect. Architecture and contract review remain open.
 
 ### Where to resume
 
-The current section describes the redesigned path through the end of Initial schema and DAL review 01. Use it ahead of the historical local Windows Setup section. Backend evidence is from commit e34dcde. The [December review](checklists/setup-databases/traceability.md) compares earlier drafts 0.263 and 0.310. Its line numbers refer to that commit.
+**Start with [TD-002](#td-002---consolidate-application-assets-under-assets).** Verify the WinUI installation layout and preservation of user settings. The seven migration steps are complete at backend commit `605741d`. WinUI still uses an in-process Master. The remaining work covers verification, review and remote client access.
 
-| Boundary | Implemented and exercised | Still separate |
+| Boundary | Implemented at this revision | Remaining verification or work |
 | --- | --- | --- |
-| Windows client | [LocalSetupService](../../backend/Synchronization.Impl/Services/LocalSetupService.cs) and SynchronizationService share the new gate. AddDatabaseSynchronization registers the redesigned client. | [BusinessHost](../../backend/Dehb.WinUi/Hosting/BusinessHost.cs) still selects AddSynchronizationModule, AddLocalMasterAdapter, AddMasterModule and AddMasterSetup. The running WinUI path is legacy. |
-| Server | AddMasterModule registers IMasterService and common operations. AddMasterAdministration adds IMasterAdministrationService and IMasterRegistryOperation. Use both for the redesigned server, with the Administration DAL and authenticated owner context. | [Master.Azure](../../backend/Master.Azure/Program.cs) calls AddMasterModule alone. MasterService still accepts a null registry for legacy callers. Registry checks and cleanup cannot be assumed on that host. |
-| Integration evidence | [DatabasesTests](../../backend/UnitTests.EntityFramework.SqLite/Synchronization/DatabasesTests.cs) connects the two sides with a substitute owner and a SQLite test registry. | The target registry is shared Azure SQL. These tests do not verify Azure SQL, production identity, the remote adapter or WinUI. |
+| Contracts and persistence | The new POCOs, interfaces, SQLite v5 and Azure SQL scripts, DAL and business services are in place. Legacy Setup implementations and contracts were removed. The [exchange types](../../backend/Exchange.Models/Setups) and [client types](../../backend/Synchronization.Contracts/Services/LocalSetups) have moved out of the temporary Databases namespaces. | Review the implemented contracts against the approved scope and track draft amendments separately. |
+| Windows | [BusinessHost](../../backend/Dehb.WinUi/Hosting/BusinessHost.cs) registers both Master services, the Databases flow and [LocalMasterAdapter](../../backend/Synchronization.Impl/Adapters/LocalMasterAdapter.cs). [LocalMasterOwnerContext](../../backend/Dehb.WinUi/Hosting/LocalMasterOwnerContext.cs) checks the selected account. Master calls run in process with a local SQLite registry. | Exercise the [Databases UI](../../backend/Dehb.WinUi/MainWindow.Databases.cs) in a published installation. WinUI has no remote IMasterAdapter yet. |
+| Local API | [Dehb.WebApi](../../backend/Dehb.WebApi/WebApiDiConfiguration.cs) exposes the services for local Postman testing with a test Owner context and local storage. | Keep these results separate from authenticated Azure tests. |
+| Azure | [Master.Azure](../../backend/Master.Azure/Program.cs) uses worker authentication. [AzureMasterDiConfiguration](../../backend/Master.Azure/AzureMasterDiConfiguration.cs) registers both Master services, Azure SQL and Blob Storage. [MasterFunctions](../../backend/Master.Azure/Functions/MasterFunctions.cs) exposes five administration and three synchronization operations. | Verify the deployed paths with the remote client, real identities and both stores. Earlier sign-in and storage smoke tests cover only those individual paths. |
 
-**Resume the backend review at IResetSynchronizationCommand.Reset.** Its Local and Master behavior is still combined. Splitting it was deferred. No decision to split has been made. Review the capture timing case in step 2 below as well. UI, remaining Assets packaging (TD-002), remote wiring and cloud deployment remain separate work. The isolated download directory overloads were reviewed and retained (TD-003). Retire legacy adapters, Setup entry points and optional registry handling only after moving their callers. A single registration per domain and a mandatory registry were discussed as a possible end state.
+**Verification at backend commit `605741d` on 2027-01-01.** The full solution built with zero errors and four existing analyzer warnings. All 3,463 tests selected by `TestCategory=Local` passed across 12 projects, with none skipped. [DatabasesTests](../../backend/UnitTests.EntityFramework.SqLite/Synchronization/DatabasesTests.cs) exercises publication, replay, concurrent edits and Owner locking. [SetupWorkflowTests](../../backend/UnitTests.EntityFramework.SqLite/Synchronization/SetupWorkflowTests.cs) covers schema validation before registration. [AzureMasterFunctionsTests](../../backend/UnitTests.Master/AzureMasterFunctionsTests.cs) covers host composition and function behavior locally. Manual WinUI acceptance and end-to-end cloud operation remain unverified.
 
-**Review disposition.** BRD 0.264 addresses BRD-F-001/002. This revision addresses TRD-F-001 through TRD-F-005 in the contract, command and lifetime sections. The host gap TRACE-F-001 remains open. This is a revision record, not a new verification or approval of the earlier checklists. Billing, quota values and Azure deployment remain outside this review.
+**Verification for 0.317.** All 3,471 tests selected by `TestCategory=Local` passed across 12 test projects after reruns. An earlier run encountered a file sharing error in `NewDeletedCurrencyAndAllRatesPassThroughMasterAsOneBatch`. The cancellation assertion in `ConcurrentScopes_CancelledWaitDoesNotCancelSharedRead` failed once. Each passed on a full rerun of its project. The SQLite registry update preserved rows, indexes and foreign keys in an in-memory copy of the previous schema. The Azure SQL update and manual WinUI flows were not exercised.
+
+**WinUI verification for 0.318.** Two automated UI checks used an isolated x64 Debug build and copies of the test database. With one file locked at startup, the other Local stayed visible. The panel identified the file, explained the restrictions and disabled Create Local and Browse Masters. After the lock was released, Retry restored both Locals and both commands. With the lock acquired after opening Create Local, the dialog identified the Local by name and file, retained the entered name and allowed another attempt.
+
+### Recommended next steps
+
+1. **Verify TD-002.** Compare clean build and publish outputs with the [installation inventory](#boundaries-and-ownership). Launch the published app with fresh settings. Change the selected Local and appearance, then repeat build and publish into the respective existing test directories. Check that the edits and user databases survive. Record evidence before closing the item.
+2. **Review Setup and synchronization against the BRD.** Match the [business review priorities](BRD.md#setup-review-priorities) to the [use cases](#databases-actions-and-manual-review-scenarios) and tests. Review [Reset](../../backend/DataAccess.EntityFramework.SqLite/Commands/ResetSynchronizationCommand.cs) for Local detach versus Master preparation. The command still serves both roles. No split has been decided. Check capture timing in OP-083, interrupted Attach, lost acknowledgements, batch replay, registration expiry, cleanup and one [lock per Owner](#one-exclusive-lock-per-owner) across different Masters. Record any uncovered cases and distinguish them from confirmed defects.
+3. **Run WinUI end to end using the in-process adapter.** Exercise UC-001-04, UC-002-04 through UC-002-08, UC-009-06 and UC-010-04. Include restart, cancellation and offline edits. Record expected and observed outcomes separately, including any scenario that requires a controlled clock or fault injection and could only be exercised in tests.
+4. **Implement and verify the remote [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/IMasterAdapter.cs).** Map the client calls to the existing Functions and resolve how CheckAuthorization uses the selected account. Preserve the local test path. Check sign-in recovery, cross-Owner isolation, cancellation and retry against a deployed test environment with Azure SQL and Blob Storage. Track deployment and remote test results separately.
+
+The [December review](checklists/setup-databases/traceability.md) refers to `e34dcde`. The host registrations behind TRACE-F-001 have changed. Recheck that finding against the current hosts during step 2. BRD-F-001/002 and TRD-F-001 through TRD-F-005 have documented revisions. This handoff leaves the original review record intact. Billing, quotas and subscription policy remain separate discussions.
 
 ### Boundaries and ownership
 
@@ -24,8 +36,8 @@ The current section describes the redesigned path through the end of Initial sch
 | --- | --- | --- |
 | Windows Databases panel | Current selection and progress | Replace Synchronization at the same left-navigation position. Show every other openable Local, its name and linked account when available. Open requires an explicit selection. Show the selected Owner's Created and Active Masters, their states and links to Locals on this installation. Show the installed snapshot revision. Keep the existing Sync now, progress, cancellation and Latest result behavior. |
 | Local Setup (SVC-001) | Installed Locals in `Databases/` and the last-opened Local setting | Discover usable Local databases by their stable key. Create or open a standalone Local offline. Resolve a cloud selection against the pair (OwnerKey, MasterDatasetKey) before registering a new copy. Record the selected key after a successful open. |
-| Local bookkeeping and synchronization (SVC-010) | LocalDatasetKey, optional OwnerKey / MasterDatasetKey, bookkeeping edits, installed revision, pending batches | Commit the edit timestamp with its bookkeeping changes. Prepare and validate downloaded candidates, preserve local identity and make the new link durable on installation. Track outgoing JSON changes from that point. A standalone database stores accepted bookkeeping edits directly. Selections in Databases cannot change a Local's registered Owner. |
-| Master (administrative registry) | Owner, MasterDatasetKey, OriginatorKey, lifecycle state, source edit time and originator contact | Derive OwnerKey from the validated account. Create or find its Owner entry, generate Master keys, guard concurrent lifecycle transitions and list Masters for that Owner. Find unfinished creations by OwnerKey and OriginatorKey without opening Master databases. The chosen administrative store must support conditional writes across service instances. Derive an account's Master count from its Master records. |
+| Local bookkeeping and synchronization (SVC-010) | LocalDatasetKey, optional OwnerKey / MasterDatasetKey, bookkeeping edits, installed revision, pending batches | Advance LastLocalEdit in the same transaction as a bookkeeping edit or a transition to standalone. Prepare and validate downloaded candidates, preserve local identity and make the new link durable on installation. Track outgoing JSON changes from that point. A standalone database stores accepted bookkeeping edits directly. Selections in Databases cannot change a Local's registered Owner. |
+| Master (administrative registry) | Owner, MasterDatasetKey, OriginatorKey, lifecycle state, source edit time and originator contact | Derive OwnerKey from the validated account. Create or find its Owner entry, generate Master keys, guard concurrent lifecycle transitions and list Masters for that Owner. Find unfinished creations by OwnerKey and OriginatorKey without opening Master databases. The chosen administrative store must support conditional writes across service instances. Exclude expired records from the account's Master count. |
 | Master (bookkeeping data and storage) | Master bookkeeping data, LocalRegistration, revision receipts, immutable published snapshots and in-progress transfers | Initialize from the submitted Local, create the originator registration, register later attachments, publish and serve complete revisions, accept acknowledgements and run cleanup per Master. Release obsolete snapshot storage only after its readers and publishers finish. |
 
 A LocalDatasetKey identifies one Local across sessions and survives disconnection. OriginatorKey records that identity for initial creation. MasterDatasetKey comes from the service. An identity value or account label in an uploaded database confers no authority. Unlinked cloud actions start with the account picker, even for one saved account, and include sign-in with another account. Linked operations request the original Owner's authorization. A failed account selection, authorization or network call preserves the local link and work.
@@ -62,11 +74,11 @@ Call `IStorageLockFactory.Acquire(objectName, cancellationToken)` with `locks/{O
 | Step | Boundary and data | Durable outcome and failure handling |
 | --- | --- | --- |
 | 1. Create Local | Windows accepts a unique Local name, base currency and precisions. Local Setup assigns LocalDatasetKey and initializes the BR-004/017 content offline. | The usable standalone Local has six roots, the base currency at rate 1 and its permanent rebalancing account. It accepts bookkeeping edits without building outgoing JSON. Startup reopens the last used usable Local, otherwise offers available Locals and creation. |
-| 2. Capture and submit | After account selection and the registration notice, call ICreateBackupCommand.CreateBackup to create a transactionally consistent SQLite backup of the selected Local. LocalSetupService reads LocalConfig before backup and retains LastLocalEdit for the installation guard. Send the selected LocalDatasetKey and backup under the selected account. Master validates the key against the uploaded LocalConfig and reads LastLocalEdit from that copy for LastOriginatorEdit. Both initial and repeat Create omit MasterDatasetKey. | On each successful bookkeeping save, UnitOfWork.SaveChanges() advances LastLocalEdit once in the same transaction, including multiple changed rows. A failed save, metadata-only work or a repeated snapshot without edits leaves it unchanged. Keep it strictly increasing per Local even if the system clock moves backwards. The user can continue editing during transfer. |
+| 2. Capture and submit | After account selection and the registration notice, call ICreateBackupCommand.CreateBackup to create a transactionally consistent SQLite backup of the selected Local. LocalSetupService reads LocalConfig before backup and retains LastLocalEdit for the installation guard. Send the selected LocalDatasetKey and backup under the selected account. Master validates the key against the uploaded LocalConfig and reads LastLocalEdit from that copy for LastOriginatorEdit. Both initial and repeat Create omit MasterDatasetKey. | LocalUnitOfWork.SaveChanges advances LastLocalEdit once per committed bookkeeping save or transition from linked to standalone. A failed save, other metadata changes and repeated backups leave it unchanged. Keep it strictly increasing per Local even if the system clock moves backwards. The user can continue editing during transfer. |
 | 3. Decide Create | Use the unique pending-state indexes for the resolved Owner and OriginatorKey. Reclaim eligible unfinished work. Compare the submitted edit time with the existing Created publication. | With no pending publication, generate a Master key and stage New. Equal time returns the existing key without republishing. An older request leaves the publication intact and returns a stale-request outcome. A strictly later time permits replacement of Created. A repeat cannot remove Active. See TQ-19 for publication and key handling. |
 | 4. Prepare and publish | In private storage, initialize Master from the snapshot's bookkeeping data and create its originator registration. Use authenticated ownership and service-controlled Master metadata. Publish only after confirming both the complete database and registration exist. | New is hidden. On failure remove the failed attempt's files and its New administrative row. After a crash reconcile that same attempt before reuse. An already published version stays readable until its successor is complete. For a newer replacement, switch the visible Created publication from M1 to the completed M2 in a conditional administrative transition, then retire M1. If preparation fails, M1 remains available. Return the published server key. Orphan cleanup targets only files belonging to the failed or superseded attempt. |
 | 5. Install locally | Only the originator may bootstrap-download Created. Validate the candidate and, under a short local write exclusion, compare the still-current Local identity, standalone state and edit time with what was submitted. | If the Local changed, discard the candidate, preserve all edits and allow a fresh Create. Otherwise install while retaining the Local identity and settings. Durably bind the returned Master key and Owner and establish the tracking baseline as one recoverable local transition. Restart exposes either the original standalone Local or the installed linked Local. |
-| 6. Activate | After durable installation, send Acknowledge for the installed publication and revision. Alternatively the first valid Synchronize from that installed originator proves installation. | The service conditionally changes the matching Created to Active. Repeated acknowledgement is harmless. A lost acknowledgement or response leaves the installed Local linked and tracking subsequent edits. Next Synchronize can activate it and process pending work exactly once under BR-038–040. Another Local may attach only after activation. |
+| 6. Activate | After durable installation, send Acknowledge for the installed publication and revision. Alternatively the first valid Synchronize from that installed originator proves installation. | Acknowledge records the installed revision in LocalRegistration.SyncRevision and the service time in SyncDateTime, including revision zero. After saving the updated database, the service changes the matching Created row to Active. Repeated acknowledgement is harmless. A lost acknowledgement or response leaves the installed Local linked and tracking subsequent edits. While the publication remains available, the next Synchronize can activate it and process pending work exactly once under BR-038–040. Confirmed expiry instead triggers disconnection. Another Local may attach only after activation. |
 
 An upload, Create response or Download can be lost before installation. The Local can keep editing, close and reopen as standalone. A later Create uses its current backup and original LocalDatasetKey. After installation, restart uses the persisted link and installed revision. An Active Master previously created by a now-disconnected Local may coexist with a fresh Create from that standalone Local; only an unconfirmed Master is a replacement candidate. A delayed result must match both the published creation and the still-current local state before it can activate a Master or replace local data. Create, Acknowledge, Synchronize, Delete and cleanup recheck the expected state under the [Owner lock](#one-exclusive-lock-per-owner).
 
@@ -78,8 +90,8 @@ An upload, Create response or Download can be lost before installation. The Loca
 
 | ILocalSetupService operation | Caller inputs and result | Contract behavior |
 | --- | --- | --- |
-| `GetCurrentLocal()` | Returns LocalInfo for the usable last-opened Local, null for selection or an access error. | Read-only check. On a usable key Windows calls OpenLocal. When selection is needed it calls GetLocals and offers Create Local. |
-| `GetLocals()` | Returns all openable Locals in this installation, with LocalDatasetKey, display name and linked account when available. | Works offline. Startup uses the whole list. The Databases panel omits the currently open Local from its table. |
+| `GetCurrentLocal()` | Returns LocalInfo for the usable last-opened Local, null for selection or an access error. | Read-only check. On a usable key Windows calls OpenLocal. When selection is needed it calls GetLocals and offers Create Local once name checks are available. |
+| `GetLocals()` | Returns `LocalDiscoveryInfo` offline. `Locals` contains all usable Locals sorted by display name, including the current Local. `Unavailable` contains each affected file's dataset key, file name and reason. `GET /local-setup/get-locals` returns a JSON object with both arrays, `locals` and `unavailable`, even when empty. The numeric `reason` values are 0 for ReadError, 1 for AccessDenied and 2 for InvalidOrIncompatible. | Omit the current Local from the picker. Show a persistent warning with the file name, any name known in this session and Retry. AccessDenied, ReadError or a failed directory listing disable Create Local and Browse Masters. Explain the name and link checks. InvalidOrIncompatible alone does not block these checks. Recheck access on submission and preserve the creation form on failure. |
 | `OpenLocal(localDatasetKey)` | Takes the selected key and opens that Local as the current workspace. | Works offline for standalone and linked Locals. Preserve edits and pending batches. Persist the last-opened key on success. A failed switch preserves the previous workspace. |
 | `CreateLocal(settings)` | Takes a unique display name, base currency and amount/rate precisions. Returns the new LocalDatasetKey for OpenLocal. | Creates a usable standalone Local offline. The service assigns its key. |
 | `GetMasters(account)` | Returns a list of MasterInfo records. Each combines MasterPublicInfo with an optional MatchingLocal (LocalInfo). | Call ListMasters under the selected account. Match by OwnerKey and MasterDatasetKey. Windows offers OpenLocal for a match and ConnectLocal for an unmatched Active Master. |
@@ -117,7 +129,7 @@ All cases use ROLE-001. Each row specifies the trigger and precondition, expecte
 | UC-002-04 · Open or switch Local · BC-002, FR-002, BR-001/002 | With Personal open, select Family under another account or standalone Travel, and choose Open. A successful switch becomes the next startup selection. | Missing or unusable last-used Local offers selection among usable Locals. A failed switch preserves the prior usable workspace. A linked Local with retained batches opens offline. | OP-001, OP-081 |
 | UC-002-05 · List or attach · BC-002, FR-002, BR-001/003/005/041 | Select an account. List its Created and Active Masters and show matching local names. For an unmatched Active Master collect a unique name, show the 90-day registration notice, register, download and install a fresh Local. | Offer Open for an existing match, preserving offline edits. On a second installation an unmatched Created Master is visible with Attach unavailable. After an interrupted Attach, reuse an installed match. Otherwise start a new registration with a fresh key. An abandoned registration expires under BR-041. | OP-081/082/079/046/047 |
 | UC-002-06 · Enable synchronization · BC-002, FR-002, BR-001/005/041 | Choose Enable for a standalone Local and complete steps 2–6 above. The initial Master contains the Local's saved data. | Lose the Create response, restart and retry first without an edit, then with a later edit. Verify same-time reuse of M1, a fresh M2 for a later edit and rejection of a delayed Acknowledge(M1) after replacement. An older Create cannot overwrite M2. A write during download survives the installation check. | OP-083/046/047/043 |
-| UC-002-07 · Disconnect · BC-002, FR-002, BR-001/005/041 | Warn that unsent edits stay in this Local and Disconnect will not send them. After explicit confirmation, clear OwnerKey and MasterDatasetKey and end synchronization. Retain the Local key, all bookkeeping data and pending edits for standalone use. | Cancel leaves the link intact. Offline confirmation completes immediately. Make at most one best-effort notification for the former link using the original Owner, without waiting, queuing or retrying. On delivery Master removes only that registration. Otherwise ordinary inactivity cleanup applies. Enabling sync later creates a new Master. | OP-084/085 |
+| UC-002-07 · Disconnect · BC-002, FR-002, BR-001/005/041 | Warn that unsent edits stay in this Local and Disconnect will not send them. After explicit confirmation, clear OwnerKey and MasterDatasetKey and end synchronization. Retain the Local key, all bookkeeping data and pending edits for standalone use. | Cancel leaves the link intact. Offline confirmation completes immediately. Make at most one best-effort notification for the former link using the original Owner, without waiting, queuing or retrying. On delivery Master removes only that registration. Otherwise ordinary inactivity cleanup applies. An immediate Enable after Disconnect must create a new Master even with no bookkeeping edits, a lost notification and a prior Master still in Created. | OP-084/085 |
 | UC-002-08 · Delete Master · BC-002, FR-002, BR-001/005/041 | The authenticated Owner selects a Master from their list and deletes it, including on an installation without a matching Local. Close access to the Master for all Locals before reclaiming its files. Once deleted, an in-flight publish must not restore it. | An offline linked Local with unsent work retains the link on timeout. On definitive owner-authorized confirmation at its next Synchronize, notify the user, disconnect and preserve its data and edits. Verify that a Local returning after more than 90 days can still receive the definitive owner-authorized deletion outcome under TQ-20. | OP-082/086/043 |
 | UC-009-06 · Registration expiry and cleanup · BC-009, FR-009, BR-032/037/041/042/045 | On Synchronize for an authorized Master, evaluate inactivity before applying any changes or renewing the caller. Run marker and snapshot cleanup for that Master, including a no-change synchronization. | Run a no-change synchronization from another Local and verify that it retires the idle registration. At exactly 90 elapsed days a registration is valid. On day 91 an expired caller's batch is never applied. Even if that caller was the last registration, finish cleanup and return definitive registration removal. Notify and detach that Local, preserving its edits. | OP-043/047 |
 | UC-010-04 · Restart after installation · BC-010, FR-010, BR-038–042 | Lose the originator's acknowledgement, restart, save an edit and synchronize. The matching Created Master becomes Active and the edit is applied once. | If a subsequent ordinary sync publication has an uncertain outcome, allow offline editing and resubmit retained batches with subsequent changes. Verify that acknowledged content is applied only once. A definitive removal ends the link without replaying an uncertain batch. | OP-043/046/047 |
@@ -126,7 +138,7 @@ All cases use ROLE-001. Each row specifies the trigger and precondition, expecte
 
 | What expires | Trigger and evidence | Effect |
 | --- | --- | --- |
-| Unconfirmed Created Master | On the Owner's next Create or Master listing, reclaim a Created Master after three days without originator contact about that Master. Measure from entry into Created until the first contact, then from the most recent qualifying contact. Another Local viewing the list cannot renew it. | Recheck state and originator contact before removal. A concurrently activated Master survives. No remote timer or client retry is required. |
+| Unconfirmed Created Master | On the Owner's next Create or Master listing, reclaim a Created Master after three days without originator contact about that Master. Measure from entry into Created until the first contact, then from the most recent qualifying contact. Another Local viewing the list cannot renew it. | Conditionally mark the row Expired and reclaim the files. A concurrently activated Master survives. Only the original Owner and originator may receive RegistrationRemoved for this key. An installed Local then disconnects with notice and retains offline edits. MasterUnavailable alone never authorizes disconnection. |
 | Registration on an Active Master | Every authorized Synchronize for this Master compares service time with last successful synchronization activity, including no-change acknowledgement. Use registration time until the first acknowledgement. Remove all registrations inactive for more than 90 elapsed days, including the caller. | For an expired or previously removed caller, finish applicable cleanup and reject the batch before applying changes. A lost device follows this rule. Other registered Locals can continue. Registration time is a clock baseline only and never counts as acknowledging a revision. |
 | Soft-deleted data | After pruning, use the remaining confirmed revision acknowledgements. With zero registrations purge all soft-deleted records. With registrations but no first acknowledgement retain all markers. Otherwise use the lowest acknowledged revision among registrations that have acknowledged at least once. | Purge each deletion at or below that threshold. For example, with acknowledgements 8 and 12 plus one unacknowledged registration, purge through revision 8. Re-evaluate after the successful sync advances acknowledgement. |
 | Database snapshots | After each synchronization, including no-change, retain the current published revision and any revision still used by a publisher or downloader. Coordinate selection, use and reclamation of a revision across service instances. | Reclaim other snapshots. An old Local acknowledgement alone does not pin the intervening snapshots. A downloader already using the previous revision must still finish after a new revision is published. |
@@ -159,7 +171,7 @@ Existing OP-046 Download, OP-047 Acknowledge and OP-043 Synchronize gain the sta
 | Proposed administrative model | Data and ownership | Required behavior |
 | --- | --- | --- |
 | Owner (PM-013, revised proposal) | One registry row per validated OwnerKey. | Find or create the account on Create. Count its Masters from their records. Listing an Owner with no Masters returns an empty list. |
-| Master (PM-017, proposed) | MasterDatasetKey, owning account, OriginatorKey, New / Created / Active state, source Local edit time and last qualifying originator contact. | Find a pending creation by (OwnerKey, OriginatorKey). Multiple Active Masters may have the same originator after explicit Disconnect. Publish a replacement only if the expected Created entry is still current. |
+| Master (PM-017, proposed) | MasterDatasetKey, owning account, OriginatorKey, New / Created / Active / Expired state, source Local edit time and last qualifying originator contact. | Find a pending creation by (OwnerKey, OriginatorKey). Multiple Active Masters may have the same originator after explicit Disconnect. Publish a replacement only if the expected Created entry is still current. |
 | DeletedMaster (PM-018, accepted representation of TQ-20) | Permanent record containing OwnerKey and MasterDatasetKey. | In one administrative commit, remove the Master from discovery and persist proof of deletion. Physical file cleanup can resume after interruption. Return definitive deletion only for the verified Owner. |
 
 LocalRegistration (PM-014), synchronization receipts and the bookkeeping revision remain with the Master. Administration metadata is server-only and is excluded from all Local downloads.
@@ -192,7 +204,7 @@ The three Administration.DataAccess projects belong under the DataAccess solutio
 
 **First synchronization.** IMasterService validates the authenticated Owner and the matching creation in the registry, verifies the requesting Local against the SQLite registration, and conditionally advances Created to Active on the first valid Synchronize or Acknowledge from the installed originator. Retrying after an interruption must converge on the same registry state and reuse SQLite batch receipts. The two stores have separate commit boundaries. A successful response requires the applicable durable results from both. Download alone leaves the Master in Created.
 
-**Setup contract transition.** Move listing, creation and registration callers to IMasterAdministrationService, including the in-process adapter, host DI and affected tests. Preserve the existing local test behavior while moving its callers. Retire IMasterSetupService after that transfer. Reading the creation snapshot, preparing the SQLite file and removing superseded files are internal implementation steps. Lifecycle cleanup stays on the operations that trigger it.
+**Setup contract transition.** IMasterAdministrationService handles listing, creation and registration for the in-process adapter and the Azure host. The legacy IMasterSetupService has been removed. Reading the creation snapshot, preparing the SQLite file and removing superseded files are internal implementation steps. Lifecycle cleanup stays on the operations that trigger it.
 
 **Proposed management operation inputs and results.** The server takes OwnerKey from the validated caller context for each operation. Transfer objects do not grant ownership. All five operations follow the existing asynchronous, cancellable service convention.
 
@@ -210,14 +222,14 @@ The contract pass also covers Local discovery, install and restart durability, a
 
 ### Initial schema and DAL review 01
 
-**Draft 0.303.** Setup, synchronization and registry timestamps use UTC by default. Only local-time values require an explicit time-zone suffix. The following choices are proposed for BC-001/002 and the related synchronization flows. Review the C# declarations in [the Rider solution](../../backend/DoubleEntryHomeBookkeeping.slnx). The requesting user will edit them in Rider before the final TRD pass. The local-test implementation remains the running baseline.
+**Schema and DAL review.** Setup, synchronization and registry timestamps use UTC by default. Only local-time values require an explicit time-zone suffix. The following design for BC-001/002 and related synchronization flows remains under review. Compare it with the current declarations in the [backend solution](../../backend/DoubleEntryHomeBookkeeping.slnx).
 
 **Contract review 02 (0.295).** Start with [IAdministrationUnitOfWork](../../backend/Administration.DataAccess.Contracts/IAdministrationUnitOfWork.cs), [registry models](../../backend/Business.Models/Entities/Administration), [Master repository](../../backend/Administration.DataAccess.Contracts/Repositories/IMasterRepository.cs), [IMasterAdministrationService](../../backend/Master.Contracts/Services/IMasterAdministrationService.cs), [exchange types](../../backend/Exchange.Models/Setups), [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/IMasterAdapter.cs), [ILocalSetupService](../../backend/Synchronization.Contracts/Services/ILocalSetupService.cs) and [client types](../../backend/Synchronization.Contracts/Services/LocalSetups). SQLite v5 maps the LocalConfig and LocalRegistration fields and cascades receipt deletion.
 
 | Azure SQL table | Proposed columns and constraints | Lookup and lifecycle |
 | --- | --- | --- |
 | Owner (PM-013) | Id uniqueidentifier PK, OwnerKey varchar(36) required and unique. | Use the canonical validated oid. Resolve concurrent first creation by reading the winning account. Derive counts from visible Masters. |
-| Master (PM-017) | Id uniqueidentifier PK represents MasterDatasetKey. OwnerId required FK to Owner, OriginatorKey varchar(36), State tinyint (1 New, 2 Created, 3 Active), LastOriginatorEdit datetime2(7) required, copied from LocalConfig.LastLocalEdit in the creation snapshot. LastOriginatorContact datetime2(7) nullable during New and required on publication. | Index (OwnerId, State, LastOriginatorContact). Separate unique filtered indexes on (OwnerId, OriginatorKey) for New and Created allow staging alongside the preceding publication. Active rows may share an originator. |
+| Master (PM-017) | Id uniqueidentifier PK represents MasterDatasetKey. OwnerId required FK to Owner, OriginatorKey varchar(36), State tinyint (1 New, 2 Created, 3 Active, 4 Expired), LastOriginatorEdit datetime2(7) required, copied from LocalConfig.LastLocalEdit in the creation snapshot. LastOriginatorContact datetime2(7) nullable during New and required on publication. | Index (OwnerId, State, LastOriginatorContact). Separate unique filtered indexes on (OwnerId, OriginatorKey) for New and Created allow staging alongside the preceding publication. Active rows may share an originator. |
 | DeletedMaster (PM-018) | Id uniqueidentifier PK retains the retired MasterDatasetKey. OwnerId required FK to Owner. | Query by Id and verify the owning account. Keep the record after physical cleanup. Only explicit deletion produces this permanent evidence. |
 
 All columns are required except the contact timestamp as specified above. Maintain a single validated tenant per environment. Both Owner relationships restrict deletion. Map the registry business entities directly. Each lifecycle write compares OwnerId, Master Id and the applicable predicates in one SQL statement. The registry uses affected row counts for concurrency control. During replacement verify the expected predecessor and its state, remove it and promote the staged row in one registry transaction. Abort on a concurrent activation or deletion. Commit explicit removal and the deletion record together. Never hold a SQL transaction across upload or download.
@@ -229,8 +241,9 @@ All columns are required except the contact timestamp as specified above. Mainta
 | Publish | Change New to Created and initialize LastOriginatorContact to published. A unique-index conflict requires a fresh decision. |
 | RecordOriginatorContact | For the matching OriginatorKey in Created, advance the contact time only when contact is later. |
 | Activate | For the matching OriginatorKey change Created to Active. Repeated confirmation of the same installed publication can recognize Active. |
-| Delete | Explicit authorized deletion by owner and key. Within one transaction delete the registry row and save DeletedMaster. Check existing deletion evidence on retry. |
-| DeleteIfCreated | Replacement targets the exact predecessor in Created after comparing source edit times. For inactivity cleanup pass the three-day cutoff and also require LastOriginatorContact at or before that cutoff in the DELETE. A concurrent qualifying contact or activation protects the row. |
+| Delete | Explicit authorized deletion by owner and key. Within one transaction delete a Created or Active row and save DeletedMaster. Check existing deletion evidence on retry. |
+| DeleteIfCreated | Replace only the exact predecessor while still Created. |
+| ExpireIfCreated | Change Created to Expired only if LastOriginatorContact is at or before the three-day cutoff. Keep this registry evidence outside the Master list and separate from DeletedMaster. A concurrent contact or activation protects the publication. Retain the Expired row for an offline originator without storing any bookkeeping data. |
 | DeleteIfNew | Remove only the failed staging attempt while still New. |
 
 For a replacement, roll back both conditional writes if either DeleteIfCreated or Publish fails. A new attempt must re-evaluate the current publication. The Owner lock covers both registry and storage work. Keep SQLite and snapshot transfers outside the registry transaction.
@@ -239,22 +252,22 @@ For a replacement, roll back both conditional writes if either DeleteIfCreated o
 
 WinUI, WebApi and Master.Azure use AddEntityFrameworkSqLiteModule. The host supplies IConfiguration. Tests can use ConfigurationBuilder with AddInMemoryCollection. The scoped IUnitOfWorkFactory resolves DataAccess:LocalDirectory on the first Local or Candidate operation. Master and Snapshot operations do not require this setting. Business and Reporting call CreateLocal() inline at the point of use. They retain only the factory across calls so that closing and reopening a Local in the same scope replaces the repositories. SQLite registers repository factories only. IAppUnitOfWork remains the shared role contract without a default DI binding.
 
-The scoped factory pins the selected Local key on first implicit use. Setup uses explicit keys for discovery and candidate installation without changing that selection. OpenLocal atomically updates Assets/settings.json for subsequent scopes. The existing single-file path remains available to legacy callers without a selection.
+The scoped factory pins the selected Local key on first implicit use. Setup uses explicit keys for discovery and candidate installation without changing that selection. OpenLocal atomically updates Assets/settings.json for subsequent scopes. Implicit Local and Candidate creation requires a selected key. The legacy single-file fallback has been removed.
 
-AddDatabaseSynchronization registers the Databases setup contract and synchronization operations. Offline creation and discovery use the SQLite template and currency catalog. Remote operations require the owner-aware adapter. AddMasterAdministration complements AddMasterModule and requires the Administration DAL and a scoped IMasterOwnerContext supplied by authenticated server composition. At the reviewed commit, registered Master downloads still use a Master lease. The [Owner lock](#one-exclusive-lock-per-owner) remains to be implemented. Legacy composition remains separate pending host changes.
+AddDatabaseSynchronization registers the Databases setup contract and synchronization operations. Offline creation and discovery use the SQLite template and currency catalog. AddMasterAdministration complements AddMasterModule and requires the Administration DAL and a scoped IMasterOwnerContext. Both Master services use the [Owner lock](#one-exclusive-lock-per-owner), including during Download. See the [host registrations](#where-to-resume).
 
 #### Contracts and operations in the current backend
 
 | Contract | Scope and responsibility |
 | --- | --- |
 | ILocalSettings | GetCurrentKey reads the last selection. SetCurrentKey writes it atomically after a successful open. The settings file contains no Master key. Resolve the link from SystemConfig.OwnerKey and MasterDatasetKey. |
-| IDatabaseFiles | GetLocalKeys discovers installed copies. GetLocalPath and GetCandidatePath resolve keyed files. A null key supports the legacy single-file layout. No IPendingAttachment service or pending identity file is required. |
+| IDatabaseFiles | GetLocalKeys discovers installed copies. GetLocalPath and GetCandidatePath resolve keyed files. Both paths require a Local key. No IPendingAttachment service or pending identity file is required. |
 | IUnitOfWorkFactory | Use ISharedContext in the factory and LocalUnitOfWork. Setup can inspect an explicit key without changing the selection. Keep the explicit directory overloads for isolated Master downloads under TD-003. |
 | ICreateBackupCommand.CreateBackup | Return a consistent Local upload stream. Disposing it removes the temporary backup. The client supplies the Local unit. |
 | ICreateSnapshotCommand.CreateSnapshot | Create the revision-named SQLite snapshot of committed Master data for publication. A Candidate is the separate client database prepared for installation. |
-| IValidateCandidateCommand and IPrepareCandidateCommand | Validate and Prepare use an explicit unit. Their implicit overloads are obsolete. During snapshot installation preserve the Local configuration, start a clean batch sequence and rebuild cumulative amounts. |
-| IInstallCandidateCommand | InstallNewLocal moves the prepared file without overwriting an existing Local. InstallAfterPublication checks the key, standalone state and required expectedEdit under write exclusion. InstallAfterSynchronization replaces the current Local after synchronization. The command receives the factory through DI. InstallInitial and IDownloadOperation.RunInitial belong to obsolete Setup. |
-| ILocalDatasetOperation.Detach | Clear OwnerKey and MasterDatasetKey, reset CurrentRevision and accept local edits in a transaction. Preserve LocalDatasetKey, display name and bookkeeping data. Explicit Disconnect sends one best-effort notice. A definitive server removal needs no notice. |
+| IValidateCandidateCommand and IPrepareCandidateCommand | Validate and Prepare require an explicit unit. During snapshot installation preserve the Local configuration, start a clean batch sequence and rebuild cumulative amounts. |
+| IInstallCandidateCommand | InstallNewLocal moves the prepared file without overwriting an existing Local. InstallAfterPublication checks the key, standalone state and required expectedEdit under write exclusion. InstallAfterSynchronization replaces the current Local after synchronization. The command receives the factory through DI. |
+| ILocalDatasetOperation.Detach | Clear OwnerKey and MasterDatasetKey, reset CurrentRevision, accept local edits and advance LastLocalEdit in one transaction. Preserve LocalDatasetKey, display name and bookkeeping data. Explicit Disconnect sends one best-effort notice. A definitive server removal needs no notice. |
 | IResetSynchronizationCommand.Reset | Clear LocalJson and LocalRegistration, purge deleted rows and reset edit tracking. Preserve LocalConfig on detach. Remove it only when preparing the uploaded copy as Master, before adding the originator registration. |
 | IPurgeDeletedCommand.Purge | Delete soft-deleted rows through the inclusive revision calculated by Master cleanup. Return the affected row count. The DAL does not decide the acknowledgement threshold. |
 
@@ -264,11 +277,13 @@ AddDatabaseSynchronization registers the Databases setup contract and synchroniz
 
 The host supplies the connection string to AddAdministrationAzureSqlModule. The module creates one AdministrationUnitOfWork per scope with its own AdministrationDbContext. DI registers only repository factories. Consumers access registry repositories through IAdministrationUnitOfWork. The service must explicitly begin a registry transaction before combining conditional writes or saving deletion evidence. After rollback, use a fresh scope because the shared unit of work disposes the context. Registration does not create or migrate a database.
 
-LocalUnitOfWork.SaveChanges uses the current transaction or starts one before reading the stored LastLocalEdit. For tracked bookkeeping rows and transaction or template entries, it saves the later of the UTC clock and the previous timestamp plus one tick. A metadata-only update cannot overwrite the stored timestamp. Master, Candidate and Snapshot units do not advance it.
+LocalUnitOfWork.SaveChanges uses the current transaction or starts one before reading the stored LastLocalEdit. For tracked bookkeeping rows, transaction or template entries, or a transition from linked to standalone, it saves the later of the UTC clock and the previous timestamp plus one tick. Repeated Disconnect on an already standalone Local does nothing. Other metadata updates cannot overwrite the stored timestamp. Master, Candidate and Snapshot units do not advance it.
 
 **Fresh database scripts (0.304).** Apply [Azure SQL 001-schema.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/001-schema.sql) once to an empty administration database. Run [verify.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/verify.sql) separately in a test database. It rolls back the sample lifecycle.
 
-From the repository root run `node backend/tools/build-master-template.mjs --test` to rebuild the empty template and the 500-transaction Local test database. Omit `--test` to rebuild only the template. [SQLite scripts](../../backend/DataAccess.EntityFramework.SqLite/Assets) 001 and 002 create schema v5 and root groups. Apply either 003 for Master or 004 for Local. The [small unit test fixtures](../../backend/UnitTests.EntityFramework.SqLite/SqlAssets) follow 001 directly. Existing databases have no migration in this release.
+**Existing administration registries.** The previous CK_Master_Publication constraint accepts only states 1 through 3. Use the [registry update](../implementation/registry-expiry.md) to allow Expired before running the new lifecycle against an existing SQLite or Azure SQL registry. EnsureCreatedAsync initializes an empty registry only. No bookkeeping schema change is required.
+
+From the repository root run `node backend/tools/build-master-template.mjs --test` to rebuild the empty template and the 500-transaction Local test database. Omit `--test` to rebuild only the template. [SQLite scripts](../../backend/DataAccess.EntityFramework.SqLite/Assets) 001 and 002 create schema v5 and root groups. Apply either 003 for Master or 004 for Local. The [small unit test fixtures](../../backend/UnitTests.EntityFramework.SqLite/SqlAssets) follow 001 directly. Existing bookkeeping databases have no migration in this release.
 
 | SQLite table in the fresh template | Change and writer |
 | --- | --- |
@@ -285,7 +300,7 @@ Review checks include concurrent creation for one originator, activation racing 
 
 **Status** Draft. See the architecture above for cloud Setup and registration and snapshot cleanup. Subscription billing, quotas and retention after subscription expiry remain separate discussions.
 
-**Source and scope.** The requesting user confirmed the cloud decisions recorded in BRD 0.244, BR-001, BR-005 and BC-002. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The Windows authentication adapter was implemented and exercised against External ID. Cloud transport and Setup integration remain pending. Existing single-Local test Setup remains unchanged.
+**Source and scope.** The requesting user confirmed the cloud decisions recorded in BRD 0.244, BR-001, BR-005 and BC-002. They supersede earlier remote password and per-Local token decisions, including historical token-store proposals. The Windows authentication adapter was exercised against External ID. WinUI now uses account selection with an in-process Master. The remote client transport and end-to-end cloud checks remain open.
 
 ### 1. User authentication and Master authorization — current review
 
@@ -330,7 +345,7 @@ Both interfaces live in `Security.Contracts.Authentication`. Windows DI resolves
 - MSAL.NET and Microsoft.Identity.Client.Extensions.Msal 4.94.0 manage renewal and persistence. The adapter verifies persistence and registers the user cache lazily. Windows DPAPI protects it under the current Windows user. No plaintext fallback or per-Local credential file.
 - Cache file `%LOCALAPPDATA%\DoubleEntryHomeBookkeeping\Authentication\<partition>\accounts.cache`. The partition is the uppercase hex SHA-256 digest of UTF-8 fields separated by LF in this order, starting with the normalized uppercase installation directory, absolute Master URL, authority, desktop client ID, delegated scope. A different destination uses a different cache. The hash separates configurations. DPAPI supplies protection.
 - [Windows host configuration](../../backend/Dehb.WinUi/appsettings.json) supplies `Master:Address` (the Function App base HTTPS URL below, with trailing slash), `Entra:AuthorityHost` = `dehbcustomers.ciamlogin.com`, `Entra:TenantId`, `Entra:DesktopClientId` and `Entra:Scope` (full delegated URI below). No password, client secret, Function Key, user email or token belongs in configuration.
-- The adapter is registered. Production cloud HTTP transport, integration with the Setup UI and enforcement of Master ownership and entitlements on business endpoints remain separate work. The current host still selects the in-process Master adapter.
+- WinUI uses the registered authentication adapter for account selection and silent token acquisition. Its Master adapter still invokes the services in process. Azure Functions validate the caller separately. Remote client integration and entitlement policy remain separate work.
 
 #### Azure development configuration — 2026-12-23
 
@@ -583,6 +598,13 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 ## Document Control and BRD Reference
 
+- Revision 0.319, 2027-01-01 (Draft) - Use one GetLocals contract for WinUI and the local Web API. Return usable Locals and unavailable files together.
+
+- Revision 0.318, 2027-01-01 (Draft) - Add per-file discovery results, access warnings, command availability and Retry in the Windows Databases panel.
+
+- Revision 0.317, 2027-01-01 (Draft) - Record recovery after an unacknowledged installation expires, a new Enable after Disconnect and discovery with an inaccessible Local.
+
+- Revision 0.316, 2027-01-01 (Draft) - Update the Setup handoff at backend commit `605741d`. Record the migration, local test results and recommended work order. Align traceability and recovery notes with the Databases flow, BR-041 and BR-045.
 - Revision 0.315, 2027-01-01 (Draft) - Move ILocalSetupService and IMasterAdapter out of the temporary Databases namespaces. Place exchange types in Exchange.Models.Setups and client types, including SetupStage, in Synchronization.Contracts.Services.LocalSetups.
 - Revision 0.314, 2027-01-01 (Draft) - Close TD-004. Both storage providers expose a single cancellable `Acquire` operation for the Owner lock.
 - Revision 0.313, 2026-12-30 (Draft) - Track simplification of IStorageLockFactory after legacy Master support is removed (TD-004).
@@ -749,7 +771,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.315**, 2027-01-01. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.319**, 2027-01-01. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -1133,7 +1155,7 @@ The six catalogs include Reports/ReportGroup. Report checkbox filters are a sepa
 | Reports | OP-037–040/070; ReportGroup tree; double-click Run; period popup then readonly result/CSV | Catalog and handling contracts implemented; use Current Reporting UI handoff for date-only save orchestration |
 | Settings | OP-071/072; one Business read and one atomic Business save for editable Local fields; staged Save/Cancel, readonly immutable values, eligible balancing-account picker | Combined operations and one-transaction Save confirmed 2026-10-08; existing flat ConfigurationInfo read shape retained; editable-only save payload confirmed |
 | Sync | OP-043–050; Synchronize, modal stages/cancel, readonly summary/TXT; OP-073 deferred | Runtime signals/absent results TQ-04/07/15 |
-| First start | OP-001, OP-076, OP-003/004. Show the Master list and separate Create popup for a missing or critically corrupted LocalDb. | No local credentials or internet required. Azure is deferred. |
+| First start | OP-001/081 resolve the last usable Local or offer a selection. OP-075/080 initialize a standalone Local. UC-002-05 covers attachment. | Local creation and opening work offline. Master access uses the selected account. |
 | Help/shell | Fixed modal Help using helpPopup, horizontally centered controls, application name/version, enabled User guide and Close; guide opens Assets/UserGuide.md in Notepad | Markdown is the current deliverable; PDF is deferred. See Windows UI interaction contract below. |
 
 #### Orchestration constraints
@@ -1267,7 +1289,7 @@ The user selected five subdomains, each with its own solution folder and Contrac
 | Subdomain | Responsibility |
 | --- | --- |
 | Business | Catalogs, currencies/rates, accounts, transactions, templates, account balances and internal read-only configuration access through IConfigOperation. SVC-002–007. |
-| Setup within Synchronization | SVC-001 coordinates Local setup. The local test release delegates to SVC-014. The redesigned server contracts are described in [Master administration](#master-administration-database-and-contract-boundary). Business owns Settings. |
+| Setup within Synchronization | SVC-001 coordinates Local setup. Master administration uses SVC-014 via IMasterAdapter. The redesigned server contracts are described in [Master administration](#master-administration-database-and-contract-boundary). Business owns Settings. |
 | Reporting | Saved Turnover/Balance definitions and classification-period report calculation. SVC-008. Existing Business account-balance APIs remain unchanged; Reporting Balance valuation is a separate projection. |
 | Synchronization | Change capture/transfer, conflicts, recovery and synchronization diagnostics. SVC-010/011. |
 | Master (cloud target) | Master.Contracts and Master.Impl own registry lifecycle and synchronization using both DALs. The existing Administration application domain remains outside this scope. |
@@ -1299,22 +1321,22 @@ New unsaved transaction/template editors do not register this protection: if an 
 | --- | --- | --- | --- | --- |
 | ROLE-001 | Sole owner; offline user/cloud owner | All UC rows below | BR-001–BR-005 | Business role confirmed; enforcement TQ-03 |
 | ROLE-002 | Requirements approval | Non-system: approve documents, not an application endpoint | BRD Roles/Approval | Non-system |
-| BC-001 | Initial creation | Local release UC-001-01–03. Cloud UC-001-04, UC-002-06 | BR-001–005, BR-017 | Local release and cloud architecture draft |
-| BC-002 | Open, connect or reinstall | Local release UC-002-01–03. Cloud UC-002-04–08 | BR-001–005, BR-041 | Local release and cloud architecture draft |
+| BC-001 | Initial creation | UC-001-04, followed by UC-002-06 if synchronization is enabled | BR-001–005, BR-017 | UC-001-01 through UC-001-03 describe the former test release. |
+| BC-002 | Open, switch, attach or disconnect | UC-002-04 through UC-002-08 | BR-001–005, BR-041 | UC-002-01 through UC-002-03 describe the former test release. |
 | BC-003 | Organization | UC-003-01–UC-003-06; OP-005–OP-013 | BR-006–BR-009, BR-011 | Proposed |
 | BC-004 | Currencies/accounts | UC-004-01–UC-004-09; OP-009, OP-014–OP-020, OP-022–OP-023, OP-025 | BR-008–BR-017, BR-021 | Proposed |
 | BC-005 | Transactions/balances | UC-005-01–UC-005-06; OP-026–OP-031, OP-057–OP-060, OP-061, OP-064/066–069 | BR-015–BR-021 | Proposed |
 | BC-006 | Templates | UC-006-01–UC-006-04; OP-009, OP-033–OP-036 | BR-022 | Proposed |
 | BC-007 | Report calculation | UC-007-01–UC-007-02; OP-005, OP-009, OP-037 | BR-023–BR-027 | Proposed |
 | BC-008 | Saved reports | UC-008-01–UC-008-04; OP-038–OP-040 | BR-025, BR-028 | Proposed |
-| BC-009 | Synchronize/configure | UC-009-01–UC-009-05; OP-041–OP-047 | BR-005, BR-029–BR-037 | Proposed |
-| BC-010 | Recover | UC-010-01–UC-010-03; OP-043–OP-048 | BR-038–BR-040 | Proposed |
+| BC-009 | Synchronize and clean up | UC-009-01 through UC-009-06, OP-041–047 | BR-005, BR-029–037, BR-041, BR-045 | See the current registration and snapshot rules. |
+| BC-010 | Recover | UC-010-01 through UC-010-04, OP-043/046/047 | BR-038–042 | See restart after installation. |
 | BC-011 | Retired: expiry replacement | UC-011-01–UC-011-02 and OP-049 retired | BR-041–BR-042 | Removed 2026-10-22 |
 | BC-012 | Outcome/logging | UC-012-01–UC-012-02; OP-050–OP-052 | BR-043 | Proposed |
 
 ## Detailed Use Cases
 
-[Redesigned Databases scenarios](#databases-actions-and-manual-review-scenarios) specify the new cloud use cases and associated operations. The older Setup rows below describe the local test release.
+[Redesigned Databases scenarios](#databases-actions-and-manual-review-scenarios) cover offline setup, online actions and recovery. UC-001-01 through UC-001-03 and UC-002-01 through UC-002-03 below describe the earlier local test release.
 
 All cases inherit ROLE-001 and their numbered parent BC. Normal local actions require an installed usable local copy; retained batches permit offline work. Editing is blocked during sync/wait. Local folder Setup works offline. Manual network actions allow any connection; automatic start requires Wi-Fi. These are shared preconditions, not extra login requirements.
 
@@ -1367,8 +1389,8 @@ Each row is a compact manual-test scenario specification: main flow states the a
 | UC-010-01 | Retry immutable durable batches; Master recognizes already applied identities. | Preserve pending work on failure; never apply an accepted batch twice. | OP-043 |
 | UC-010-02 | Download latest published snapshot, install safely and acknowledge actual revision. | Restart interrupted downloads; immutable snapshot stays consistent. | OP-043, OP-046, OP-047 |
 | UC-010-03 | Cancel active workflow through CancellationToken or lose communication. | Current cancellation/install boundaries govern preserved state. Never roll back published Master; retry OP-043. | OP-043 |
-| UC-011-01 | Retired: inactivity never deletes Local data or forces Download. | Users may merge regardless of elapsed time. | OP-049 retired |
-| UC-011-02 | Retired: expired-copy replacement removed. | Registration and pending data are retained. | OP-049 retired |
+| UC-011-01 | Retired: inactivity never deletes Local data or forces Download. | Master rejects batches from an expired registration under BR-041. | OP-049 retired |
+| UC-011-02 | Retired: expired-copy replacement removed. | Removal of the registration preserves the Local and its pending edits. | OP-049 retired |
 | UC-012-01 | Readonly latest-session sync summary of received counts/conflicts/corrections/errors and optional TXT Save to file. | Omit zeros/uploads; new attempt replaces result, closure discards it. Summary export differs from detailed diagnostic-log export. | OP-050; Windows UI integration |
 | UC-012-02 | Detailed failure logs with seven-day cleanup. | Diagnostic Share/Export unselected; confirmed TXT summary export remains allowed. Cleanup TQ-08. | OP-051/052 |
 
@@ -1554,17 +1576,15 @@ The workflow is idempotent across Local/Master boundaries and uses Local transac
 
 The transaction commit and atomic replacement are the relevant boundaries, not the instant the user clicks Cancel. UI editing remains blocked until the task and cleanup actually finish.
 
-**Deferred Azure increment**
+**Azure integration status, 2027-01-01**
 
-- The next tester-facing integration is in-process only. Remote synchronization is a separate major increment, after the requesting user has reviewed Azure.
-- Azure storage/lock implementations and Master.Azure composition already exist. This is not a completed remote synchronization endpoint/client path: Azure endpoints, a remote IMasterAdapter, authentication/authorization integration and end-to-end remote validation remain to be implemented.
-- LocalMasterAdapter.CheckAuthorization currently returns Authorized. Treat it as the trusted in-process path, not evidence of implemented remote access control.
-- The Azure increment must preserve the same batch identities, retry semantics, publication order, Candidate installation and cancellation boundaries. Select the concrete remote transport/authentication details during that increment; this handoff does not invent those decisions.
-- Keep all persistent revision snapshots for now. Obsolete snapshot retention/deletion remains explicitly deferred and is not a prerequisite for the in-process UI increment.
+- The [current hosts](#where-to-resume) replace the earlier pre-provisioned setup. LocalMasterAdapter.CheckAuthorization calls the scoped Owner context. The Windows host uses the selected account for in-process Master calls.
+- Azure Functions and server-side Owner checks are implemented. The remaining remote client must preserve batch identities, retry semantics, publication order, Candidate installation and cancellation boundaries. Verify the complete path against the deployed services.
+- Apply the [current cleanup rules](#lifetime-and-cleanup-boundaries) to published snapshots. The earlier deferral of snapshot cleanup has been superseded.
 
 #### WinUI manual synchronization — decisions 2026-11-13
 
-Source: requesting user, latest decision in this discussion. Current increment is manual Synchronize against pre-provisioned Master and Local databases. LoadLastVersion and Setup/registration implementation are deferred. This supersedes the earlier two-command and temporary first-load proposals. Spinner/stages, shared absolute storage root and accepted sequential-only inproc testing remain applicable. Full-document status remains Draft. Traceability: UC-009-02, UC-010-02/03, OP-043/046/047, TQ-04/07/15.
+Historical scope on 2026-11-13. The requesting user chose manual Synchronize against pre-provisioned Master and Local databases. Setup and registration were deferred for that increment. This supersedes the earlier two-command and temporary first-load proposals. Spinner/stages, shared absolute storage root and accepted sequential-only inproc testing remain applicable. Full-document status remains Draft. Traceability: UC-009-02, UC-010-02/03, OP-043/046/047, TQ-04/07/15.
 
 **Command and popup**
 
@@ -1911,7 +1931,7 @@ BaseCurrencyId is the sole configuration entity reference, ID-only without navig
 | Id | uuid | Required | Single LocalConfig row identity generated on Local during initialization; retained locally through database replacement; never merged | User confirmation 2026-09-30 |
 | LocalDatasetKey | string | Required | Local copy identity generated as a string at the start of Setup; stored in LocalConfiguration and registered on Master. Preserve through synchronization database replacement; a fresh installation gets a new key. Not the configuration primary key. | BR-001/005; name, type, placement and lifecycle confirmed 2026-09-29 |
 | DisplayName | string | Required for redesigned Setup | User-entered Local name, unique within this installation. Preserve on snapshot installation and Disconnect. | TQ-18, BRD 0.262 BC-002 and FR-002 |
-| LastLocalEdit | datetime | Required | UTC timestamp of the last Local bookkeeping edit, initialized at creation. Preserve on replacement. | Setup / Databases |
+| LastLocalEdit | datetime | Required | UTC timestamp initialized at creation and advanced on bookkeeping edits and disconnection. Preserve on replacement. | Setup / Databases |
 | AccountNameOrder | enum | Required | Stored component order; AccountNameOrder values are defined in the confirmed enum table below: Undefined = 0 and six component permutations = 1–6. Default CorrespondentCategoryProject = 1. | BR-012; enum and property renamed, Undefined and numeric values confirmed 2026-09-30 |
 | AccountNameSeparator | string | Required | Stored separator; one non-whitespace character; UI empty/whitespace defaults to / on focus loss or Save; Unicode counting TQ-01 | BR-012; stored setting/name confirmed 2026-09-29; type proposed |
 | AccountNameAddCurrency | bool | Required | Local flag, default false, append selected account currency identifier | LocalConfig property name and bool type confirmed 2026-10-08; required with existing default false; BR-005/012 |
@@ -1959,7 +1979,7 @@ The table above is the historical combined Owner/Master proposal for the prototy
 | SyncDateTime | datetime | Nullable | UTC acknowledgement time; null before initial acknowledgement | Confirmed |
 | SyncRevision | int64 | Required | Initially 0; acknowledged revision never decreases | Confirmed |
 
-Shared business schema on Master and Local, not Admin.db. No MasterDatasetKey, LastSuccessfulSyncAt or SnapshotRevision fields. Containing database identifies Master dataset. Local does not capture or merge this metadata. Registration inactivity in cloud Setup follows BR-041. Confirmed 2026-12-12 under BR-032, exclude a registration from deletion-marker thresholds while SyncDateTime is null. Include it from its first acknowledgement, even at revision zero, regardless of subsequent inactivity.
+Shared business schema on Master and Local, not Admin.db. No MasterDatasetKey, LastSuccessfulSyncAt or SnapshotRevision fields. Containing database identifies Master dataset. Local does not capture or merge this metadata. Registration inactivity in cloud Setup follows BR-041. Confirmed 2026-12-12 under BR-032, exclude a registration from deletion-marker thresholds while SyncDateTime is null. Include it from its first acknowledgement, even at revision zero, while the registration remains valid. Remove expired registrations before evaluating the threshold.
 
 ### PM-015 - Synchronization persistence
 
@@ -1981,7 +2001,7 @@ Business changes, receipt and CurrentRevision commit atomically per new batch. I
 
 Standalone database files, not a separately required MasterVersion metadata table. Revision is SystemConfig.CurrentRevision. Persistent names: Master_{MasterKey}/master.db and Master_{MasterKey}/snapshot_{Revision}.db. Publish snapshot before main database. Download selects latest revision published through master.db; initial revision zero uses main database.
 
-The in-process baseline retains all persistent snapshots. Cloud cleanup retains the current and in-use revisions under BR-045. Acknowledge updates only master.db, never immutable snapshots. Temporary directories follow current lifecycle cleanup.
+The earlier in-process baseline retained all persistent snapshots. Under BR-045 each Master must retain the published revision and any revision still in use during cleanup. Acknowledge updates only master.db, never immutable snapshots. Temporary directories follow current lifecycle cleanup.
 
 Logs and session reports are not extra synchronized business tables. Logs are files in log folder, seven-day retention; latest sync report is session memory only (BR-043).
 
@@ -1991,9 +2011,9 @@ The first Windows version runs unpackaged from a writable folder, as confirmed b
 
 ## DTO Schemas
 
-Except for the local Setup contracts (DTO-039–041) and references to confirmed int64 snapshot-version/entity-revision semantics, DTO directions, operation assignments, fields, types and nullability below are **proposed**; business validation sources remain binding. DTOs are separate projections, not persistent records or permission to expose administrative/audit fields. No OP uses a PM as input/output. `None` means no payload, not no authorization.
+Except for the historical local Setup contracts (DTO-039–041) and references to confirmed int64 snapshot-version/entity-revision semantics, DTO directions, operation assignments, fields, types and nullability below are **proposed**; business validation sources remain binding. DTOs are separate projections, not persistent records or permission to expose administrative/audit fields. No OP uses a PM as input/output. `None` means no payload, not no authorization.
 
-Each property cell uses `name: canonical type`; the following column lists nullability in the same order. This compact schema is exhaustive for this draft; no undeclared fields are implied. `array<object>` items refer to an explicitly named DTO projection or nested object below. DTO fields never expose PasswordHash, cloud file locations or other owners' registration data.
+Each property cell uses `name: canonical type`; the following column lists nullability in the same order. DTO-039 through DTO-041 below describe only the retired Create / Connect flow. For Databases use the [client contracts](#client-synchronization-contracts-for-databases) and [Master administration contracts](#master-administration-database-and-contract-boundary). Their detailed contract review remains open. `array<object>` items refer to an explicitly named DTO projection or nested object below. DTO fields never expose PasswordHash, cloud file locations or other owners' registration data.
 
 | ID / name / direction | Properties and canonical types | Nullability (same order) | Validation / domain mapping / source | Consuming operations |
 | --- | --- | --- | --- | --- |
@@ -2017,7 +2037,7 @@ Each property cell uses `name: canonical type`; the following column lists nulla
 | DTO-018 StatusResult / response | State: enum, MasterExists: bool, Message: string | State required, others nullable | Deferred Diagnostics proposal only. No Setup consumer. | OP-051/052 |
 | DTO-039 CreateLocalParam / request | LocalDatasetKey: string, BaseCurrencyId: uuid, AmountPrecision: int32, RatePrecision: int32 | All required | Synchronization.Contracts. Nonempty session key and permanent catalog Id. Both precisions 0–4 inclusive, defaults 2 and 4 respectively. Use LocalDatasetKey for registration and LocalConfig only. | OP-003 |
 | DTO-040 CreateMasterParam / request | MasterId: string, BaseCurrencyId: uuid, AmountPrecision: int32, RatePrecision: int32 | All required | Exchange.Models. Nonempty new Master identity and permanent catalog Id. Same precision constraints as DTO-039. Initialize immutable SystemConfig fields. No Local identity. | OP-078 |
-| DTO-041 MasterInfo / response item | Id: string | Required | Exchange.Models. Nonempty Master identity from discovery. No other fields in the current release. | OP-076/077 |
+| DTO-041 MasterInfo / response item | Id: string | Required | Exchange.Models. The legacy discovery result contained only a Master identity. | OP-076/077 |
 | DTO-019 SynchronizeRequest / SynchronizeInfo | Master request: Container: SyncContainer<br>Master response: Revision: int64 | Required; Required | Typed Exchange.Models container; result is revision observed after all batches. Local workflow accepts cancellation and orchestrates this exchange. No request-level attempt key or duplicate priority/schema fields. | OP-043 |
 | DTO-020 SyncIdentity | Retired | - | Removed with separate GetOutcome/Cancel/Recover operations. ID reserved. | Retired OP-044,045,048 |
 | DTO-021 DownloadInfo / response | Revision: int64; Content: snapshot stream | Required; Required | Actual revision and caller-owned stream; no TransferToken handshake. Setup initial-transfer packaging is separate and deferred. | OP-046 |
@@ -2103,12 +2123,12 @@ OP-025 still only generates a name and never saves the account. It receives the 
 
 ### Shared operation contract profiles
 
-Every OP below names DTO input/output and source behavior. The local Setup operations and DTO selections follow the confirmed opening contracts and use in-process calls. Unless explicitly confirmed, other operations and DTO selections remain proposed. Remote transport metadata is **unresolved** (local invocation vs transport adapter, route, status mapping); local operations must remain offline-capable. No persistent model is an API argument/result.
+Use the [Databases operation inventory](#operation-inventory-and-architecture-decisions) and [authorization rules](#security-and-authorization) for the migrated flow. Operations marked Legacy document the former in-process test release. Other operation and DTO selections remain proposed unless confirmed. The Functions routes exist. Remote client mapping and end-to-end verification are pending. No persistent model is an API argument or result.
 
 - **L/R — local read:** ROLE-001; no login; only active usable local business state, except setup/status/configuration/report/log administration exceptions explicitly listed. No business mutation; consistent read snapshot proposed. Repeatable read with current-data result, not identical cached response. BR-002/005/039. Read consistency and transaction boundaries remain TQ-02; no local expected-revision token is required.
 - **L/W — local mutation:** ROLE-001; usable local state, no editing during sync/wait. UI actions are separate API operations: drag-and-drop reorder, add, edit and setFavorite each save their own result to local persistence. Validate before commit. Confirmed 2026-09-30: an entity change and its applicable ModificationType flags are saved together by that operation; a failure must not persist the content without its sync flag. For example, setFavorite sets IsFavorite and adds Content while preserving any Order bit, then saves the entity. This does not combine separate UI actions into one save. Confirmed 2026-10-01: a reorder operation commits all affected rows and their applicable flags together, with rollback of the entire reorder on failure. Supported merges also commit all affected rows and flags once under the confirmed merge transaction rule. Confirmed 2026-10-01: each successful state-changing local API function persists its complete result through AcceptChanges; the current application uses one call and one local transaction per action. All affected rows, dependent changes and applicable sync flags commit together or roll back together. For transaction/template edits this includes parent changes, removal of old entries, insertion of the complete replacement set, assigned positions and parent Content flag. Successful state-changing actions cannot omit persistence. Previously confirmed early no-op returns, validation failures, unsupported operations, reads and previews do not require a commit. This local action boundary does not collapse the separate durable stages of synchronization or setup into one transaction. Existing data unchanged on numeric failure (BR-017). Confirmed local-write retry policy (2026-10-01): do not automatically retry Add/Update/Delete after failure. Surface the error and let the user explicitly retry. Do not assume repeated Add is idempotent or introduce automatic replay of failed local writes. Synchronization retains its separate durable SyncKey retry/recovery rules. Effects supplied in row.
 - **P — preview:** same local authorization as L/R, no persistence; recalculated from current inputs; repeated call may reflect changed rates/catalog. Transaction save remains separate.
-- **S — local Setup** covers ROLE-001 in the single-user folder deployment. No credentials or existing LocalDb are required. Before Create or Connect, repeat OP-001 and allow only LocalMissing or LocalCorrupted. Treat Master publication, registration, installation and acknowledgement as separate durable steps. Retry only on user action. The existing synchronization authorization contract remains unchanged.
+- **S — Setup.** ROLE-001 can create, open and switch Locals offline. Master operations require the authenticated Owner, including registration, Download and Acknowledge. Publication, registration, installation and acknowledgement have separate durable outcomes. The earlier unauthenticated Create / Connect sequence applies only to rows marked Legacy.
 - **C — cloud sync:** ROLE-001 authenticated owner and owned LocalDatasetKey/SyncKey/version; remembered authorization. Durable operation outcome; before-publication and after-publication boundaries are BR-038. Same SyncKey must not reapply published batch; receipts repeat safely. Exact durable protocol TQ-04. No implicit rollback after cloud publication.
 - **D — local diagnostics/status:** ROLE-001 or application acting for that owner; no cloud auth. Does not grant blocked business access. Session report read/log writes/cleanup effects specified below; timing and filesystem transaction policy TQ-08.
 
@@ -2138,7 +2158,7 @@ For each operation the profile is its explicit authorization, transaction and id
 | OP | Service.operation | Profile | Input → output | Validation/domain errors and observable effects / BRD source |
 | --- | --- | --- | --- | --- |
 | OP-001 | SVC-001.GetCurrentLocal | S | None → LocalInfo? | BR-002. Repeatable local read. Check file, schema and required configuration. No creation, Master contact or recovery side effects. |
-| OP-002 | Retired | — | — | Automatic Master existence routing removed. Use OP-076 for explicit discovery. |
+| OP-002 | Retired | — | — | Automatic Master existence routing removed. Use OP-082 for explicit discovery in Databases. |
 | OP-076 | Legacy SVC-001.GetMasters | S | None → list of DTO-041 | BR-003. Call OP-077. Return an empty list when no Masters qualify. Propagate root access errors. |
 | OP-077 | Legacy SVC-014.GetMasters | S | None → list of DTO-041 | BR-003. Read matching Master folders with master.db. Sort by Id ascending. No database validation or mutation during discovery. |
 | OP-003 | Legacy SVC-001.Create | S | DTO-039 → None | BR-003/004/017. Validate inputs and generate MasterId. Call OP-078, then OP-079, OP-046, prepare and install LocalDb, then OP-047. Each new Create is a new Master request. |
@@ -2293,15 +2313,15 @@ Names below describe domain outcomes, not approved machine codes or HTTP statuse
 | Invalid saved report JSON | OP-037/038 and report definition loading | Saved JSON cannot be read as a valid definition | Show error; preserve stored JSON; never substitute empty/default settings | BR-028; confirmed 2026-10-08 |
 | Report calculation failure after period save | OP-070 followed by OP-037 | Date save succeeded; subsequent calculation fails | Keep saved dates, show error and return to report list; no successful results popup | BR-028; confirmed 2026-10-08 |
 | Report CSV export failure | UI export of OP-037 results | Saving the generated table to the chosen file fails | Keep results popup and generated rows, show error, allow explicit save retry | BR-028; confirmed 2026-10-08 |
-| Cloud authorization failure | Remote synchronization only | Invalid credentials or owner scope | Reject access without exposing other owner data. Local Setup requires no login. | BR-003/005 |
-| Setup failure or cancellation | OP-003/004 | Operation did not complete successfully | Recheck OP-001. Before installation, preserve published Master and any registration. Return to manual selection without preselection. After installation, preserve LocalDb and use recovery. | BR-002/003 |
+| Cloud authorization failure | Master operations | Credentials or Owner scope rejected | Deny access without disclosing another Owner's data. Preserve the Local and pending changes. Authentication failure alone never breaks a link. | BR-005 |
+| Interrupted Setup | UC-002-05/06, OP-079/083/046/047 | Failure or cancellation before or after installation | Before installation keep the standalone Local intact or retry Attach with a fresh key if no match exists. After installation reuse the linked Local even if acknowledgement was lost. | BR-002/005/038–041 |
 | Incompatible schema | OP-001/079 | IncompatibleSchemaException with ExpectedVersion and ActualVersion | Preserve data. Block startup for incompatible LocalDb. For an incompatible selected Master, request an application update and return to the list. | BR-002/003 |
 | Setup access failure | OP-001/076/077 | File lock, permission failure or inaccessible storage root | Offer Retry / Exit. Do not treat inaccessible data as missing or corrupt. | BR-002/003 |
 | Waiting for master | OP-043 | Another call holds the same Owner lock, even for a different Master | Waiting message, no editing, cancellable unlimited healthy wait | BR-034/036 |
 | Communication inactivity | OP-043–049 | No response/data for 30 seconds, healthy queue waiting excluded | Stop attempt; pre/post-publication state decides recovery | BR-036/038 |
 | Conflict cannot be validly repaired | OP-043 | Existing policies cannot yield valid data | Explain issue/remedy; diagnostic log; preserve publication/recovery boundaries | BR-030/038 |
 | Interrupted synchronization | OP-001/043 | Lost response or incomplete transfer | Open the last usable Local. Resubmit retained batches at the next ordinary synchronization. | BR-039 |
-| Inactive registration | OP-043 | Any elapsed duration | Accept normal synchronization subject to authorization, schema and merge validation; retain pending data | BR-041/042 |
+| Inactive registration | OP-043 | More than 90 elapsed days since the last successful synchronization activity, or registration if never acknowledged | At exactly 90 days the registration is valid. Remove expired registrations before applying batches. Reject an expired caller and complete cleanup. On definitive removal detach the Local and preserve its data and edits. | BR-041/042 |
 
 ## Security and Authorization
 
@@ -2309,13 +2329,13 @@ All operations use ROLE-001 as business principal; application-triggered operati
 
 | Protected operations | Roles | Ownership/scope | Source | Enforcement decisions |
 | --- | --- | --- | --- | --- |
-| OP-001 | ROLE-001 | Inspect the current installation’s LocalDb only | BR-002 | Recovery is evaluated separately |
-| OP-076/077 | ROLE-001 | List Ids under the configured local Master root without credentials | BR-003 | No remote discovery |
-| OP-003/004 | ROLE-001 | Missing or critically corrupted LocalDb only | BR-002/003 | No automatic attachment |
-| OP-078/079 | ROLE-001 | Single-user folder deployment, validated Master and Local identities as applicable | BR-001/003/004 | No Azure authentication in this release |
+| OP-001/075/080/081 | ROLE-001 | Local startup, currency selection, creation and switching | BR-001/002/004/017 | No cloud sign-in required. |
+| OP-082/083/086 | ROLE-001 | List, publish or delete only for the authenticated Owner | BR-001/005 | A supplied Master key alone never authorizes access. |
+| OP-079/085 | ROLE-001 | Register against an Active Master or remove the former registration under its original Owner | BR-001/005/041 | Verify ownership before accessing Master data. |
+| OP-084 | ROLE-001 | Disconnect the selected Local with confirmation | BR-005 | Offline completion is independent of the best-effort OP-085 notification. |
 | OP-005–040, OP-064–069 | ROLE-001 | Current local dataset; no app-opening authentication; business access gates apply | BR-002/034/039 | Gate enforcement/transaction integrity TQ-02/TQ-04 |
 | OP-071/072 | ROLE-001 | Own Local settings and read-only System settings | BR-005 | Available between synchronization attempts |
-| OP-043/046/047 | ROLE-001 | In local Setup, check registration for the selected Master. Acknowledge only the installed revision. | BR-003/005/038–041 | Existing synchronization checks still apply. Remote authorization is covered by TQ-03/TQ-04. |
+| OP-043/046/047 | ROLE-001 | Validate the authenticated Owner, Master and registration. Acknowledge only the installed revision. | BR-005/038–041 | A Created Master restricts initial Download and activation to its originator. See the [lifecycle rules](#create-local-publish-and-activate). |
 | OP-050–052 | ROLE-001/application for owner | Session diagnostics/log folder; no remote log-sharing API | BR-043 | Secret redaction/file permissions TQ-08 |
 | OP-070 | ROLE-001 | Existing report in current local dataset; ordinary access and editing rules | BR-002/026/028/039 | Current Reporting handoff: atomic Business update, best-effort UI persistence and explicit failures |
 | OP-074 | ROLE-001 | Existing report in current local dataset; same Local access rules as OP-037; no mutation | BR-002/026/028/039 | DTO-037/038 and current handoff: ordinary independent reads, no writes, UI-only guard |
@@ -2353,7 +2373,7 @@ Confirmed migration scenario: after Local1 and Master have migrated, a Local2 ma
 
 | Requirement | Technical contract | Measurement context | Status/blocker |
 | --- | --- | --- | --- |
-| NFR-001 | Local OP-005–040 operate offline; local folder Setup offline, manual network actions on any connection, automatic start Wi-Fi | Android/Windows; usable installed copy | Behavior confirmed; local boundary/adapters proposed |
+| NFR-001 | Local OP-005–040 and standalone Setup work offline. Manual network actions may use any connection. Automatic network actions start on Wi-Fi. | Android/Windows; usable installed copy | Behavior confirmed; local boundary/adapters proposed |
 | NFR-002 | Exact-zero active totals, protected identities/references/locks, owner checks | Save, merge and sync paths with aggregate validation | Rule confirmed; precision/auth/atomicity TQ-01–04 |
 | NFR-003 | 30-second inactivity timer reset by response/data/progress; healthy queue no timeout | Start/end event and progress transport must be defined | TQ-04; no arbitrary overall deadline |
 | NFR-004 | Retain pending batches and allow offline work between attempts | Lost response, interrupted download, missed acknowledgement and retry with new edits | BR-038 through BR-041. Verify single application per batch and installed revision. |
@@ -2403,13 +2423,13 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 | SC-002 | Performance, Reliability, and Observability; row SC-002 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | SC-003 | Performance, Reliability, and Observability; row SC-003 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | SC-004 | Performance, Reliability, and Observability; row SC-004 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| ROLE-001 | Security and Authorization; active operations including OP-001/003/004/076–079 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
+| ROLE-001 | Security and Authorization, including OP-001/043/046/047/075/079–086 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | ROLE-002 | Role and Use-Case Traceability: approval is non-system | Non-system | No application endpoint; business approval only. |
-| BR-001 | PM-011–PM-016; OP-001/003/004/041–043/046/047/076–079 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-002 | PM-011–PM-016; OP-001/003/004/041–043/046/047/076–079 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-003 | PM-011–PM-016; OP-001/003/004/041–043/046/047/076–079 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-004 | PM-011–PM-016; OP-001/003/004/041–043/046/047/076–079 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-005 | PM-011–PM-016; OP-001/003/004/041–043/046/047/076–079; OP-071/072 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
+| BR-001 | UC-001-04, UC-002-04 through UC-002-08, PM-011–014/017 | Partial | Owner and installation boundaries require remote verification. |
+| BR-002 | UC-001-04, UC-002-04/05, OP-001/080/081 | Partial | Check startup, switching and preservation of the prior selection. |
+| BR-003 | UC-002-05/06, OP-079/082/083 | Partial | The earlier Create / Connect sequence remains historical. |
+| BR-004 | UC-001-04, OP-075/080 | Partial | Verify initial content in the installed Local. |
+| BR-005 | UC-002-04 through UC-002-08, OP-043/046/047/071/072/079/082–086 | Partial | Check account selection, authorization and recovery. |
 | BR-006 | PM-001/002; OP-005–OP-013 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-007 | PM-001/002; OP-005–OP-013 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-008 | PM-001/002; OP-005–OP-013 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
@@ -2421,7 +2441,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 | BR-014 | PM-003–PM-005/012; OP-009, OP-014–OP-020, OP-022–OP-023, OP-025/030 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-015 | PM-003–PM-005/012; OP-009, OP-014–OP-020, OP-022–OP-023, OP-025/030 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-016 | PM-004/006/007; OP-017/026–OP-031 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-017 | PM-004/006/007; OP-003/014/017/026–031/075/078 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
+| BR-017 | PM-004/006/007, OP-014/017/026–031/075/080 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-018 | PM-004/006/007; OP-017/026–OP-031 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-019 | PM-004/006/007; OP-017/026–OP-031 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-020 | PM-004/006/007; OP-017/026–OP-031 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
@@ -2445,32 +2465,33 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 | BR-038 | PM-011–PM-016; OP-041–OP-048; Data and Integration Requirements | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-039 | PM-011–PM-016; OP-041–OP-048; Data and Integration Requirements | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-040 | PM-011–PM-016; OP-041–OP-048; Data and Integration Requirements | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BR-041 | Synchronize; LocalRegistration; deletion acknowledgements | Confirmed | Users may merge regardless of inactivity; no automatic registration removal. |
-| BR-042 | Former UC-011-01/02 and OP-049 | Retired | Inactivity-triggered disposal and replacement removed on 2026-10-22. |
+| BR-041 | UC-002-05/06, UC-009-06, PM-014, OP-043/047/079/083 | Partial | Verify the notice, the 90-day boundary and caller rejection before applying a batch. |
+| BR-042 | UC-009-06, UC-010-04, retired OP-049 | Partial | Registration expiry preserves the Local and its edits. Forced replacement remains retired. |
 | BR-043 | DTO-024/025; OP-050–OP-052 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BR-044 | Shared favorites; PM-001/002/003/005/008/010; Windows UI integration; TQ-13/16 | Partial | Favorite behavior confirmed; report persistence/projection extension proposed. |
-| BC-001 | UC-001-01–UC-001-03; OP-001/003/014/075–079/046/047 | Local scope mapped | Folder Setup and Windows UI. Azure and Update deferred. |
-| BC-002 | UC-002-01–UC-002-03; OP-001/004/076/077/079/046/047 | Local scope mapped | Folder Setup and Windows UI. Azure and Update deferred. |
+| BR-045 | UC-009-06, PM-016, OP-043/046 | Partial | Include no-change synchronization. Preserve the current and in-use revisions. |
+| BC-001 | UC-001-04, OP-075/080 | Partial | Standalone creation and initial content. |
+| BC-002 | UC-002-04 through UC-002-08, OP-001/043/046/047/079/081–086 | Partial | Switching, attachment, publication, disconnection and deletion. |
 | BC-003 | UC-003-01–UC-003-06; OP-005–OP-013 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BC-004 | UC-004-01–UC-004-09; OP-009, OP-014–OP-020, OP-022–OP-023, OP-025 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BC-005 | UC-005-01–UC-005-06; OP-026–OP-031, OP-057–OP-060, OP-061, OP-064/066–069 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BC-006 | UC-006-01–UC-006-04; OP-009, OP-033–OP-036 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BC-007 | UC-007-01–UC-007-02; OP-037 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | BC-008 | UC-008-01–UC-008-04; OP-038–OP-040/070 | Partial | UI and period-only mutation mapped; ReportGroup/projections and TQ-15/16 remain partial. |
-| BC-009 | UC-009-01–UC-009-05; OP-041–OP-047; OP-071/072 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| BC-010 | UC-010-01–UC-010-03; OP-044–OP-048 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
+| BC-009 | UC-009-01 through UC-009-06, OP-041–047/071/072 | Partial | Verify registration expiry and cleanup on a no-change synchronization. |
+| BC-010 | UC-010-01 through UC-010-04, OP-043/046/047 | Partial | Verify restart, replay and recovery after a lost acknowledgement. |
 | BC-011 | Former UC-011-01/02 and OP-049 | Retired | Expired-copy replacement removed on 2026-10-22. |
 | BC-012 | UC-012-01–UC-012-02; OP-050–OP-052 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| FR-001 | UC-001-01–UC-001-03; OP-001/003/014/075–079/046/047 | Local scope mapped | Folder Setup and Windows UI. Azure and Update deferred. |
-| FR-002 | UC-002-01–UC-002-03; OP-001/004/076/077/079/046/047 | Local scope mapped | Folder Setup and Windows UI. Azure and Update deferred. |
+| FR-001 | UC-001-04, OP-001/075/080 | Partial | Verify initial content and offline use. |
+| FR-002 | UC-002-04 through UC-002-08, OP-001/043/046/047/079/081–086 | Partial | Verify switching, Owner selection, recovery and retention of edits. |
 | FR-003 | UC-003-01–UC-003-06; OP-005–OP-013 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | FR-004 | UC-004-01–UC-004-09; OP-009, OP-014–OP-020, OP-022–OP-023, OP-025 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | FR-005 | UC-005-01–UC-005-06; OP-026–OP-031, OP-057–OP-060, OP-061, OP-064/066–069 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | FR-006 | UC-006-01–UC-006-04; OP-009, OP-033–OP-036 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | FR-007 | UC-007-01–UC-007-02; OP-037 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | FR-008 | UC-008-01–UC-008-04; OP-038–OP-040/070 | Partial | UI and period-only mutation mapped; ReportGroup/projections and TQ-15/16 remain partial. |
-| FR-009 | UC-009-01–UC-009-05; OP-041–OP-047; OP-071/072 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
-| FR-010 | UC-010-01–UC-010-03; OP-044–OP-048 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
+| FR-009 | UC-009-01 through UC-009-06, OP-041–047/071/072 | Partial | Verify registration expiry and cleanup on a no-change synchronization. |
+| FR-010 | UC-010-01 through UC-010-04, OP-043/046/047 | Partial | Verify restart, replay and recovery after a lost acknowledgement. |
 | FR-011 | Former UC-011-01/02 and OP-049 | Retired | Local copies never expire due to inactivity. |
 | FR-012 | UC-012-01–UC-012-02; OP-050–OP-052 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
 | NFR-001 | Performance, Reliability, and Observability; row NFR-001 | Partial | Behavior mapped; schema/operation proposals and applicable TQ items remain. |
@@ -2481,11 +2502,11 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.315.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.319.** TQ-18 through TQ-24 are resolved. The [migration and local test results](#where-to-resume) are recorded. Overall architecture approval and detailed contract review remain pending. Formal handoff remains **Not ready**. See the [recommended next steps](#recommended-next-steps).
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
-Current assessment for TRD 0.238, 2026-11-12:
+Historical assessment for TRD 0.238, 2026-11-12
 
 - **Inproc increment: implemented; reviewed deletion-lifecycle bugs fixed.** Master and Synchronization business flow, typed exchange contracts, per-batch receipts/revisions, snapshot publication/download and acknowledgement are implemented. Implementation does not imply that every accepted requirement passes verification.
 - **Completed corrections:** Currency aggregate deletion/restoration, atomic capture-time hard deletion, and downloaded Candidate deletion cleanup are recorded in [bugs](../bugs.md). Production fixes and focused regression verification implement the 2026-11-11 lifecycle decisions; see [verification](../reviews/2026-11-11-sync/bugfix-verification.md).
@@ -2508,7 +2529,7 @@ All five `catch` blocks that construct a custom exception pass the caught except
 
 ### TD-002 - Consolidate application assets under `Assets/`
 
-**Open, 2026-12-24.** Consolidate the application assets listed in the [Setup / Databases architecture](#setup-databases-handoff). The database template rename is complete in the generator, project packaging and runtime lookup as of 2026-12-25. Point the WinUI Local directory setting to `Databases`. Update build/publish destinations and consumers together. Verify that a clean build and a published installation both load those resources. User databases belong in `Databases/`. Asset packaging must preserve the installation's saved settings during updates.
+**Open, verification pending as of 2027-01-01.** The database template was renamed to `dehb-template.db`. [WinUI configuration](../../backend/Dehb.WinUi/appsettings.json) selects `Databases` for Local files. The [WinUI project](../../backend/Dehb.WinUi/Dehb.WinUi.csproj) has build and publish rules that supply `Assets/settings.json` and `Assets/uisettings.json` only if missing. Check the full [installation inventory](#boundaries-and-ownership), resource loading and preservation of both edited files and existing Local databases using [step 1](#recommended-next-steps).
 
 ### TD-003 - Review the Master working directory overloads used by Download
 
@@ -4540,13 +4561,13 @@ The former docs/reviews/api-service-contract-additions.md note, based on TRD 0.1
 
 | Interface | TRD operations |
 | --- | --- |
-| ILocalSetupService (current) | OP-001/003/004/076 |
-| IMasterSetupService (current) | OP-077/078/079 |
+| ILocalSetupService (historical Setup signatures) | OP-001/003/004/076 |
+| IMasterSetupService (retired) | OP-077/078/079 |
 | ISynchronizationService | OP-043–049 |
 | IDiagnosticsService | OP-050–052 |
 | IReportsService | OP-037–040 |
 
-- The current Setup contracts supersede the original startup declarations. See DTO-039–041 and the opening service signatures.
+- DTO-039–041 record historical Setup declarations. The current [Databases contracts](#client-synchronization-contracts-for-databases) replace that path.
 - Synchronization: Synchronize is the local application-facing BFF action. It takes only a cancellation token; the caller handles manual/startup/exit admission and implementation obtains owner/registration, known revision and priority from current context and durably captures pending changes. This contract does not define DTO-019 as a cloud upload payload or authorize exposing arbitrary objects/persistent models. TQ-04 still requires a typed change and ordering protocol before cloud synchronization implementation.
 - SynchronizeInfo declares status and an optional transfer for the unresolved no-change case. Completion must follow the outcome state; null Transfer alone is not evidence of success.
 - DownloadSnapshotInfo declares transfer metadata and a caller-owned Content stream. The transport adapter streams bytes outside JSON; activation and acknowledgement remain separate steps. ReplaceExpiredCopyInfo declares the replacement LocalDatasetKey alongside its transfer so the caller can retain the new registration.

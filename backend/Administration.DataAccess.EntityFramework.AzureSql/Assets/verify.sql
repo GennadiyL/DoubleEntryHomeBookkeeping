@@ -20,7 +20,7 @@ INSERT dbo.[Master] (Id, OwnerId, OriginatorKey, [State], LastOriginatorEdit, La
 VALUES (@old, @owner, @local, 2, DATEADD(day, -1, @published), @published),
        (@new, @owner, @local, 1, @published, NULL);
 
-DELETE dbo.[Master] WHERE OwnerId = @owner AND Id = @old AND [State] = 2
+UPDATE dbo.[Master] SET [State] = 4 WHERE OwnerId = @owner AND Id = @old AND [State] = 2
     AND LastOriginatorContact <= DATEADD(day, -3, @published);
 IF @@ROWCOUNT <> 0 THROW 51001, 'Cleanup removed a recent publication.', 1;
 
@@ -49,6 +49,17 @@ IF @@ROWCOUNT <> 1 THROW 51007, 'Replacement publication failed.', 1;
 UPDATE dbo.[Master] SET [State] = 3
 WHERE OwnerId = @owner AND Id = @replacement AND OriginatorKey = @local AND [State] = 2;
 IF @@ROWCOUNT <> 1 THROW 51008, 'Second activation failed.', 1;
+
+DECLARE @expired uniqueidentifier = NEWID();
+INSERT dbo.[Master] (Id, OwnerId, OriginatorKey, [State], LastOriginatorEdit, LastOriginatorContact)
+VALUES (@expired, @owner, @local, 2, @published, DATEADD(day, -3, @published));
+UPDATE dbo.[Master] SET [State] = 4
+WHERE Id = @expired AND OwnerId = @owner AND [State] = 2
+    AND LastOriginatorContact <= DATEADD(day, -3, @published);
+IF @@ROWCOUNT <> 1 THROW 51009, 'Publication did not expire.', 1;
+IF NOT EXISTS (SELECT 1 FROM dbo.[Master] WHERE Id = @expired AND OwnerId = @owner AND [State] = 4
+    AND OriginatorKey = @local)
+    THROW 51010, 'Missing expiry evidence.', 1;
 
 DELETE dbo.[Master] WHERE OwnerId = @owner AND Id = @old;
 IF @@ROWCOUNT <> 1 THROW 51005, 'Explicit deletion failed.', 1;

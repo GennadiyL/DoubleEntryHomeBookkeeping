@@ -67,9 +67,30 @@
                 "local-setup",
                 "get-locals"
               ]
-            }
+            },
+            "description": "Returns an object with usable databases in locals and unreadable files in unavailable. Each unavailable file has a localDatasetKey, fileName and reason (0 ReadError, 1 AccessDenied, 2 InvalidOrIncompatible)."
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GetLocals returns both discovery lists', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.locals).to.be.an('array');",
+                  "    pm.expect(result.unavailable).to.be.an('array');",
+                  "    for (const file of result.unavailable) {",
+                  "        pm.expect(file).to.include.all.keys('localDatasetKey', 'fileName', 'reason');",
+                  "        pm.expect(file.reason).to.be.oneOf([0, 1, 2]);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "open-local",

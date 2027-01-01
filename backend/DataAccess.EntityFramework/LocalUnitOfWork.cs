@@ -46,7 +46,7 @@ internal sealed class LocalUnitOfWork : AppUnitOfWork, ILocalUnitOfWork
 			return;
 		}
 
-		if (!Context.ChangeTracker.Entries().Any(IsBookkeepingChange))
+		if (!Context.ChangeTracker.Entries().Any(IsBookkeepingChange) && !await IsDisconnect(cancellationToken))
 		{
 			if (config?.State == EntityState.Modified)
 			{
@@ -76,6 +76,11 @@ internal sealed class LocalUnitOfWork : AppUnitOfWork, ILocalUnitOfWork
 			await transaction.CommitAsync(cancellationToken);
 		}
 	}
+
+	private async Task<bool> IsDisconnect(CancellationToken cancellationToken) =>
+		Context.ChangeTracker.Entries<SystemConfig>().Any(entry =>
+			entry.State == EntityState.Modified && entry.Entity.MasterDatasetKey is null && entry.Entity.OwnerKey is null)
+		&& await Context.Set<SystemConfig>().AnyAsync(row => row.MasterDatasetKey != null, cancellationToken);
 
 	private bool AcceptStandaloneEdits()
 	{

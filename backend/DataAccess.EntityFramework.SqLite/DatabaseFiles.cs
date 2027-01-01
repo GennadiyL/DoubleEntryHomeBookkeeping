@@ -20,11 +20,16 @@ internal sealed class DatabaseFiles : IDatabaseFiles
 
 	public IEnumerable<string> GetLocalKeys()
 	{
-		if (!_shared.DirectoryService.Exists(_directory.Value))
+		string[] files;
+		try
+		{
+			files = _shared.DirectoryService.GetFiles(_directory.Value, "local_*.db");
+		}
+		catch (DirectoryNotFoundException)
 		{
 			yield break;
 		}
-		foreach (string path in _shared.DirectoryService.GetFiles(_directory.Value, "local_*.db"))
+		foreach (string path in files)
 		{
 			string key = Path.GetFileNameWithoutExtension(path)[6..];
 			if (Guid.TryParseExact(key, "D", out _))

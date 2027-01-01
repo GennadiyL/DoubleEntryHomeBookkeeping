@@ -14,6 +14,22 @@ namespace ServiceTests.Synchronization.Services.LocalSetup;
 public sealed class LocalSetupConnectLocalServiceTests : LocalSetupServiceTestsBase
 {
 	[Test]
+	public async Task InaccessibleLocalCannotBeMistakenForAnAbsentLink()
+	{
+		LinkLocal();
+		Local.GetSchemaVersion(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(new IOException()));
+		Assert.ThrowsAsync<IOException>(() => Service.ConnectLocal(
+			OwnerKey,
+			MasterKey,
+			"Second"));
+		await Remote.DidNotReceiveWithAnyArgs().RegisterLocal(
+			default!,
+			default!,
+			default!,
+			default);
+	}
+
+	[Test]
 	public async Task ExistingLinkReusesLocalWithoutRegisteringAgain()
 	{
 		LinkLocal();

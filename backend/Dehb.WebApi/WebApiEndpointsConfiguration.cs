@@ -1,4 +1,5 @@
 using Dehb.WebApi.Endpoints;
+using Synchronization.Contracts.Services.LocalSetups;
 
 namespace Dehb.WebApi;
 
@@ -46,7 +47,8 @@ public static class WebApiEndpointsConfiguration
 		app.MapPost("/report-handling/save-csv", ReportHandlingEndpoint.SaveCsvHandler);
 
 		app.MapGet("/local-setup/get-current-local", LocalSetupEndpoint.GetCurrentLocalHandler);
-		app.MapGet("/local-setup/get-locals", LocalSetupEndpoint.GetLocalsHandler);
+		app.MapGet("/local-setup/get-locals", LocalSetupEndpoint.GetLocalsHandler)
+			.Produces<LocalDiscoveryInfo>();
 		app.MapPost("/local-setup/open-local", LocalSetupEndpoint.OpenLocalHandler);
 		app.MapPost("/local-setup/create-local", LocalSetupEndpoint.CreateLocalHandler);
 		app.MapGet("/local-setup/get-masters", LocalSetupEndpoint.GetMastersHandler);

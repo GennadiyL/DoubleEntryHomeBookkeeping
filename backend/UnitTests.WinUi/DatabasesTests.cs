@@ -1,6 +1,8 @@
 using Business.Contracts.Services;
 using Business.Contracts.Services.Currencies;
+using DataAccess.Contracts;
 using Dehb.WinUi.Hosting;
+using Dehb.WinUi.Setups;
 using Dehb.WinUi.Synchronizations;
 using Master.Contracts.Services.Security;
 using Microsoft.Extensions.Configuration;
@@ -8,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NUnit.Framework;
 using Security.Contracts.Authentication;
+using Shared.Contracts;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.LocalSetups;
@@ -82,9 +85,96 @@ public sealed class DatabasesTests
 		await using AsyncServiceScope reopened = _services.CreateAsyncScope();
 		ILocalSetupService service = reopened.ServiceProvider.GetRequiredService<ILocalSetupService>();
 		Assert.That((await service.GetCurrentLocal())?.LocalDatasetKey, Is.EqualTo(second));
-		Assert.That((await service.GetLocals()).Select(row => row.DisplayName), Is.EquivalentTo(new[] { "Family", "Travel" }));
+		Assert.That((await service.GetLocals()).Locals.Select(row => row.DisplayName), Is.EquivalentTo(new[] { "Family", "Travel" }));
 		Assert.That(Directory.Exists(Server), Is.False);
 		Assert.That(_tokens.ReceivedCalls(), Is.Empty);
+	}
+
+	[Test]
+	public async Task LockedLocalExplainsBlockedCommandsAndRetryRestoresThem()
+	{
+		string key = await Create("Family");
+		string other = await Create("Travel");
+		await using AsyncServiceScope scope = _services.CreateAsyncScope();
+		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		string path = scope.ServiceProvider.GetRequiredService<IDatabaseFiles>().GetLocalPath(key);
+		LocalAvailability panel = new();
+		panel.Update(await setup.GetLocals());
+		Assert.That(panel.CanVerifyLinksAndNames, Is.True);
+		using (File.Open(
+			path,
+			FileMode.Open,
+			FileAccess.ReadWrite,
+			FileShare.None))
+		{
+			Exception? error = Assert.CatchAsync<Exception>(() => Create("Another"));
+			Assert.That(LocalAvailability.IsAccessFailure(error!), Is.True);
+			LocalDiscoveryInfo discovery = await setup.GetLocals();
+			panel.Update(discovery);
+			Assert.That(panel.Locals.Single().LocalDatasetKey, Is.EqualTo(other));
+			Assert.That(panel.CanVerifyLinksAndNames, Is.False);
+			Assert.That(panel.Restriction, Does.Contain("Create Local").And.Contain("duplicate names"));
+			Assert.That(panel.Restriction, Does.Contain("Browse Masters").And.Contain("Master links"));
+			Assert.That(panel.Warning(), Does.Contain("Family").And.Contain(Path.GetFileName(path)));
+			Assert.That(panel.CreateError(), Does.Contain("name").And.Contain("Family").And.Contain("try again"));
+			LocalAvailability startup = new();
+			startup.Update(discovery);
+			Assert.That(startup.Warning(), Does.Contain(Path.GetFileName(path)).And.Not.Contain("Family"));
+		}
+		panel.Update(await setup.GetLocals());
+		Assert.That(panel.Warning(), Is.Null);
+		Assert.That(panel.Restriction, Is.Null);
+		Assert.That(panel.Locals, Has.Count.EqualTo(2));
+		Assert.That(panel.CanVerifyLinksAndNames, Is.True);
+		Assert.That(await Create("Another"), Is.Not.Empty);
+	}
+
+	[Test]
+	public async Task MissingFolderIsEmptyButDeniedAccessAndDisappearingFilesBlockCreation()
+	{
+		IConfiguration configuration = _services.GetRequiredService<IConfiguration>();
+		ServiceCollection services = BusinessHost.ConfigureServices(configuration);
+		IDirectoryService folders = Substitute.For<IDirectoryService>();
+		services.AddSingleton(folders);
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		string path = scope.ServiceProvider.GetRequiredService<IDatabaseFiles>().GetLocalPath(Guid.NewGuid().ToString());
+		folders.GetFiles(Arg.Any<string>(), "local_*.db").Returns(
+			_ => throw new DirectoryNotFoundException(),
+			_ => throw new UnauthorizedAccessException(),
+			_ => [path]);
+		Assert.That((await setup.GetLocals()).Unavailable, Is.Empty);
+		Assert.ThrowsAsync<UnauthorizedAccessException>(() => setup.GetLocals());
+		LocalDiscoveryInfo discovery = await setup.GetLocals();
+		Assert.That(discovery.Unavailable.Single().Reason, Is.EqualTo(LocalReadFailure.ReadError));
+		Assert.ThrowsAsync<FileNotFoundException>(() => setup.CreateLocal(new CreateLocalParam
+		{
+			DisplayName = "Travel",
+			BaseCurrencyId = Guid.NewGuid()
+		}));
+	}
+
+	[Test]
+	public void OnlyAccessFailuresBlockNameAndLinkChecks()
+	{
+		LocalAvailability panel = new();
+		panel.Update(null);
+		Assert.That(panel.CanVerifyLinksAndNames, Is.False);
+		Assert.That(panel.Warning(), Does.Contain("folder"));
+		UnavailableLocalInfo file = new()
+		{
+			LocalDatasetKey = Guid.NewGuid().ToString(),
+			FileName = "local.db",
+			Reason = LocalReadFailure.AccessDenied
+		};
+		LocalDiscoveryInfo denied = new() { Locals = [], Unavailable = [file] };
+		panel.Update(denied);
+		Assert.That(panel.Warning(), Does.Contain("Access denied").And.Contain("local.db"));
+		Assert.That(panel.CanVerifyLinksAndNames, Is.False);
+		panel.Update(denied with { Unavailable = [file with { Reason = LocalReadFailure.InvalidOrIncompatible }] });
+		Assert.That(panel.Warning(), Does.Contain("incompatible"));
+		Assert.That(panel.CanVerifyLinksAndNames, Is.True);
 	}
 
 	[Test]

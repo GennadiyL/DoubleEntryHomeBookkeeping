@@ -152,14 +152,21 @@ public sealed class RegistryTests
 		Assert.That(row.LastOriginatorEdit.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(row.LastOriginatorContact!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(row.LastOriginatorContact, Is.EqualTo(later));
-		Assert.That(await Masters.DeleteIfCreated(
+		Assert.That(await Masters.ExpireIfCreated(
 			_owner.Id,
 			_id,
 			_time), Is.False);
-		Assert.That(await Masters.DeleteIfCreated(
+		Assert.That(await Masters.ExpireIfCreated(
 			_owner.Id,
 			_id,
 			later), Is.True);
+		Assert.That((await Masters.GetById(_owner.Id, _id))!.State, Is.EqualTo(MasterState.Expired));
+		Assert.That(await Masters.GetByOwner(_owner.Id, MasterState.Created), Is.Empty);
+		Assert.That(await Masters.Delete(_owner.Id, _id), Is.False);
+		Assert.That(await Masters.Activate(
+			_owner.Id,
+			_id,
+			row.OriginatorKey), Is.False);
 		Assert.That(await _unit.DeletedMasterRepo.Exists(_owner.Id, _id), Is.False);
 	}
 
@@ -185,6 +192,7 @@ public sealed class RegistryTests
 			_id,
 			_origin), Is.False);
 		Assert.That(await Masters.DeleteIfCreated(_owner.Id, _id), Is.False);
+		Assert.That(await Masters.ExpireIfCreated(_owner.Id, _id, _time), Is.False);
 		Assert.That(await Masters.RecordOriginatorContact(_owner.Id, _id, _origin, _time.AddDays(1)), Is.False);
 		Assert.That(await Masters.Publish(
 			_owner.Id,
@@ -248,6 +256,7 @@ public sealed class RegistryTests
 	[TestCase(false)]
 	public async Task ExplicitDeletion_PersistsEvidenceOnlyOnCommit(bool commit)
 	{
+		await Masters.Publish(_owner.Id, _id, _time);
 		IUnitOfWorkTransaction transaction = await _unit.BeginTransaction();
 		Assert.That(await Masters.Delete(_owner.Id, _id), Is.True);
 		_unit.DeletedMasterRepo.Add(new DeletedMaster { Id = _id, OwnerId = _owner.Id });

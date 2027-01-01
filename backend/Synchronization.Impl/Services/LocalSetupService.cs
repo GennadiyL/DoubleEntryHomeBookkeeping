@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Business.Contracts.Services;
 using Business.Contracts.Services.Currencies;
 using Business.Models.Constants;
@@ -76,24 +77,56 @@ internal sealed class LocalSetupService : ILocalSetupService
 		return key is null ? null : await Inspect(key, cancellationToken);
 	}
 
-	public async Task<IReadOnlyList<LocalInfo>> GetLocals(CancellationToken cancellationToken = default)
+	public async Task<LocalDiscoveryInfo> GetLocals(CancellationToken cancellationToken = default)
+	{
+		List<UnavailableLocalInfo> unavailable = [];
+		IReadOnlyList<LocalInfo> locals = await ReadLocals(cancellationToken, unavailable);
+		return new LocalDiscoveryInfo { Locals = locals, Unavailable = unavailable };
+	}
+
+	private async Task<IReadOnlyList<LocalInfo>> ReadLocals(
+		CancellationToken cancellationToken,
+		List<UnavailableLocalInfo>? unavailable = null)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		List<LocalInfo> result = [];
 		foreach (string key in _files.GetLocalKeys())
 		{
-			if (await Inspect(key, cancellationToken) is LocalInfo info)
+			cancellationToken.ThrowIfCancellationRequested();
+			LocalReadFailure reason = LocalReadFailure.InvalidOrIncompatible;
+			try
 			{
-				result.Add(info);
+				if (await Inspect(key, cancellationToken, listed: true) is LocalInfo info)
+				{
+					result.Add(info);
+					continue;
+				}
 			}
+			catch (Exception error) when (unavailable is not null &&
+				error is DbException or IOException or UnauthorizedAccessException)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				reason = error is UnauthorizedAccessException ? LocalReadFailure.AccessDenied : LocalReadFailure.ReadError;
+				_shared.LogService.Warn("Skipping an inaccessible Local during discovery.", error);
+			}
+			unavailable?.Add(new UnavailableLocalInfo
+			{
+				LocalDatasetKey = key,
+				FileName = Path.GetFileName(_files.GetLocalPath(key)),
+				Reason = reason
+			});
 		}
 		return result.OrderBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
 	}
 
-	private async Task<LocalInfo?> Inspect(string key, CancellationToken token)
+	private async Task<LocalInfo?> Inspect(string key, CancellationToken token, bool listed = false)
 	{
 		if (!_shared.FileService.Exists(_files.GetLocalPath(key)))
 		{
+			if (listed)
+			{
+				throw new FileNotFoundException("A listed Local is no longer accessible.");
+			}
 			return null;
 		}
 		try
@@ -191,7 +224,10 @@ internal sealed class LocalSetupService : ILocalSetupService
 			throw new ArgumentOutOfRangeException(nameof(param));
 		}
 		string key = Guid.NewGuid().ToString();
-		LocalConfig local = Configuration(key, param.DisplayName, await GetLocals(cancellationToken));
+		LocalConfig local = Configuration(
+			key,
+			param.DisplayName,
+			await ReadLocals(cancellationToken));
 		CurrencyProfile profile = await _catalog.GetById(param.BaseCurrencyId, cancellationToken);
 		string path = _files.GetCandidatePath(key);
 		_shared.DirectoryService.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -216,7 +252,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
 		IReadOnlyList<MasterPublicInfo> masters = await _masterAdapter.ListMasters(ownerKey, cancellationToken);
-		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
+		IReadOnlyList<LocalInfo> locals = await ReadLocals(cancellationToken);
 		return masters.Select(master => new MasterInfo
 		{
 			Master = master,
@@ -271,7 +307,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		using IDisposable operation = await _gate.Enter(cancellationToken);
 		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
 		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
-		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
+		IReadOnlyList<LocalInfo> locals = await ReadLocals(cancellationToken);
 		LocalInfo? existing = locals.SingleOrDefault(row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
 		if (existing is not null)
 		{
@@ -415,7 +451,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		using IDisposable operation = await _gate.Enter(cancellationToken);
 		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
 		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
-		LocalInfo? match = (await GetLocals(cancellationToken)).SingleOrDefault(
+		LocalInfo? match = (await ReadLocals(cancellationToken)).SingleOrDefault(
 			row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
 		await _masterAdapter.DeleteMaster(ownerKey, masterDatasetKey, cancellationToken);
 		if (match is not null)

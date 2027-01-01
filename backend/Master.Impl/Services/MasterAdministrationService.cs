@@ -87,7 +87,7 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			access.Token))
 		{
 			if (row.LastOriginatorContact <= cutoff &&
-				await _admin.MasterRepo.DeleteIfCreated(
+				await _admin.MasterRepo.ExpireIfCreated(
 					owner,
 					row.Id,
 					cutoff,
@@ -231,7 +231,7 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			owner.Id,
 			id,
 			access.Token);
-		if (row is null || row.State == MasterState.New)
+		if (row is null || row.State is MasterState.New or MasterState.Expired)
 		{
 			throw MasterKeyHelper.Unavailable();
 		}

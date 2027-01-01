@@ -47,8 +47,9 @@ public sealed class MasterAdministrationListMastersServiceTests : MasterServiceT
 			Arg.Any<CancellationToken>());
 	}
 
-	[Test]
-	public async Task ExpiryReclaimsStorageOnlyAfterConditionalDelete()
+	[TestCase(true)]
+	[TestCase(false)]
+	public async Task ExpiryReclaimsStorageOnlyAfterConditionalUpdate(bool expired)
 	{
 		DateTime cutoff = SharedMockFactory.DateTimeService.UtcNow.AddDays(-3);
 		Publication.State = MasterState.Created;
@@ -57,13 +58,13 @@ public sealed class MasterAdministrationListMastersServiceTests : MasterServiceT
 			Owner.Id,
 			MasterState.Created,
 			Arg.Any<CancellationToken>()).Returns(new[] { Publication }, Array.Empty<MasterEntity>());
-		Registry.MasterRepo.DeleteIfCreated(
+		Registry.MasterRepo.ExpireIfCreated(
 			Owner.Id,
 			Publication.Id,
 			cutoff,
-			Arg.Any<CancellationToken>()).Returns(true);
+			Arg.Any<CancellationToken>()).Returns(expired);
 		Assert.That(await Administration.ListMasters(), Is.Empty);
-		await Storage.Received(1).Delete(
+		await Storage.Received(expired ? 1 : 0).Delete(
 			$"Master_{MasterKey}/master.db",
 			null,
 			Arg.Any<CancellationToken>());

@@ -27,6 +27,12 @@ The app reopens the last usable Local. Otherwise, choose a row and select Open, 
 Enter a unique name, select a base currency and check both precision settings. Local work is available offline.
 Use Databases to switch Locals. The list excludes the open Local.
 
+If a Local is unavailable, the warning shows its file name and any name known in this session.
+You can still open other Locals. A file access problem blocks Create Local and Browse Masters
+because the app must check for duplicate names and existing Master links.
+Close any other app using the file, check your access and select Retry.
+If the Create Local form is already open, select Create again. Your entries stay in the form.
+
 Enable synchronization creates a Master from the current standalone Local. Select a saved account or sign in.
 Browse Masters lists the selected account's Masters. Open an existing match or attach an unmatched Active Master.
 More than 90 days without synchronization ends the registration. The Local and its edits remain on this device.

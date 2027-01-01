@@ -80,6 +80,10 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 			}
 			throw MasterKeyHelper.Unavailable();
 		}
+		if (row.State == MasterState.Expired)
+		{
+			throw row.OriginatorKey == originator ? MasterKeyHelper.Removed() : MasterKeyHelper.Unavailable();
+		}
 		if (row.State == MasterState.New)
 		{
 			throw MasterKeyHelper.Unavailable();

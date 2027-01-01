@@ -50,7 +50,12 @@ public interface IMasterRepository
 	public Task<bool> DeleteIfCreated(
 		Guid ownerId,
 		Guid masterId,
-		DateTime? inactiveSince = null,
+		CancellationToken cancellationToken = default);
+
+	public Task<bool> ExpireIfCreated(
+		Guid ownerId,
+		Guid masterId,
+		DateTime inactiveSince,
 		CancellationToken cancellationToken = default);
 
 	public Task<bool> DeleteIfNew(

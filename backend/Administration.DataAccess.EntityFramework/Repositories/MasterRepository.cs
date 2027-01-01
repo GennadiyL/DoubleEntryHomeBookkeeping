@@ -82,21 +82,26 @@ internal sealed class MasterRepository : Repository<AdministrationDbContext, Mas
 		Guid ownerId,
 		Guid masterId,
 		CancellationToken cancellationToken = default) =>
-		await ById(ownerId, masterId).ExecuteDeleteAsync(cancellationToken) == 1;
+		await ById(ownerId, masterId)
+			.Where(row => row.State == MasterState.Created || row.State == MasterState.Active)
+			.ExecuteDeleteAsync(cancellationToken) == 1;
 
 	public async Task<bool> DeleteIfCreated(
 		Guid ownerId,
 		Guid masterId,
-		DateTime? inactiveSince = null,
-		CancellationToken cancellationToken = default)
-	{
-		IQueryable<MasterEntity> query = ById(ownerId, masterId).Where(row => row.State == MasterState.Created);
-		if (inactiveSince.HasValue)
-		{
-			query = query.Where(row => row.LastOriginatorContact <= inactiveSince.Value);
-		}
-		return await query.ExecuteDeleteAsync(cancellationToken) == 1;
-	}
+		CancellationToken cancellationToken = default) =>
+		await ById(ownerId, masterId)
+			.Where(row => row.State == MasterState.Created)
+			.ExecuteDeleteAsync(cancellationToken) == 1;
+
+	public async Task<bool> ExpireIfCreated(
+		Guid ownerId,
+		Guid masterId,
+		DateTime inactiveSince,
+		CancellationToken cancellationToken = default) =>
+		await ById(ownerId, masterId)
+			.Where(row => row.State == MasterState.Created && row.LastOriginatorContact <= inactiveSince)
+			.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, MasterState.Expired), cancellationToken) == 1;
 
 	public async Task<bool> DeleteIfNew(
 		Guid ownerId,

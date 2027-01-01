@@ -186,6 +186,36 @@ public sealed class SetupWorkflowTests : DatabaseWorkflowTestsBase
 	}
 
 	[Test]
+	[Platform("Win")]
+	public async Task LockedLocalDoesNotHideOtherLocalsOrPermitDuplicateCreation()
+	{
+		await using ServiceProvider client = Client("one");
+		await using AsyncServiceScope scope = client.CreateAsyncScope();
+		ILocalSetupService setup = Setup(scope);
+		string locked = await Create(scope.ServiceProvider, "First");
+		string available = await Create(scope.ServiceProvider, "Second");
+		await setup.OpenLocal(locked);
+		using (File.Open(
+			Local(scope, locked),
+			FileMode.Open,
+			FileAccess.ReadWrite,
+			FileShare.None))
+		{
+			LocalDiscoveryInfo discovery = await setup.GetLocals();
+			Assert.That(discovery.Locals.Single().LocalDatasetKey, Is.EqualTo(available));
+			Assert.That(discovery.Unavailable.Single().LocalDatasetKey, Is.EqualTo(locked));
+			Assert.That(discovery.Unavailable.Single().Reason, Is.EqualTo(LocalReadFailure.ReadError));
+			await setup.OpenLocal(available);
+			Assert.ThrowsAsync<SqliteException>(() => setup.OpenLocal(locked));
+			Assert.That((await setup.GetCurrentLocal())!.LocalDatasetKey, Is.EqualTo(available));
+			Assert.ThrowsAsync<SqliteException>(() => Create(scope.ServiceProvider, "First"));
+		}
+		LocalDiscoveryInfo recovered = await setup.GetLocals();
+		Assert.That(recovered.Locals.Select(row => row.LocalDatasetKey), Is.EqualTo(new[] { locked, available }));
+		Assert.That(recovered.Unavailable, Is.Empty);
+	}
+
+	[Test]
 	public async Task DiscoverySkipsCorruptAndIncompatibleLocalsWithoutOverwritingEither()
 	{
 		await using ServiceProvider client = Client("one");
@@ -198,7 +228,9 @@ public sealed class SetupWorkflowTests : DatabaseWorkflowTestsBase
 		await File.WriteAllBytesAsync(corrupt, new byte[4096]);
 		Sql(path, "PRAGMA user_version=999");
 		Assert.That(await setup.GetCurrentLocal(), Is.Null);
-		Assert.That(await setup.GetLocals(), Is.Empty);
+		LocalDiscoveryInfo discovery = await setup.GetLocals();
+		Assert.That(discovery.Locals, Is.Empty);
+		Assert.That(discovery.Unavailable, Has.Count.EqualTo(2));
 		Assert.ThrowsAsync<InvalidDataException>(() => setup.OpenLocal(key));
 		string other = await Create(scope.ServiceProvider, "Other");
 		Assert.That(other, Is.Not.EqualTo(key));

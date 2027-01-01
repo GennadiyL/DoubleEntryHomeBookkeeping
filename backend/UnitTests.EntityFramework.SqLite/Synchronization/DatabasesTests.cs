@@ -56,7 +56,7 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		await using AsyncServiceScope other = client.CreateAsyncScope();
 		IUnitOfWorkFactory next = other.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
 		Assert.That((await next.CreateLocal().LocalConfigRepo.GetAll()).Single().DisplayName, Is.EqualTo("Second"));
-		Assert.That(await setup.GetLocals(), Has.Count.EqualTo(2));
+		Assert.That((await setup.GetLocals()).Locals, Has.Count.EqualTo(2));
 	}
 
 	[Test]
@@ -242,27 +242,137 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		await unit.SaveChanges();
 	}
 
-	[Test]
-	public async Task LostAcknowledgementKeepsLinkAndNextSyncActivates()
+	private void LoseFirstAcknowledgement(bool delivered = false)
+	{
+		int attempts = 0;
+		IMasterAdapter adapter = _server.GetRequiredService<IMasterAdapter>();
+		_remote.Configure().Acknowledge(
+			_owner,
+			Arg.Any<AcknowledgeRequest>(),
+			Arg.Any<CancellationToken>()).Returns(async call =>
+		{
+			bool first = ++attempts == 1;
+			if (first && !delivered)
+			{
+				throw new IOException();
+			}
+			AcknowledgeResponse response = await adapter.Acknowledge(
+				_owner,
+				call.Arg<AcknowledgeRequest>(),
+				call.Arg<CancellationToken>());
+			return first ? throw new IOException() : response;
+		});
+	}
+
+	[TestCase(false)]
+	[TestCase(true)]
+	public async Task LostAcknowledgementKeepsLinkAndOnlyUndeliveredRequestNeedsActivation(bool delivered)
 	{
 		await using ServiceProvider client = Client("A");
 		await using AsyncServiceScope scope = client.CreateAsyncScope();
 		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
 		string key = await Create(scope.ServiceProvider, "First");
 		await setup.OpenLocal(key);
-		int attempts = 0;
-		IMasterAdapter sync = _server.GetRequiredService<IMasterAdapter>();
-		_remote.Configure().Acknowledge(_owner, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>())
-			.Returns(call => ++attempts == 1 ? Task.FromException<AcknowledgeResponse>(new IOException()) :
-				sync.Acknowledge(
-					_owner,
-					call.Arg<AcknowledgeRequest>(),
-					call.Arg<CancellationToken>()));
+		LoseFirstAcknowledgement(delivered);
 		await setup.CreateMaster(key, _owner);
-		Assert.That((await setup.GetMasters(_owner)).Single().Master.State, Is.EqualTo(MasterPublicState.Created));
+		if (delivered)
+		{
+			_now = _now.AddDays(3);
+		}
+		Assert.That((await setup.GetMasters(_owner)).Single().Master.State,
+			Is.EqualTo(delivered ? MasterPublicState.Active : MasterPublicState.Created));
 		SynchronizeInfo result = await scope.ServiceProvider.GetRequiredService<ISync>().Synchronize();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That((await setup.GetMasters(_owner)).Single().Master.State, Is.EqualTo(MasterPublicState.Active));
+	}
+
+	[Test]
+	public async Task ExpiredUnacknowledgedPublicationDetachesOnlyItsOriginatorAndPreservesOfflineEdits()
+	{
+		await using ServiceProvider client = Client("A");
+		await using AsyncServiceScope scope = client.CreateAsyncScope();
+		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		string key = await Create(scope.ServiceProvider, "First");
+		await setup.OpenLocal(key);
+		LoseFirstAcknowledgement();
+		await setup.CreateMaster(key, _owner);
+		string master = (await setup.GetCurrentLocal())!.MasterDatasetKey!;
+		await RenameCurrency(scope.ServiceProvider, "Offline");
+		_now = _now.AddDays(3).AddTicks(-1);
+		Assert.That(await _remote.ListMasters(_owner), Has.Count.EqualTo(1));
+		_now = _now.AddTicks(1);
+		Assert.That(await _remote.ListMasters(_owner), Is.Empty);
+		Assert.That(File.Exists(Path.Combine(
+			Server,
+			StorageValues.MasterDirectoryName(master),
+			StorageValues.MasterFileName)), Is.False);
+		MasterOperationException? denied = Assert.ThrowsAsync<MasterOperationException>(() => _remote.Download(
+			_owner,
+			new DownloadRequest { MasterDatasetKey = master, LocalDatasetKey = Guid.NewGuid().ToString() }));
+		Assert.That(denied!.Failure, Is.EqualTo(MasterFailure.MasterUnavailable));
+		denied = Assert.ThrowsAsync<MasterOperationException>(() => _remote.DeleteMaster(_owner, master));
+		Assert.That(denied!.Failure, Is.EqualTo(MasterFailure.MasterUnavailable));
+
+		await using AsyncServiceScope next = client.CreateAsyncScope();
+		SynchronizeInfo result = await next.ServiceProvider.GetRequiredService<ISync>().Synchronize();
+		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Disconnected));
+		Assert.That(result.Reason, Is.EqualTo(SynchronizationStopReason.RegistrationRemoved));
+		LocalInfo current = (await setup.GetCurrentLocal())!;
+		Assert.That(current.LocalDatasetKey, Is.EqualTo(key));
+		Assert.That(current.OwnerKey, Is.Null);
+		Assert.That(current.MasterDatasetKey, Is.Null);
+		ILocalUnitOfWork unit = next.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
+		Assert.That((await unit.CurrencyRepo.GetAll()).Single().Name, Is.EqualTo("Offline"));
+		await setup.CreateMaster(key, _owner);
+		Assert.That((await setup.GetCurrentLocal())!.MasterDatasetKey, Is.Not.EqualTo(master));
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public async Task ReenableAfterUnacknowledgedDisconnectCreatesFreshMaster(bool deliverNotice)
+	{
+		await using ServiceProvider client = Client("A");
+		await using AsyncServiceScope scope = client.CreateAsyncScope();
+		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		string key = await Create(scope.ServiceProvider, "First");
+		await setup.OpenLocal(key);
+		LoseFirstAcknowledgement();
+		await setup.CreateMaster(key, _owner);
+		string previous = (await setup.GetCurrentLocal())!.MasterDatasetKey!;
+		ILocalUnitOfWork linked = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal(key);
+		DateTime published = (await linked.LocalConfigRepo.GetAll()).Single().LastLocalEdit;
+		TaskCompletionSource notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		_remote.Configure().UnregisterLocal(
+			_owner,
+			previous,
+			key,
+			Arg.Any<CancellationToken>()).Returns(async _ =>
+		{
+			if (deliverNotice)
+			{
+				await _server.GetRequiredService<IMasterAdapter>().UnregisterLocal(
+					_owner,
+					previous,
+					key);
+			}
+			notified.SetResult();
+		});
+		_now = published.AddMinutes(-1);
+		await setup.DisconnectLocal(key);
+		await notified.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await setup.DisconnectLocal(key);
+
+		await using ServiceProvider restarted = Client("A");
+		await using AsyncServiceScope next = restarted.CreateAsyncScope();
+		ILocalSetupService reopened = next.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		Assert.That((await reopened.GetCurrentLocal())!.MasterDatasetKey, Is.Null);
+		ILocalUnitOfWork detached = next.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal(key);
+		Assert.That((await detached.LocalConfigRepo.GetAll()).Single().LastLocalEdit, Is.EqualTo(published.AddTicks(1)));
+		await reopened.CreateMaster(key, _owner);
+		MasterInfo current = (await reopened.GetMasters(_owner)).Single();
+		Assert.That(current.Master.MasterDatasetKey, Is.Not.EqualTo(previous));
+		Assert.That(current.Master.State, Is.EqualTo(MasterPublicState.Active));
+		Assert.That(current.MatchingLocal?.LocalDatasetKey, Is.EqualTo(key));
 	}
 
 	[Test]

@@ -22,6 +22,7 @@
         <Compile Include="..\Dehb.WinUi\Hosting\BusinessHost.cs" Link="Hosting\BusinessHost.cs" />
         <Compile Include="..\Dehb.WinUi\Hosting\LocalMasterOwnerContext.cs" Link="Hosting\LocalMasterOwnerContext.cs" />
         <Compile Include="..\Dehb.WinUi\Hosting\LocalMasterRegistry.cs" Link="Hosting\LocalMasterRegistry.cs" />
+        <Compile Include="..\Dehb.WinUi\Setups\LocalAvailability.cs" Link="Setups\LocalAvailability.cs" />
         <Compile Include="..\Dehb.WinUi\Synchronizations\SynchronizationResult.cs" Link="Synchronizations\SynchronizationResult.cs" />
         <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.12" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
