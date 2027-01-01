@@ -12,7 +12,7 @@ namespace DataAccess.EntityFramework.SqLite.Commands;
 
 /// <summary>
 /// Validates the downloaded Candidate database before preparation.
-/// Resolves the Candidate context through the scoped unit-of-work factory.
+/// Uses the supplied unit of work for all Candidate checks.
 /// Checks SQLite integrity and foreign-key consistency.
 /// Compares stored columns with the expected relational schema.
 /// Validation reads database state without changing persisted data.
@@ -22,14 +22,6 @@ namespace DataAccess.EntityFramework.SqLite.Commands;
 /// </summary>
 internal sealed class ValidateCandidateCommand : IValidateCandidateCommand
 {
-	private readonly IUnitOfWorkFactory _factory;
-
-	public ValidateCandidateCommand(IUnitOfWorkFactory factory) => _factory = factory;
-
-	[Obsolete("Use Validate with an explicit candidate unit of work.")]
-	public Task Validate(CancellationToken cancellationToken = default) =>
-		Validate(_factory.CreateCandidate(), cancellationToken);
-
 	public async Task Validate(IAppUnitOfWork candidate, CancellationToken cancellationToken = default)
 	{
 		int version = await candidate.GetSchemaVersion(cancellationToken);

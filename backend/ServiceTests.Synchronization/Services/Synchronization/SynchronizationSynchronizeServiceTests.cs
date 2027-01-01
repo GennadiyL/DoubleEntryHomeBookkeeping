@@ -173,6 +173,18 @@ public sealed class SynchronizationSynchronizeServiceTests
 			Is.EqualTo(new[] { SynchronizationStage.CheckingAccess, SynchronizationStage.CapturingChanges, SynchronizationStage.SynchronizingWithMaster, SynchronizationStage.Acknowledging }));
 	}
 
+	[TestCase(null)]
+	[TestCase(" ")]
+	public async Task MissingOwnerStopsBeforeAccessOrCapture(string? ownerKey)
+	{
+		SystemConfig config = (await _local.SystemConfigRepo.GetAll()).Single();
+		config.OwnerKey = ownerKey;
+		Assert.ThrowsAsync<InvalidSyncBatchException>(() => _service.Synchronize());
+		Assert.That(_master.ReceivedCalls(), Is.Empty);
+		Assert.That(_pending, Is.Null);
+		await _local.DidNotReceiveWithAnyArgs().BeginTransaction(default);
+	}
+
 	[Test]
 	public async Task LoginRequiredStopsBeforeCapture()
 	{

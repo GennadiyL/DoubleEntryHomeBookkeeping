@@ -8,7 +8,6 @@ using DataAccess.Contracts;
 using DataAccess.Core.Entities;
 using Exchange.Models.Synchronizations;
 using Shared.Contracts;
-using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Databases;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
@@ -36,9 +35,8 @@ internal sealed class SynchronizationService : ISynchronizationService
 	private readonly SynchronizationGate _synchronizationGate;
 	private readonly ISharedContext _sharedContext;
 	private readonly IUnitOfWorkFactory _unitOfWorkFactory;
-	private readonly IMasterAdapter? _masterAdapter;
+	private readonly IMasterAdapter _masterAdapter;
 	private readonly ILocalDatasetOperation _localDataset;
-	private readonly IObsoleteMasterAdapter? _obsoleteMasterAdapter;
 	private readonly ICaptureChangesOperation _captureChangesOperation;
 	private readonly IAcceptCaptureOperation _acceptCaptureOperation;
 	private readonly IDownloadOperation _downloadOperation;
@@ -51,15 +49,13 @@ internal sealed class SynchronizationService : ISynchronizationService
 		IDownloadOperation downloadOperation,
 		SynchronizationGate synchronizationGate,
 		ILocalDatasetOperation localDataset,
-		IObsoleteMasterAdapter? obsoleteMasterAdapter = null,
-		IMasterAdapter? masterAdapter = null)
+		IMasterAdapter masterAdapter)
 	{
 		_synchronizationGate = synchronizationGate;
 		_masterAdapter = masterAdapter;
 		_localDataset = localDataset;
 		_sharedContext = sharedContext;
 		_unitOfWorkFactory = unitOfWorkFactory;
-		_obsoleteMasterAdapter = obsoleteMasterAdapter;
 		_captureChangesOperation = captureChangesOperation;
 		_acceptCaptureOperation = acceptCaptureOperation;
 		_downloadOperation = downloadOperation;
@@ -113,9 +109,11 @@ internal sealed class SynchronizationService : ISynchronizationService
 			cancellationToken.ThrowIfCancellationRequested();
 			SystemConfig system = (await unitOfWork.SystemConfigRepo.GetAll(cancellationToken)).Single();
 			LocalConfig local = (await unitOfWork.LocalConfigRepo.GetAll(cancellationToken)).Single();
-			if (string.IsNullOrWhiteSpace(system.MasterDatasetKey) || string.IsNullOrWhiteSpace(local.LocalDatasetKey))
+			if (string.IsNullOrWhiteSpace(system.OwnerKey) ||
+				string.IsNullOrWhiteSpace(system.MasterDatasetKey) ||
+				string.IsNullOrWhiteSpace(local.LocalDatasetKey))
 			{
-				throw new InvalidSyncBatchException("Synchronization requires both dataset identities.");
+				throw new InvalidSyncBatchException("Synchronization requires an Owner and both dataset identities.");
 			}
 			if (container is not null &&
 			    (container.MasterDatasetKey != system.MasterDatasetKey ||
@@ -125,16 +123,13 @@ internal sealed class SynchronizationService : ISynchronizationService
 				throw new InvalidSyncBatchException("Saved container does not match the Local dataset and installed revision.");
 			}
 
-			linkedLocalKey = system.OwnerKey is null ? null : local.LocalDatasetKey;
+			linkedLocalKey = local.LocalDatasetKey;
 			progress?.Report(SynchronizationStage.CheckingAccess);
-			AuthorizationResult authorization =
-				system.OwnerKey is not null
-					? await (_masterAdapter ?? throw new InvalidOperationException("Missing database adapter.")).CheckAuthorization(
-						system.OwnerKey, system.MasterDatasetKey, local.LocalDatasetKey, cancellationToken)
-					: await _obsoleteMasterAdapter!.CheckAuthorization(
-					system.MasterDatasetKey,
-					local.LocalDatasetKey,
-					cancellationToken);
+			AuthorizationResult authorization = await _masterAdapter.CheckAuthorization(
+				system.OwnerKey,
+				system.MasterDatasetKey,
+				local.LocalDatasetKey,
+				cancellationToken);
 			if (authorization == AuthorizationResult.LoginRequired)
 			{
 				return Result(
@@ -156,10 +151,10 @@ internal sealed class SynchronizationService : ISynchronizationService
 			cancellationToken.ThrowIfCancellationRequested();
 
 			progress?.Report(SynchronizationStage.SynchronizingWithMaster);
-			SynchronizeResponse merged =
-				system.OwnerKey is not null
-					? await _masterAdapter!.Synchronize(system.OwnerKey, new SynchronizeRequest { Container = container }, cancellationToken)
-					: await _obsoleteMasterAdapter!.Synchronize(new SynchronizeRequest { Container = container }, cancellationToken);
+			SynchronizeResponse merged = await _masterAdapter.Synchronize(
+				system.OwnerKey,
+				new SynchronizeRequest { Container = container },
+				cancellationToken);
 			if (merged.Revision < container.Revision || merged.Revision < system.CurrentRevision)
 			{
 				throw new InvalidSyncBatchException("Master returned a revision older than the installed database.");
@@ -172,12 +167,18 @@ internal sealed class SynchronizationService : ISynchronizationService
 				{
 					throw new InvalidSyncBatchException("Uncaptured Local changes prevent snapshot installation.");
 				}
-				long installed = await _downloadOperation.Run(new DownloadRequest
+				DownloadRequest download = new()
 				{
 					MasterDatasetKey = container.MasterDatasetKey,
 					LocalDatasetKey = container.LocalDatasetKey,
 					MinimumRevision = merged.Revision
-				}, container, progress, cancellationToken);
+				};
+				long installed = await _downloadOperation.Run(
+					system.OwnerKey,
+					download,
+					container,
+					progress,
+					cancellationToken);
 				container = container with { Revision = installed };
 			}
 			checkpoint = SynchronizationCheckpoint.Installed;
@@ -190,9 +191,10 @@ internal sealed class SynchronizationService : ISynchronizationService
 				LocalDatasetKey = container.LocalDatasetKey,
 				InstalledRevision = container.Revision
 			};
-			AcknowledgeResponse result = system.OwnerKey is not null
-				? await _masterAdapter!.Acknowledge(system.OwnerKey, acknowledgement, cancellationToken)
-				: await _obsoleteMasterAdapter!.Acknowledge(acknowledgement, cancellationToken);
+			AcknowledgeResponse result = await _masterAdapter.Acknowledge(
+				system.OwnerKey,
+				acknowledgement,
+				cancellationToken);
 			if (!result.IsSuccess)
 			{
 				return Result(

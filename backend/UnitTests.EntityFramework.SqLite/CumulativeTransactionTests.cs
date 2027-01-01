@@ -56,13 +56,14 @@ public sealed class CumulativeTransactionTests
 		services.AddSharedMockModule();
 		services.AddBusinessModule();
 		_directory = Directory.CreateTempSubdirectory("dehb-local-tests-").FullName;
-		string connectionString = $"Data Source={Path.Combine(_directory, StorageValues.LocalFileName)};Pooling=False";
+		string connectionString = $"Data Source={Path.Combine(_directory, SeededLocal.LocalFileName)};Pooling=False";
 		_databaseLifetime = new SqliteConnection(connectionString);
 		await _databaseLifetime.OpenAsync();
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
 			new Dictionary<string, string?> { [StorageValues.LocalDirectoryConfigurationKey] = _directory }).Build();
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddEntityFrameworkSqLiteModule();
+		services.SelectSeededLocal();
 		_provider = services.BuildServiceProvider(true);
 		_scope = _provider.CreateScope();
 		_context = GetLocalContext(_scope.ServiceProvider);

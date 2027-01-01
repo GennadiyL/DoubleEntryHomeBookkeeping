@@ -37,7 +37,7 @@ internal sealed class LocalUnitOfWork : AppUnitOfWork, ILocalUnitOfWork
 
 	public override async Task SaveChanges(CancellationToken cancellationToken = default)
 	{
-		using IDisposable? write = LocalDatabaseLock.ProtectInstallation(_sharedContext, Database.GetDbConnection().DataSource);
+		using IDisposable write = LocalDatabaseLock.ProtectInstallation(_sharedContext, Database.GetDbConnection().DataSource);
 		EntityEntry<LocalConfig>? config = Context.ChangeTracker.Entries<LocalConfig>().SingleOrDefault();
 		if (config?.State == EntityState.Added)
 		{

@@ -40,7 +40,7 @@ public sealed class ReportCatalogTests
 	public async Task SetUp()
 	{
 		_directory = Directory.CreateTempSubdirectory("dehb-local-tests-").FullName;
-		string connectionString = $"Data Source={Path.Combine(_directory, StorageValues.LocalFileName)};Pooling=False";
+		string connectionString = $"Data Source={Path.Combine(_directory, SeededLocal.LocalFileName)};Pooling=False";
 		_lifetime = new SqliteConnection(connectionString);
 		await _lifetime.OpenAsync();
 		ServiceCollection services = new();
@@ -50,6 +50,7 @@ public sealed class ReportCatalogTests
 			new Dictionary<string, string?> { [StorageValues.LocalDirectoryConfigurationKey] = _directory }).Build();
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddEntityFrameworkSqLiteModule();
+		services.SelectSeededLocal();
 		_provider = services.BuildServiceProvider(true);
 		foreach (string file in new[] { "001-schema.sql", "002-initial-data.sql", "003-test-data.sql" })
 		{

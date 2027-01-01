@@ -44,7 +44,7 @@ public sealed class DatabaseRoleTests
 	{
 		_directory = Directory.CreateTempSubdirectory("dehb-roles-").FullName;
 		Directory.CreateDirectory(Path.Combine(_directory, StorageValues.MasterDirectoryName("master")));
-		_local = new SqliteConnection($"Data Source={Path.Combine(_directory, StorageValues.LocalFileName)};Pooling=False");
+		_local = new SqliteConnection($"Data Source={Path.Combine(_directory, SeededLocal.LocalFileName)};Pooling=False");
 		_master = new SqliteConnection($"Data Source={Path.Combine(_directory, StorageValues.MasterDirectoryName("master"), StorageValues.MasterFileName)};Pooling=False");
 		foreach (SqliteConnection connection in new[] { _local, _master })
 		{
@@ -251,6 +251,7 @@ public sealed class DatabaseRoleTests
 		services.AddSingleton(_configuration);
 		services.AddSingleton<IConfigurationService>(new MockConfigurationService(_directory));
 		services.AddEntityFrameworkSqLiteModule();
+		services.SelectSeededLocal();
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 	}
 

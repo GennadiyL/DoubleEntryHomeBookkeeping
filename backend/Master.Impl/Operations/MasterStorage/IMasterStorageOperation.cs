@@ -1,19 +1,10 @@
-using Exchange.Models.Setups;
-using Shared.Contracts.Storage;
-
 namespace Master.Impl.Operations.MasterStorage;
 
 internal interface IMasterStorageOperation
 {
-	public Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken);
-	public Task<bool> Exists(
-		string key,
-		IStorageLock? access,
-		CancellationToken cancellationToken);
 	public Task PublishNew(
 		string key,
 		string sourceFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken);
 
 	/// <summary>
@@ -22,7 +13,6 @@ internal interface IMasterStorageOperation
 	public Task DownloadMaster(
 		string masterDatasetKey,
 		string destinationFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -40,7 +30,6 @@ internal interface IMasterStorageOperation
 	public Task UploadMaster(
 		string masterDatasetKey,
 		string sourceFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>

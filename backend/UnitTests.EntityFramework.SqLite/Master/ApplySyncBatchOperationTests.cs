@@ -86,6 +86,7 @@ public sealed class ApplySyncBatchOperationTests
 		services.AddSingleton(configuration);
 		services.AddEntityFrameworkSqLiteModule();
 		services.AddMasterModule();
+		MasterTestStore.AddActivePublication(services);
 		services.AddSingleton(Substitute.For<ICreateSnapshotCommand>());
 		services.AddLocalStorageModule();
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });

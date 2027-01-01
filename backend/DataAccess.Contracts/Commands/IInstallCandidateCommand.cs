@@ -9,13 +9,6 @@ public interface IInstallCandidateCommand
 	/// </summary>
 	public Task InstallAfterSynchronization(CancellationToken cancellationToken = default);
 
-	/// <summary>
-	/// Installs a prepared initial database without opening the missing or corrupted Local.
-	/// A missing destination must still be absent at the final move.
-	/// </summary>
-	[Obsolete("Use InstallNewLocal for a new Local or InstallAfterPublication for a standalone Local.")]
-	public Task InstallInitial(bool replaceCorrupted);
-
 	/// <summary>Installs a new Local without overwriting an existing database.</summary>
 	public Task InstallNewLocal(string localDatasetKey, CancellationToken cancellationToken = default);
 

@@ -68,7 +68,7 @@ public sealed class UnitOfWorkFactoryTests
 	[TestCase(9)]
 	public async Task CandidatePreparationRemovesAllDeletedTypesAndPreservesLocal(int revision)
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
@@ -110,7 +110,7 @@ public sealed class UnitOfWorkFactoryTests
 	[Test]
 	public async Task CandidateCleanupRollsBackOnForeignKeyViolation()
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
@@ -134,7 +134,7 @@ public sealed class UnitOfWorkFactoryTests
 	[Test]
 	public async Task CandidateCleanupRollsBackWhenConfigurationWriteFails()
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
@@ -166,7 +166,7 @@ public sealed class UnitOfWorkFactoryTests
 			: Path.Combine(_directory, StorageValues.MasterDirectoryName(masterDatasetKey));
 		Directory.CreateDirectory(directory);
 		string file = masterDatasetKey is null
-			? StorageValues.LocalFileName
+			? SeededLocal.LocalFileName
 			: revision.HasValue ? StorageValues.SnapshotFileName(revision.Value) : StorageValues.MasterFileName;
 		return Path.Combine(directory, file);
 	}
@@ -175,6 +175,27 @@ public sealed class UnitOfWorkFactoryTests
 	public void TearDown()
 	{
 		Directory.Delete(_directory, true);
+	}
+
+	[Test]
+	public async Task MissingSelectionCannotOpenUnkeyedFiles()
+	{
+		File.Copy(DatabasePath(), Path.Combine(_directory, "local.db"));
+		File.Copy(DatabasePath(), Path.Combine(_directory, "candidate.db"));
+		ServiceCollection services = new();
+		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			[StorageValues.LocalDirectoryConfigurationKey] = _directory
+		}).Build());
+		services.AddSharedModule();
+		services.AddEntityFrameworkSqLiteModule();
+		await using ServiceProvider provider = services.BuildServiceProvider(true);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
+		Assert.Throws<InvalidOperationException>(() => factory.CreateLocal());
+		Assert.Throws<InvalidOperationException>(() => factory.CreateCandidate());
+		Assert.That(await GetRevision(factory.CreateLocal(SeededLocal.Key)), Is.Zero);
+		await factory.CloseLocal(SeededLocal.Key);
 	}
 
 	[Test]
@@ -362,7 +383,7 @@ public sealed class UnitOfWorkFactoryTests
 	[TestCase("Snapshot")]
 	public async Task CloseReleasesFileAndRecreatesOnlySelectedUnit(string role)
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
@@ -415,7 +436,7 @@ public sealed class UnitOfWorkFactoryTests
 	[Test]
 	public async Task CandidatePreparationRebuildsOnlyCandidateAndInstallsWalDatabase()
 	{
-		string candidatePath = Path.Combine(_directory, StorageValues.CandidateFileName);
+		string candidatePath = Path.Combine(_directory, SeededLocal.CandidateFileName);
 		File.Copy(DatabasePath(), candidatePath);
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -465,7 +486,7 @@ public sealed class UnitOfWorkFactoryTests
 	[Test]
 	public async Task ReplacementFailureLeavesLocalReopenable()
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		IFileService files = Substitute.For<IFileService>();
 		files.When(value => value.Replace(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()))
 			.Do(_ => throw new IOException("Replacement failed."));
@@ -480,13 +501,13 @@ public sealed class UnitOfWorkFactoryTests
 
 		Assert.That(factory.CreateLocal(), Is.Not.SameAs(local));
 		Assert.That(await GetRevision(factory.CreateLocal()), Is.EqualTo(3));
-		Assert.That(File.Exists(Path.Combine(_directory, StorageValues.CandidateFileName)), Is.True);
+		Assert.That(File.Exists(Path.Combine(_directory, SeededLocal.CandidateFileName)), Is.True);
 	}
 
 	[Test]
 	public async Task CancelledInstallationKeepsLocalDatabase()
 	{
-		File.Copy(DatabasePath(), Path.Combine(_directory, StorageValues.CandidateFileName));
+		File.Copy(DatabasePath(), Path.Combine(_directory, SeededLocal.CandidateFileName));
 		await using ServiceProvider provider = CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
@@ -497,13 +518,13 @@ public sealed class UnitOfWorkFactoryTests
 			scope.ServiceProvider.GetRequiredService<IInstallCandidateCommand>().InstallAfterSynchronization(new CancellationToken(true)));
 
 		Assert.That(await GetRevision(factory.CreateLocal()), Is.EqualTo(3));
-		Assert.That(File.Exists(Path.Combine(_directory, StorageValues.CandidateFileName)), Is.True);
+		Assert.That(File.Exists(Path.Combine(_directory, SeededLocal.CandidateFileName)), Is.True);
 	}
 
 	[Test]
 	public void CleanDataFilesRemovesOnlySelectedDatabaseAndSupportsRepeatedCleanup()
 	{
-		string path = Path.Combine(_directory, StorageValues.CandidateFileName);
+		string path = Path.Combine(_directory, SeededLocal.CandidateFileName);
 		string[] suffixes = { "", "-wal", "-shm", "-journal" };
 		foreach (string suffix in suffixes)
 		{
@@ -537,6 +558,7 @@ public sealed class UnitOfWorkFactoryTests
 		services.AddSharedModule();
 		services.AddSingleton<IConfigurationService>(new MockConfigurationService(_directory));
 		services.AddEntityFrameworkSqLiteModule();
+		services.SelectSeededLocal();
 		if (files is not null)
 		{
 			services.AddSingleton(files);

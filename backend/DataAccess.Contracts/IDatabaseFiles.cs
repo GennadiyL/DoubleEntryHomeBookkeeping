@@ -4,6 +4,6 @@ namespace DataAccess.Contracts;
 public interface IDatabaseFiles
 {
 	public IEnumerable<string> GetLocalKeys();
-	public string GetLocalPath(string? key);
-	public string GetCandidatePath(string? key);
+	public string GetLocalPath(string key);
+	public string GetCandidatePath(string key);
 }

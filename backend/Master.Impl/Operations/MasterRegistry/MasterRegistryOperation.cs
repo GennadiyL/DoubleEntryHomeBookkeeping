@@ -54,7 +54,7 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 	public Task<Owner?> FindOwner(MasterAccess access)
 	{
 		access.Token.ThrowIfCancellationRequested();
-		return _admin.OwnerRepo.GetByOwnerKey(access.OwnerKey!, access.Token);
+		return _admin.OwnerRepo.GetByOwnerKey(access.OwnerKey, access.Token);
 	}
 
 	public async Task<MasterEntity> Require(

@@ -6,7 +6,7 @@ using Shared.Contracts;
 
 namespace DataAccess.EntityFramework.SqLite;
 
-/// <summary>Discovers installed databases and resolves filenames for selected or legacy workspaces.</summary>
+/// <summary>Discovers installed databases and resolves Local and Candidate filenames by dataset key.</summary>
 internal sealed class DatabaseFiles : IDatabaseFiles
 {
 	private readonly ISharedContext _shared;
@@ -34,12 +34,8 @@ internal sealed class DatabaseFiles : IDatabaseFiles
 		}
 	}
 
-	private string PathFor(string? key, bool candidate)
+	private string PathFor(string key, bool candidate)
 	{
-		if (key is null)
-		{
-			return Path.Combine(_directory.Value, candidate ? StorageValues.CandidateFileName : StorageValues.LocalFileName);
-		}
 		if (!Guid.TryParseExact(key, "D", out _))
 		{
 			throw new ArgumentException("Invalid Local key.", nameof(key));
@@ -47,6 +43,6 @@ internal sealed class DatabaseFiles : IDatabaseFiles
 		return Path.Combine(_directory.Value, candidate ? $"candidate_{key}.db" : $"local_{key}.db");
 	}
 
-	public string GetLocalPath(string? key) => PathFor(key, false);
-	public string GetCandidatePath(string? key) => PathFor(key, true);
+	public string GetLocalPath(string key) => PathFor(key, false);
+	public string GetCandidatePath(string key) => PathFor(key, true);
 }

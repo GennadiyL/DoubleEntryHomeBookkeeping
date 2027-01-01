@@ -191,7 +191,6 @@ internal sealed class MasterPublicationOperation : IMasterPublicationOperation
 			await _storage.PublishNew(
 				key,
 				Path.Combine(WorkingDirectory(key), MasterStorageNames.SnapshotFile(0)),
-				null,
 				token);
 			await Publish(
 				row,

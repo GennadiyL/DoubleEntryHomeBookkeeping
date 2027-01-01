@@ -52,10 +52,10 @@ public interface IUnitOfWorkFactory
 	public Task CloseLocal();
 
 	/// <summary>Opens the specified Local without changing the current selection.</summary>
-	public ILocalUnitOfWork CreateLocal(string? localDatasetKey);
+	public ILocalUnitOfWork CreateLocal(string localDatasetKey);
 
 	/// <summary>Closes the specified Local without changing the current selection.</summary>
-	public Task CloseLocal(string? localDatasetKey);
+	public Task CloseLocal(string localDatasetKey);
 
 	/// <summary>
 	/// Gets the candidate unit cached beside the selected Local database for download preparation.
@@ -70,9 +70,9 @@ public interface IUnitOfWorkFactory
 	public Task CloseCandidate();
 
 	/// <summary>Opens the specified Candidate without changing the current selection.</summary>
-	public ICandidateUnitOfWork CreateCandidate(string? localDatasetKey);
+	public ICandidateUnitOfWork CreateCandidate(string localDatasetKey);
 
 	/// <summary>Closes the specified Candidate without changing the current selection.</summary>
-	public Task CloseCandidate(string? localDatasetKey);
+	public Task CloseCandidate(string localDatasetKey);
 
 }

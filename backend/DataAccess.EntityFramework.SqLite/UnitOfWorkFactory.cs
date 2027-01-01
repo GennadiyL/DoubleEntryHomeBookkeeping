@@ -101,9 +101,11 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			revision);
 	}
 
-	public ILocalUnitOfWork CreateLocal() => CreateLocal(_selection.Value);
+	private string SelectedKey => _selection.Value ?? throw new InvalidOperationException("No Local database is selected.");
 
-	public ILocalUnitOfWork CreateLocal(string? localDatasetKey) =>
+	public ILocalUnitOfWork CreateLocal() => CreateLocal(SelectedKey);
+
+	public ILocalUnitOfWork CreateLocal(string localDatasetKey) =>
 		GetOrCreate(
 			typeof(ILocalUnitOfWork),
 			0,
@@ -113,18 +115,18 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 				provider,
 				_sharedContext));
 
-	public Task CloseLocal() => CloseLocal(_selection.Value);
+	public Task CloseLocal() => _selection.Value is string key ? CloseLocal(key) : Task.CompletedTask;
 
-	public Task CloseLocal(string? localDatasetKey) =>
+	public Task CloseLocal(string localDatasetKey) =>
 		Close(
 			typeof(ILocalUnitOfWork),
 			_files.GetLocalPath(localDatasetKey),
 			0);
 
 
-	public ICandidateUnitOfWork CreateCandidate() => CreateCandidate(_selection.Value);
+	public ICandidateUnitOfWork CreateCandidate() => CreateCandidate(SelectedKey);
 
-	public ICandidateUnitOfWork CreateCandidate(string? localDatasetKey) =>
+	public ICandidateUnitOfWork CreateCandidate(string localDatasetKey) =>
 		GetOrCreate(
 			typeof(ICandidateUnitOfWork),
 			0,
@@ -132,9 +134,9 @@ internal sealed class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable, IAsyn
 			(context, provider) => new CandidateUnitOfWork(context, provider));
 
 
-	public Task CloseCandidate() => CloseCandidate(_selection.Value);
+	public Task CloseCandidate() => _selection.Value is string key ? CloseCandidate(key) : Task.CompletedTask;
 
-	public Task CloseCandidate(string? localDatasetKey) =>
+	public Task CloseCandidate(string localDatasetKey) =>
 		Close(
 			typeof(ICandidateUnitOfWork),
 			_files.GetCandidatePath(localDatasetKey),

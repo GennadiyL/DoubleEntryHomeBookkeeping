@@ -20,6 +20,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
 using Shared.Impl;
+using Master.Impl.Operations.MasterRegistry;
 using Master.Impl.Operations.MasterStorage;
 
 namespace UnitTests.Master;
@@ -88,7 +89,13 @@ public sealed class MasterSynchronizationAccessTests
 		JsonException cause = new("Invalid document.");
 		ISharedContext shared = Substitute.For<ISharedContext>();
 		shared.JsonService.Serialize(Arg.Any<SyncContainer>(), Arg.Any<JsonSerializerOptions>()).Throws(cause);
-		MasterService service = new(shared, _factory, _createSnapshot, _apply, _storage, _storageLockFactory);
+		MasterService service = new(
+			shared,
+			_factory,
+			_createSnapshot,
+			_apply,
+			_storage,
+			Substitute.For<IMasterRegistryOperation>());
 
 		InvalidSyncBatchException? error = Assert.ThrowsAsync<InvalidSyncBatchException>(() => service.Synchronize(Request("first")));
 		Assert.That(error!.InnerException, Is.SameAs(cause));
@@ -106,7 +113,10 @@ public sealed class MasterSynchronizationAccessTests
 		Assert.CatchAsync<OperationCanceledException>(() => pending);
 		await _unit.DidNotReceive().BeginTransaction(Arg.Any<CancellationToken>());
 		await _apply.DidNotReceiveWithAnyArgs().Run(MasterKey, default!, default, default, default);
-		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(default!, default!, default!, default);
+		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(
+			default!,
+			default!,
+			default);
 		await _handle.DidNotReceive().DisposeAsync();
 	}
 
@@ -123,7 +133,10 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task StorageOpenFailureReleasesAccessWithoutOpeningDatabase()
 	{
 		IOException failure = new("Download failed.");
-		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+		_storage.DownloadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Synchronize(Request("first"))), Is.SameAs(failure));
 		_factory.DidNotReceiveWithAnyArgs().CreateMaster(default!);
 		await _handle.Received(1).DisposeAsync();
@@ -325,7 +338,10 @@ public sealed class MasterSynchronizationAccessTests
 	private void ConfigureStorage()
 	{
 		_storage = Substitute.For<IMasterStorageOperation>();
-		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_storage.DownloadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 	}
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2012", Justification = "Configures substitute ValueTask returns; no asynchronous operation starts here.")]
@@ -334,12 +350,18 @@ public sealed class MasterSynchronizationAccessTests
 		List<string> events = [];
 		bool opened = false;
 		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("acquire"); return _handle; });
-		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("storage-open"); return Task.CompletedTask; });
+		_storage.DownloadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).Returns(_ => { events.Add("storage-open"); return Task.CompletedTask; });
 		_factory.CreateMaster(MasterKey).Returns(_ => { events.Add("database-open"); opened = true; return _unit; });
 		_unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "commit"));
 		_createSnapshot.CreateSnapshot(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "snapshot"));
 		_storage.UploadSnapshot(MasterKey, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-snapshot"));
-		_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-master"));
+		_storage.UploadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-master"));
 		_factory.CloseMaster(MasterKey).Returns(_ => opened ? Record(events, "database-close") : Task.CompletedTask);
 		_storage.When(storage => storage.Close(Arg.Any<string>())).Do(_ => events.Add("storage-dispose"));
 		_handle.DisposeAsync().Returns(_ => new ValueTask(Record(events, "release")));

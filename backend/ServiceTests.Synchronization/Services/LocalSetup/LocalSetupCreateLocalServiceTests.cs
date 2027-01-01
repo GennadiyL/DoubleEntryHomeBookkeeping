@@ -41,7 +41,7 @@ public sealed class LocalSetupCreateLocalServiceTests : LocalSetupServiceTestsBa
 			DisplayName = " HOME ",
 			BaseCurrencyId = Current.BaseCurrencyId
 		}));
-		Factory.DidNotReceiveWithAnyArgs().CreateCandidate(default);
+		Factory.DidNotReceive().CreateCandidate(Arg.Any<string>());
 	}
 
 	[TestCase(-1, 4)]
@@ -55,6 +55,6 @@ public sealed class LocalSetupCreateLocalServiceTests : LocalSetupServiceTestsBa
 			AmountPrecision = amount,
 			RatePrecision = rate
 		}));
-		Factory.DidNotReceiveWithAnyArgs().CreateCandidate(default);
+		Factory.DidNotReceive().CreateCandidate(Arg.Any<string>());
 	}
 }

@@ -17,7 +17,7 @@ public sealed class LocalSetupGetCurrentLocalServiceTests : LocalSetupServiceTes
 	{
 		Settings.GetCurrentKey().Returns((string?)null);
 		Assert.That(await Service.GetCurrentLocal(), Is.Null);
-		Factory.DidNotReceiveWithAnyArgs().CreateLocal(default);
+		Factory.DidNotReceive().CreateLocal(Arg.Any<string>());
 	}
 
 	[Test]

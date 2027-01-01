@@ -141,10 +141,7 @@ public sealed class MasterStorageOperationTests
 		}
 		else
 		{
-			await storage.DownloadMaster(
-				MasterTestStore.MasterKey,
-				destinationFilePath,
-				null);
+			await storage.DownloadMaster(MasterTestStore.MasterKey, destinationFilePath);
 		}
 		Assert.That(await File.ReadAllBytesAsync(destinationFilePath), Is.EqualTo(await File.ReadAllBytesAsync(_store.DatabasePath)));
 		Assert.That(Directory.GetFiles(directory), Has.Length.EqualTo(1));

@@ -22,21 +22,6 @@ namespace DataAccess.EntityFramework.SqLite.Commands;
 /// </summary>
 internal sealed class PrepareCandidateCommand : IPrepareCandidateCommand
 {
-	private readonly IUnitOfWorkFactory _factory;
-
-	public PrepareCandidateCommand(IUnitOfWorkFactory factory) => _factory = factory;
-
-	[Obsolete("Use Prepare with an explicit candidate unit of work.")]
-	public Task Prepare(
-		LocalConfig configuration,
-		LocalJson pending,
-		CancellationToken cancellationToken = default) =>
-		Prepare(
-			_factory.CreateCandidate(),
-			configuration,
-			pending,
-			cancellationToken);
-
 	public async Task Prepare(
 		IAppUnitOfWork candidate,
 		LocalConfig configuration,

@@ -106,7 +106,7 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			return existing;
 		}
 
-		Owner owner = new() { Id = Guid.NewGuid(), OwnerKey = access.OwnerKey! };
+		Owner owner = new() { Id = Guid.NewGuid(), OwnerKey = access.OwnerKey };
 		await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
 		IAdministrationUnitOfWork insert = scope.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
 		insert.OwnerRepo.Add(owner);
@@ -170,7 +170,6 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			await _storage.DownloadMaster(
 				key,
 				Path.Combine(directory, StorageValues.MasterFileName),
-				null,
 				token);
 			IMasterUnitOfWork unit = _factory.CreateMaster(key);
 			int version = await unit.GetSchemaVersion(token);
@@ -205,7 +204,6 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			await _storage.UploadMaster(
 				key,
 				Path.Combine(directory, MasterStorageNames.SnapshotFile(system.CurrentRevision)),
-				null,
 				token);
 			return system.CurrentRevision;
 		}

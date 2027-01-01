@@ -1,17 +1,11 @@
-using Exchange.Models.Databases;
-using DatabaseAdapter = Synchronization.Contracts.Adapters.Databases.IMasterAdapter;
-using Synchronization.Contracts.Services.Setups;
-using Business.Models.Constants;
-using Business.Models.Entities;
+using Synchronization.Contracts.Adapters.Databases;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
-using Microsoft.Extensions.Configuration;
 using Shared.Contracts;
-using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
 using Exchange.Models.Synchronizations;
 using Synchronization.Contracts.Services.Synchronizations;
@@ -32,14 +26,12 @@ internal sealed class DownloadOperation : IDownloadOperation
 {
 	private readonly ISharedContext _shared;
 	private readonly IUnitOfWorkFactory _factory;
-	private readonly DatabaseAdapter? _adapter;
-	private readonly IDatabaseFiles? _files;
-	private readonly IObsoleteMasterAdapter? _master;
+	private readonly IMasterAdapter _adapter;
+	private readonly IDatabaseFiles _files;
 	private readonly IPrepareCandidateCommand _prepareCandidate;
 	private readonly IValidateCandidateCommand _validateCandidate;
 	private readonly IInstallCandidateCommand _installCandidate;
 	private readonly ICleanDataFilesCommand _cleanDataFiles;
-	private readonly string _candidatePath;
 
 	public DownloadOperation(
 		ISharedContext shared,
@@ -47,56 +39,35 @@ internal sealed class DownloadOperation : IDownloadOperation
 		IPrepareCandidateCommand prepareCandidate,
 		IValidateCandidateCommand validateCandidate,
 		IInstallCandidateCommand installCandidate,
-		IConfiguration configuration,
 		ICleanDataFilesCommand cleanDataFiles,
-		IObsoleteMasterAdapter? master = null,
-		DatabaseAdapter? adapter = null,
-		IDatabaseFiles? files = null)
+		IMasterAdapter adapter,
+		IDatabaseFiles files)
 	{
 		_cleanDataFiles = cleanDataFiles;
 		_adapter = adapter;
 		_files = files;
 		_shared = shared;
 		_factory = factory;
-		_master = master;
 		_prepareCandidate = prepareCandidate;
 		_validateCandidate = validateCandidate;
 		_installCandidate = installCandidate;
-		_candidatePath = Path.Combine(
-			Path.GetFullPath(configuration[StorageValues.LocalDirectoryConfigurationKey]
-				?? throw new InvalidOperationException("Configuration 'DataAccess:LocalDirectory' is required.")),
-			StorageValues.CandidateFileName);
 	}
 
 	public async Task<long> Run(
+		string ownerKey,
 		DownloadRequest command,
 		SyncContainer pending,
 		IProgress<SynchronizationStage>? progress,
 		CancellationToken cancellationToken = default)
-		=> await Transfer(command, pending, progress, null, null, cancellationToken);
-
-	[Obsolete("Use ILocalSetupService.CreateLocal or ConnectLocal in the Databases namespace.")]
-	public Task<long> RunInitial(
-		DownloadRequest command,
-		Func<CancellationToken, Task<StartupState>> check,
-		IProgress<SetupStage>? progress,
-		CancellationToken cancellationToken) =>
-		Transfer(command, null, null, check, progress, cancellationToken);
-
-	private async Task<long> Transfer(DownloadRequest command, SyncContainer? pending,
-		IProgress<SynchronizationStage>? progress, Func<CancellationToken, Task<StartupState>>? check,
-		IProgress<SetupStage>? setup, CancellationToken cancellationToken)
 	{
 		progress?.Report(SynchronizationStage.DownloadingSnapshot);
-		setup?.Report(SetupStage.Downloading);
 		await _factory.CloseCandidate();
-		string? owner = pending is null ? null :
-			(await _factory.CreateLocal().SystemConfigRepo.GetAll(cancellationToken)).Single().OwnerKey;
-		string path = owner is null ? _candidatePath : _files!.GetCandidatePath(command.LocalDatasetKey);
+		string path = _files.GetCandidatePath(command.LocalDatasetKey);
 		_cleanDataFiles.CleanAll(path);
-		DownloadResponse response = owner is null
-			? await _master!.Download(command, cancellationToken)
-			: await _adapter!.Download(owner, command, cancellationToken);
+		DownloadResponse response = await _adapter.Download(
+			ownerKey,
+			command,
+			cancellationToken);
 		await using Stream content = response.Content;
 		if (response.Revision < command.MinimumRevision)
 		{
@@ -117,7 +88,6 @@ internal sealed class DownloadOperation : IDownloadOperation
 				await destination.FlushAsync(cancellationToken);
 			}
 			progress?.Report(SynchronizationStage.PreparingLocalData);
-			setup?.Report(SetupStage.PreparingLocal);
 			ICandidateUnitOfWork candidate = _factory.CreateCandidate();
 			await _validateCandidate.Validate(candidate, cancellationToken);
 			await Prepare(
@@ -126,18 +96,8 @@ internal sealed class DownloadOperation : IDownloadOperation
 				response.Revision,
 				pending,
 				cancellationToken);
-			if (check is null)
-			{
-				progress?.Report(SynchronizationStage.InstallingLocalData);
-				await _installCandidate.InstallAfterSynchronization(cancellationToken);
-			}
-			else
-			{
-				StartupState state = await check(cancellationToken);
-				cancellationToken.ThrowIfCancellationRequested();
-				setup?.Report(SetupStage.InstallingLocal);
-				await _installCandidate.InstallInitial(state == StartupState.LocalCorrupted);
-			}
+			progress?.Report(SynchronizationStage.InstallingLocalData);
+			await _installCandidate.InstallAfterSynchronization(cancellationToken);
 			return response.Revision;
 		}
 		finally
@@ -151,7 +111,7 @@ internal sealed class DownloadOperation : IDownloadOperation
 		ICandidateUnitOfWork candidate,
 		DownloadRequest command,
 		long revision,
-		SyncContainer? pending,
+		SyncContainer pending,
 		CancellationToken token)
 	{
 		SystemConfig downloaded = (await candidate.SystemConfigRepo.GetAll(token)).Single();
@@ -159,45 +119,31 @@ internal sealed class DownloadOperation : IDownloadOperation
 		{
 			throw new InvalidSyncBatchException("The selected dataset or revision does not match the download.");
 		}
-		LocalConfig local;
-		if (pending is null)
+		ILocalUnitOfWork localUnit = _factory.CreateLocal();
+		LocalConfig local = (await localUnit.LocalConfigRepo.GetAll(token)).Single();
+		SystemConfig current = (await localUnit.SystemConfigRepo.GetAll(token)).Single();
+		if (downloaded.OwnerKey != current.OwnerKey || downloaded.MasterDatasetKey != current.MasterDatasetKey ||
+			downloaded.BaseCurrencyId != current.BaseCurrencyId || downloaded.AmountPrecision != current.AmountPrecision ||
+			downloaded.RatePrecision != current.RatePrecision || local.LocalDatasetKey != command.LocalDatasetKey)
 		{
-			local = new LocalConfig
-			{
-				Id = Guid.NewGuid(),
-				LocalDatasetKey = command.LocalDatasetKey,
-				DisplayName = command.LocalDatasetKey,
-				LastLocalEdit = _shared.DateTimeService.UtcNow
-			};
+			throw new InvalidSyncBatchException("The downloaded settings do not match the Local database.");
 		}
-		else
+		if (pending.Batches.Count != 0)
 		{
-			ILocalUnitOfWork localUnit = _factory.CreateLocal();
-			local = (await localUnit.LocalConfigRepo.GetAll(token)).Single();
-			SystemConfig current = (await localUnit.SystemConfigRepo.GetAll(token)).Single();
-			if (downloaded.OwnerKey != current.OwnerKey || downloaded.MasterDatasetKey != current.MasterDatasetKey ||
-				downloaded.BaseCurrencyId != current.BaseCurrencyId || downloaded.AmountPrecision != current.AmountPrecision ||
-				downloaded.RatePrecision != current.RatePrecision || local.LocalDatasetKey != command.LocalDatasetKey)
+			LocalRegistration registration = await candidate.LocalRegistrationRepo.GetByLocalDatasetKey(command.LocalDatasetKey, token)
+				?? throw new InvalidSyncBatchException("The snapshot has no registration for the submitted batches.");
+			foreach (SyncBatch batch in pending.Batches)
 			{
-				throw new InvalidSyncBatchException("The downloaded settings do not match the Local database.");
-			}
-			if (pending.Batches.Count != 0)
-			{
-				LocalRegistration registration = await candidate.LocalRegistrationRepo.GetByLocalDatasetKey(command.LocalDatasetKey, token)
-					?? throw new InvalidSyncBatchException("The snapshot has no registration for the submitted batches.");
-				foreach (SyncBatch batch in pending.Batches)
+				LocalSyncBatch? receipt = await candidate.LocalSyncBatchRepo.GetBySyncKey(registration.Id, batch.SyncKey, token);
+				if (receipt is null || receipt.Revision > revision)
 				{
-					LocalSyncBatch? receipt = await candidate.LocalSyncBatchRepo.GetBySyncKey(registration.Id, batch.SyncKey, token);
-					if (receipt is null || receipt.Revision > revision)
-					{
-						throw new InvalidSyncBatchException("Downloaded snapshot does not confirm every submitted batch.");
-					}
+					throw new InvalidSyncBatchException("Downloaded snapshot does not confirm every submitted batch.");
 				}
 			}
 		}
 		SyncContainer installed = new()
 		{
-			FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = pending?.SchemaVersion ?? 1,
+			FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = pending.SchemaVersion,
 			MasterDatasetKey = command.MasterDatasetKey, LocalDatasetKey = command.LocalDatasetKey, Revision = revision
 		};
 		await using IUnitOfWorkTransaction transaction = await candidate.BeginTransaction(token);

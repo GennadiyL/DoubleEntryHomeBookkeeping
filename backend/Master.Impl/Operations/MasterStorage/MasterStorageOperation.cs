@@ -1,4 +1,3 @@
-using Exchange.Models.Setups;
 using Business.Models.Constants;
 using Microsoft.Extensions.Configuration;
 using DataAccess.Contracts.Commands;
@@ -36,45 +35,9 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		_storageProcessorFactory = storageProcessorFactory;
 	}
 
-	public async Task<IReadOnlyList<MasterInfo>> GetMasters(CancellationToken cancellationToken)
-	{
-		cancellationToken.ThrowIfCancellationRequested();
-		if (_configuration?["fileStorage:Root"] is string root && !string.IsNullOrWhiteSpace(root))
-		{
-			_sharedContext.DirectoryService.CreateDirectory(Path.GetFullPath(root, AppContext.BaseDirectory));
-		}
-		string prefix = StorageValues.MasterDirectoryPrefix;
-		string suffix = "/" + StorageValues.MasterFileName;
-		IReadOnlyList<string> names = await _storageProcessorFactory.CreateProcessor().List(prefix + "*" + suffix, cancellationToken);
-		List<MasterInfo> result = [];
-		foreach (string name in names)
-		{
-			if (name.Length > prefix.Length + suffix.Length &&
-				name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(suffix, StringComparison.Ordinal))
-			{
-				string id = name[prefix.Length..^suffix.Length];
-				if (MasterStorageNames.IsValidKey(id))
-				{
-					result.Add(new MasterInfo { Id = id });
-				}
-			}
-		}
-		return result.OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
-	}
-
-	public Task<bool> Exists(
-		string key,
-		IStorageLock? access,
-		CancellationToken cancellationToken) =>
-		_storageProcessorFactory.CreateProcessor().Exists(
-			MasterStorageNames.MasterRelativePath(key),
-			access,
-			cancellationToken);
-
 	public async Task PublishNew(
 		string key,
 		string sourceFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
@@ -82,7 +45,11 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		{
 			await using FileStream upload = OpenSource(sourceFilePath);
 			await _storageProcessorFactory.CreateProcessor().Write(
-				MasterStorageNames.MasterRelativePath(key), upload, false, access, cancellationToken);
+				MasterStorageNames.MasterRelativePath(key),
+				upload,
+				false,
+				null,
+				cancellationToken);
 			return;
 		}
 		string directory = Path.Combine(Path.GetFullPath(root, AppContext.BaseDirectory), MasterStorageNames.Directory(key));
@@ -98,8 +65,8 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 				MasterStorageNames.MasterRelativePath(key),
 				source,
 				false,
-				access,
-				access?.CancellationToken ?? cancellationToken);
+				null,
+				cancellationToken);
 		}
 		catch (Exception failure)
 		{
@@ -118,14 +85,12 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 	public async Task DownloadMaster(
 		string masterDatasetKey,
 		string destinationFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken = default)
 	{
 		string directoryPath = Path.GetDirectoryName(Path.GetFullPath(destinationFilePath))!;
 		ValidateDirectory(directoryPath);
 		string objectName = MasterStorageNames.MasterRelativePath(masterDatasetKey);
 		cancellationToken.ThrowIfCancellationRequested();
-		access?.CancellationToken.ThrowIfCancellationRequested();
 		_sharedContext.DirectoryService.CreateDirectory(directoryPath);
 		_cleanDataFiles.CleanAll(destinationFilePath);
 		await using FileStream destination = _sharedContext.FileService.Open(destinationFilePath, new FileStreamOptions
@@ -138,7 +103,7 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 		await _storageProcessorFactory.CreateProcessor().Read(
 			objectName,
 			destination,
-			access,
+			null,
 			cancellationToken);
 	}
 
@@ -170,17 +135,15 @@ internal sealed class MasterStorageOperation : IMasterStorageOperation
 	public async Task UploadMaster(
 		string masterDatasetKey,
 		string sourceFilePath,
-		IStorageLock? access,
 		CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		access?.CancellationToken.ThrowIfCancellationRequested();
 		await using FileStream source = OpenSource(sourceFilePath);
 		await _storageProcessorFactory.CreateProcessor().Write(
 			MasterStorageNames.MasterRelativePath(masterDatasetKey),
 			source,
 			true,
-			access,
+			null,
 			cancellationToken);
 	}
 

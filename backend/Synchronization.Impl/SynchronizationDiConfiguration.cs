@@ -1,6 +1,5 @@
 using Synchronization.Contracts.Services;
 using Synchronization.Impl.Services;
-using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Databases;
 using Synchronization.Impl.Adapters;
 using Synchronization.Impl.Operations.Download;
@@ -23,26 +22,12 @@ namespace Synchronization.Impl;
 /// </summary>
 public static class SynchronizationDiConfiguration
 {
-	public static void AddLocalMasterAdapter(this IServiceCollection services) =>
-		services.AddScoped<IObsoleteMasterAdapter, ObsoleteLocalMasterAdapter>();
-
 	public static void AddLocalDatabaseMasterAdapter(this IServiceCollection services) =>
 		services.AddSingleton<IMasterAdapter, LocalMasterAdapter>();
 
-	public static void AddSynchronizationModule(this IServiceCollection services)
-	{
-		RegisterSynchronization(services);
-		services.AddScoped<ILocalSetupService, ObsoleteLocalSetupService>();
-	}
-
 	public static void AddDatabaseSynchronization(this IServiceCollection services)
 	{
-		RegisterSynchronization(services);
 		services.AddScoped<Synchronization.Contracts.Services.Databases.ILocalSetupService, LocalSetupService>();
-	}
-
-	private static void RegisterSynchronization(IServiceCollection services)
-	{
 		services.AddSingleton<SynchronizationGate>();
 		services.AddScoped<ISynchronizationService, SynchronizationService>();
 		services.AddScoped<ICaptureChangesOperation, CaptureChangesOperation>();

@@ -63,7 +63,10 @@ public sealed class MasterAcknowledgeAccessTests
 		_lost = new CancellationTokenSource();
 		_access.CancellationToken.Returns(_lost.Token);
 		_locks.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_access);
-		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_storage.DownloadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 		_unit.BeginTransaction(Arg.Any<CancellationToken>()).Returns(Substitute.For<IUnitOfWorkTransaction>());
 		_unit.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>())
 			.Returns(new[] { new SystemConfig { OwnerKey = OwnerKey, MasterDatasetKey = MasterKey, CurrentRevision = 7 } });
@@ -100,7 +103,10 @@ public sealed class MasterAcknowledgeAccessTests
 		Assert.That(pending.IsCompleted, Is.False);
 		caller.Cancel();
 		Assert.CatchAsync<OperationCanceledException>(() => pending);
-		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(default!, default!, default!, default);
+		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(
+			default!,
+			default!,
+			default);
 		await _unit.DidNotReceiveWithAnyArgs().BeginTransaction(default);
 	}
 
@@ -124,7 +130,10 @@ public sealed class MasterAcknowledgeAccessTests
 		Assert.CatchAsync<OperationCanceledException>(() => Acknowledge(caller.Token));
 		await _unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
 		await _unit.DidNotReceiveWithAnyArgs().CommitTransaction(default!, default);
-		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(default!, default!, default!, default);
+		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(
+			default!,
+			default!,
+			default);
 		Assert.That(_events, Is.EqualTo(RollbackEvents));
 	}
 
@@ -135,7 +144,10 @@ public sealed class MasterAcknowledgeAccessTests
 		_unit.SaveChanges(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Acknowledge()), Is.SameAs(failure));
 		await _unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
-		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(default!, default!, default!, default);
+		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(
+			default!,
+			default!,
+			default);
 		Assert.That(_events.TakeLast(3), Is.EqualTo(CleanupEvents));
 	}
 
@@ -150,7 +162,10 @@ public sealed class MasterAcknowledgeAccessTests
 		}
 		else
 		{
-			_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+			_storage.UploadMaster(
+				MasterKey,
+				Arg.Any<string>(),
+				Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		}
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Acknowledge()), Is.SameAs(failure));
 		await _unit.Received(1).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
@@ -176,7 +191,10 @@ public sealed class MasterAcknowledgeAccessTests
 		Assert.That((await Acknowledge()).IsSuccess, Is.True);
 		await _unit.DidNotReceiveWithAnyArgs().SaveChanges(default);
 		await _snapshot.DidNotReceiveWithAnyArgs().CreateSnapshot(default!, default);
-		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(default!, default!, default!, default);
+		await _storage.DidNotReceiveWithAnyArgs().UploadMaster(
+			default!,
+			default!,
+			default);
 	}
 
 	[Test]
@@ -205,7 +223,10 @@ public sealed class MasterAcknowledgeAccessTests
 		_unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record("commit"));
 		_unit.RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record("rollback"));
 		_snapshot.CreateSnapshot(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record("snapshot"));
-		_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => Record("publish"));
+		_storage.UploadMaster(
+			MasterKey,
+			Arg.Any<string>(),
+			Arg.Any<CancellationToken>()).Returns(_ => Record("publish"));
 		_factory.CloseMaster(MasterKey).Returns(_ => opened ? Record("database-close") : Task.CompletedTask);
 		_storage.When(storage => storage.Close(Arg.Any<string>())).Do(_ => _events.Add("storage-dispose"));
 		_access.DisposeAsync().Returns(_ => new ValueTask(Record("release")));

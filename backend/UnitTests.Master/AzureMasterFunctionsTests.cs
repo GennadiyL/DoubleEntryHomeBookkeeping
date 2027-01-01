@@ -69,6 +69,7 @@ internal sealed class AzureMasterFunctionsTests
 		string database = Path.Combine(_root.FullName, "registry.db");
 		services.AddAdministrationEntityFrameworkModule(options => options.UseSqlite($"Data Source={database};Pooling=False"));
 		services.AddCurrencyCatalog();
+		services.AddLocalDatabaseMasterAdapter();
 		services.AddDatabaseSynchronization();
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();

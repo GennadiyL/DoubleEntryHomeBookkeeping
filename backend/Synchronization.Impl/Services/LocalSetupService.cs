@@ -35,7 +35,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 	private readonly SynchronizationGate _gate;
 	private readonly IServiceScopeFactory _scopes;
 	private readonly ILocalDatasetOperation _localDataset;
-	private readonly IMasterAdapter? _masterAdapter;
+	private readonly IMasterAdapter _masterAdapter;
 
 	public LocalSetupService(
 		IUnitOfWorkFactory factory,
@@ -51,7 +51,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		SynchronizationGate gate,
 		IServiceScopeFactory scopes,
 		ILocalDatasetOperation localDataset,
-		IMasterAdapter? masterAdapter = null)
+		IMasterAdapter masterAdapter)
 	{
 		_factory = factory;
 		_files = files;
@@ -68,8 +68,6 @@ internal sealed class LocalSetupService : ILocalSetupService
 		_localDataset = localDataset;
 		_masterAdapter = masterAdapter;
 	}
-
-	private IMasterAdapter Remote => _masterAdapter ?? throw new InvalidOperationException("The Master adapter is unavailable.");
 
 	public async Task<LocalInfo?> GetCurrentLocal(CancellationToken cancellationToken = default)
 	{
@@ -217,7 +215,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 	public async Task<IReadOnlyList<MasterInfo>> GetMasters(string ownerKey, CancellationToken cancellationToken = default)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(ownerKey);
-		IReadOnlyList<MasterPublicInfo> masters = await Remote.ListMasters(ownerKey, cancellationToken);
+		IReadOnlyList<MasterPublicInfo> masters = await _masterAdapter.ListMasters(ownerKey, cancellationToken);
 		IReadOnlyList<LocalInfo> locals = await GetLocals(cancellationToken);
 		return masters.Select(master => new MasterInfo
 		{
@@ -255,7 +253,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		await using (snapshot)
 		{
 			progress?.Report(SetupStage.CreatingMaster);
-			string master = await Remote.CreateMaster(ownerKey, new CreateMasterParam
+			string master = await _masterAdapter.CreateMaster(ownerKey, new CreateMasterParam
 			{
 				LocalDatasetKey = localDatasetKey, Snapshot = snapshot
 			}, cancellationToken);
@@ -282,7 +280,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		string key = Guid.NewGuid().ToString();
 		LocalConfig local = Configuration(key, localName, locals);
 		progress?.Report(SetupStage.RegisteringLocal);
-		long revision = await Remote.RegisterLocal(ownerKey, masterDatasetKey, key, cancellationToken);
+		long revision = await _masterAdapter.RegisterLocal(ownerKey, masterDatasetKey, key, cancellationToken);
 		await Bootstrap(ownerKey, masterDatasetKey, local, revision, false, progress, cancellationToken);
 		return key;
 	}
@@ -299,7 +297,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		string key = local.LocalDatasetKey;
 		string path = _files.GetCandidatePath(key);
 		progress?.Report(SetupStage.Downloading);
-		DownloadResponse response = await Remote.Download(owner, new DownloadRequest
+		DownloadResponse response = await _masterAdapter.Download(owner, new DownloadRequest
 		{
 			MasterDatasetKey = master, LocalDatasetKey = key, MinimumRevision = minimum
 		}, token);
@@ -367,7 +365,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		try
 		{
 			progress?.Report(SetupStage.Acknowledging);
-			await Remote.Acknowledge(owner, new AcknowledgeRequest
+			await _masterAdapter.Acknowledge(owner, new AcknowledgeRequest
 			{
 				MasterDatasetKey = master, LocalDatasetKey = key, InstalledRevision = response.Revision
 			}, token);
@@ -419,7 +417,7 @@ internal sealed class LocalSetupService : ILocalSetupService
 		ArgumentException.ThrowIfNullOrWhiteSpace(masterDatasetKey);
 		LocalInfo? match = (await GetLocals(cancellationToken)).SingleOrDefault(
 			row => row.OwnerKey == ownerKey && row.MasterDatasetKey == masterDatasetKey);
-		await Remote.DeleteMaster(ownerKey, masterDatasetKey, cancellationToken);
+		await _masterAdapter.DeleteMaster(ownerKey, masterDatasetKey, cancellationToken);
 		if (match is not null)
 		{
 			await _localDataset.Detach(match.LocalDatasetKey, CancellationToken.None);
@@ -444,11 +442,11 @@ internal sealed class LocalSetupService : ILocalSetupService
 		await using AsyncServiceScope scope = scopes.CreateAsyncScope();
 		try
 		{
-			IMasterAdapter? remote = scope.ServiceProvider.GetService<IMasterAdapter>();
-			if (remote is not null)
-			{
-				await remote.UnregisterLocal(former.OwnerKey!, former.MasterDatasetKey!, former.LocalDatasetKey);
-			}
+			IMasterAdapter remote = scope.ServiceProvider.GetRequiredService<IMasterAdapter>();
+			await remote.UnregisterLocal(
+				former.OwnerKey!,
+				former.MasterDatasetKey!,
+				former.LocalDatasetKey);
 		}
 		catch (Exception error)
 		{

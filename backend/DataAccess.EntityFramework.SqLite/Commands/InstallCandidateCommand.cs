@@ -50,34 +50,6 @@ internal sealed class InstallCandidateCommand : IInstallCandidateCommand
 			cancellationToken);
 	}
 
-	[Obsolete("Use InstallNewLocal for a new Local or InstallAfterPublication for a standalone Local.")]
-	public async Task InstallInitial(bool replaceCorrupted)
-	{
-		string candidatePath = await CloseCandidate(null, CancellationToken.None);
-		string localPath = Path.Combine(Path.GetDirectoryName(candidatePath)!,
-			Business.Models.Constants.StorageValues.LocalFileName);
-		await _factory.CloseLocal();
-		if (!replaceCorrupted && _shared.FileService.Exists(localPath))
-		{
-			throw new IOException("A Local database already exists.");
-		}
-		foreach (string suffix in new[] { "-wal", "-shm", "-journal" })
-		{
-			_shared.FileService.Delete(localPath + suffix);
-		}
-		if (replaceCorrupted)
-		{
-			Replace(
-				candidatePath,
-				localPath,
-				CancellationToken.None);
-		}
-		else
-		{
-			_shared.FileService.Move(candidatePath, localPath);
-		}
-	}
-
 	public async Task InstallNewLocal(string localDatasetKey, CancellationToken cancellationToken = default)
 	{
 		string localPath = _paths.GetLocalPath(localDatasetKey);
@@ -93,7 +65,7 @@ internal sealed class InstallCandidateCommand : IInstallCandidateCommand
 	{
 		string localPath = _paths.GetLocalPath(localDatasetKey);
 		string candidatePath = await CloseCandidate(localDatasetKey, cancellationToken);
-		using IDisposable? write = LocalDatabaseLock.ProtectInstallation(_shared, localPath);
+		using IDisposable write = LocalDatabaseLock.ProtectInstallation(_shared, localPath);
 		await _factory.CloseLocal(localDatasetKey);
 		ILocalUnitOfWork local = _factory.CreateLocal(localDatasetKey);
 		try
