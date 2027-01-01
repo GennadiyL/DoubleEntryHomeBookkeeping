@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Dehb.WinUi.Setups;
 using Dehb.WinUi.Catalogs;
 using Dehb.WinUi.Common;
@@ -64,15 +65,17 @@ public sealed partial class MainWindow : IDisposable
 	private async void Start()
 	{
 		if (_busy) { return; }
-		Dispose();
-		_screens.Clear();
-		if (_error.Parent is Panel previousParent)
-		{
-			previousParent.Children.Remove(_error);
-		}
-
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		log.Warn($"On Enter {nameof(Start)}.");
 		try
 		{
+			Dispose();
+			_screens.Clear();
+			if (_error.Parent is Panel previousParent)
+			{
+				previousParent.Children.Remove(_error);
+			}
 			_session = new(new BusinessHost(_sharedContext));
 			_setup = new SetupFlow(
 				this,
@@ -141,6 +144,7 @@ public sealed partial class MainWindow : IDisposable
 		}
 		catch (Exception e)
 		{
+			log.Error($"On Error {nameof(Start)}.", e);
 			Root.Children.Clear();
 			if (_error.Parent is Panel parent)
 			{
@@ -151,6 +155,13 @@ public sealed partial class MainWindow : IDisposable
 			failure.Children.Add(_error);
 			failure.Children.Add(Ui.Button("Retry", Start, _error));
 			Root.Children.Add(failure);
+		}
+		finally
+		{
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(Start)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 	}
 	private void AddSidebarHeading(StackPanel navigation, string text, bool separate)

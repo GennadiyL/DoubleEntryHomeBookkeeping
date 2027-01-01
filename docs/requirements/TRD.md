@@ -478,7 +478,9 @@ Separate concurrent resource quotas from request limits. Decide counting windows
 
 [DEHB diagnostic logging](../implementation/roslyn-logging.md) records the version 1 decisions for Roslyn instrumentation, severity, correlation, runtime configuration and host-specific destinations under BR-043 and NFR-005.
 
-WinUI and the local Web API write application diagnostics to daily JSON Lines files. Each host reads its log directory and explicitly runs cleanup once at startup. Severity thresholds default to Warn and reload without restarting the host or repeating cleanup. Automatic Roslyn instrumentation remains planned.
+WinUI, the local Web API and Master.Azure use [manual logging at entry points](../implementation/roslyn-logging.md#manual-logging-in-entry-points). Automatic Roslyn instrumentation of the Business layer and DAL is deferred to the final implementation stage.
+
+WinUI and the local Web API write application diagnostics to daily JSON Lines files. Each host reads its log directory and explicitly runs cleanup once at startup. Severity thresholds default to Warn and reload without restarting the host or repeating cleanup.
 
 ## Setup contracts — local Windows release, 2026-12-13
 

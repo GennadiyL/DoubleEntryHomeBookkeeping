@@ -105,19 +105,56 @@ internal sealed class PostmanHostTests
 		Assert.That(File.Exists(expired), Is.True);
 	}
 
+	private async Task<JsonElement[]> ReadLog()
+	{
+		string directory = Path.Combine(_root.FullName, "Diagnostics");
+		List<JsonElement> events = [];
+		foreach (string file in Directory.GetFiles(directory, "*.log").Order(StringComparer.Ordinal))
+		{
+			foreach (string line in await File.ReadAllLinesAsync(file))
+			{
+				events.Add(JsonSerializer.Deserialize<JsonElement>(line));
+			}
+		}
+		return events.ToArray();
+	}
+
 	[Test]
-	public async Task MissingLocalWritesOneSanitizedErrorToConfiguredDirectory()
+	public async Task SuccessfulRequestLogsOneEntryAndExitWithoutRequestData()
+	{
+		string owner = Guid.NewGuid().ToString();
+		_client.DefaultRequestHeaders.Add("X-Owner-Key", owner);
+		await _client.GetStringAsync("/master-administration/list-masters?private=query-secret");
+		JsonElement[] events = await ReadLog();
+		Assert.That(events, Has.Length.EqualTo(2));
+		Assert.That(events.Select(entry => entry.GetProperty("Level").GetString()), Is.All.EqualTo("Warn"));
+		const string operation = "MasterAdministrationEndpoint.ListMastersHandler";
+		string? enter = events[0].GetProperty("Message").GetString();
+		string? exit = events[1].GetProperty("Message").GetString();
+		Assert.That(enter, Does.StartWith($"On Enter {operation}. Request "));
+		Assert.That(exit, Does.StartWith($"On Exit {operation}. Request ").And.Contain("HTTP 200. ElapsedMs="));
+		string text = JsonSerializer.Serialize(events);
+		Assert.That(text, Does.Not.Contain("query-secret").And.Not.Contain(owner));
+	}
+
+	[Test]
+	public async Task MissingLocalWritesOneSanitizedErrorBetweenEntryAndExit()
 	{
 		string key = Guid.NewGuid().ToString();
 		using HttpResponseMessage response = await _client.PostAsJsonAsync("/local-setup/open-local", new { localDatasetKey = key });
 		Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-		string file = Directory.GetFiles(Path.Combine(_root.FullName, "Diagnostics"), "*.log").Single();
-		string line = (await File.ReadAllLinesAsync(file)).Single();
-		using JsonDocument entry = JsonDocument.Parse(line);
-		Assert.That(entry.RootElement.GetProperty("Level").GetString(), Is.EqualTo("Error"));
-		Assert.That(entry.RootElement.GetProperty("DeclaringType").GetString(), Is.EqualTo("WebApiExceptionHandler"));
-		Assert.That(entry.RootElement.GetProperty("ExceptionType").GetString(), Is.EqualTo(nameof(InvalidDataException)));
-		Assert.That(line, Does.Not.Contain(key).And.Not.Contain("The selected Local is unavailable."));
+		JsonElement[] events = await ReadLog();
+		string[] levels = ["Warn", "Error", "Warn"];
+		Assert.That(events.Select(entry => entry.GetProperty("Level").GetString()), Is.EqualTo(levels));
+		string[] messages = events.Select(entry => entry.GetProperty("Message").GetString()!).ToArray();
+		const string prefix = "On Enter LocalSetupEndpoint.OpenLocalHandler. Request ";
+		Assert.That(messages[0], Does.StartWith(prefix));
+		string request = messages[0][prefix.Length..];
+		Assert.That(messages[1], Is.EqualTo($"On Error LocalSetupEndpoint.OpenLocalHandler. Request {request} HTTP 400."));
+		Assert.That(messages[2], Does.StartWith($"On Exit LocalSetupEndpoint.OpenLocalHandler. Request {request} HTTP 400. ElapsedMs="));
+		Assert.That(events[1].GetProperty("DeclaringType").GetString(), Is.EqualTo("WebApiExceptionHandler"));
+		Assert.That(events[1].GetProperty("ExceptionType").GetString(), Is.EqualTo(nameof(InvalidDataException)));
+		Assert.That(JsonSerializer.Serialize(events), Does.Not.Contain(key).And.Not.Contain("The selected Local is unavailable."));
 	}
 
 	[Test]

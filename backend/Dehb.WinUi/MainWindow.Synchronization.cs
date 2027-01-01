@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Business.Models.Enums;
 using Dehb.WinUi.Common;
 using Dehb.WinUi.Dialogs;
@@ -7,6 +8,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.Storage.Pickers;
+using Shared.Contracts;
 using Synchronization.Contracts.Services.Diagnostics;
 using Synchronization.Contracts.Services.Synchronizations;
 using Windows.Graphics;
@@ -27,6 +29,12 @@ public sealed partial class MainWindow
 
 	private bool ShouldSynchronize(SyncTrigger trigger)
 	{
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		if (log.IsWarnEnabled)
+		{
+			log.Warn($"On Enter {nameof(ShouldSynchronize)}. Trigger={trigger}.");
+		}
 		try
 		{
 			if (_current?.OwnerKey is null || _session!.Host.ReadSyncTrigger() != trigger)
@@ -39,8 +47,16 @@ public sealed partial class MainWindow
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(ShouldSynchronize)}.", error);
 			_error.Text = "Automatic synchronization unavailable. " + error.Message;
 			return false;
+		}
+		finally
+		{
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(ShouldSynchronize)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 	}
 
@@ -62,19 +78,43 @@ public sealed partial class MainWindow
 			return;
 		}
 		args.Cancel = true;
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		log.Warn($"On Enter {nameof(OnClosing)}.");
 		try
 		{
 			if (await Synchronize(SyncTrigger.OnExit))
 			{
 				_exitConfirmed = true;
-				Close();
-				return;
 			}
-			await ShowDatabases();
+			else
+			{
+				await ShowDatabases();
+			}
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(OnClosing)}.", error);
 			_error.Text = error.Message;
+		}
+		finally
+		{
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(OnClosing)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
+		}
+		if (_exitConfirmed)
+		{
+			try
+			{
+				Close();
+			}
+			catch (Exception error)
+			{
+				log.Error($"On Error {nameof(Close)}.", error);
+				_error.Text = error.Message;
+			}
 		}
 	}
 
@@ -96,7 +136,7 @@ public sealed partial class MainWindow
 			while (_current?.OwnerKey is not null)
 			{
 				string localKey = _current.LocalDatasetKey;
-				SynchronizationResult latest = await RunSynchronization(_current.DisplayName);
+				SynchronizationResult latest = await RunSynchronization(_current.DisplayName, trigger);
 				_latest[localKey] = latest;
 				if (trigger != SyncTrigger.ManualOnly && !latest.NeedsAttention)
 				{
@@ -118,7 +158,7 @@ public sealed partial class MainWindow
 		}
 	}
 
-	private async Task<SynchronizationResult> RunSynchronization(string name)
+	private async Task<SynchronizationResult> RunSynchronization(string name, SyncTrigger trigger)
 	{
 		using SynchronizationViewModel model = new();
 		UiSettings settings = ((App)Application.Current).UiSettings;
@@ -133,6 +173,12 @@ public sealed partial class MainWindow
 		string? failure = null;
 		long? installedRevision = null;
 		SyncReportInfo? report = null;
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		if (log.IsWarnEnabled)
+		{
+			log.Warn($"On Enter {nameof(RunSynchronization)}. Trigger={trigger}.");
+		}
 		try
 		{
 			IProgress<SynchronizationStage> progress = new Progress<SynchronizationStage>(model.Report);
@@ -140,6 +186,7 @@ public sealed partial class MainWindow
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(RunSynchronization)}.", error);
 			failure = error.Message;
 		}
 		finally
@@ -161,10 +208,15 @@ public sealed partial class MainWindow
 			}
 			catch (Exception error)
 			{
+				log.Error($"On Error {nameof(RunSynchronization)}. Refresh failed.", error);
 				failure = (failure + " " + error.Message).Trim();
 			}
 			popup.Finish();
 			await closed;
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(RunSynchronization)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 		return new SynchronizationResult
 		{

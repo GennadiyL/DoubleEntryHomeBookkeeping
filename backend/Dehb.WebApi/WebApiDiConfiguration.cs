@@ -72,6 +72,7 @@ public static class WebApiDiConfiguration
 		{
 			app.MapOpenApi();
 		}
+		app.UseMiddleware<RequestLoggingMiddleware>();
 		app.UseExceptionHandler();
 		app.AddEndpointsConfiguration();
 	}

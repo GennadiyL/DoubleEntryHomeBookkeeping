@@ -272,7 +272,7 @@ internal sealed class AzureMasterFunctionsTests
 			"InvalidRequest");
 		Assert.That(log.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ILogService.Warn)), Is.False);
 		log.Received(1).Error(
-			$"On Exit CreateMaster. Request {request.HttpContext.TraceIdentifier}. HTTP 400 InvalidRequest.",
+			$"On Error CreateMaster. Request {request.HttpContext.TraceIdentifier}. HTTP 400 InvalidRequest.",
 			Arg.Any<BadHttpRequestException>(),
 			Arg.Any<string>(),
 			Arg.Any<int>(),
@@ -311,13 +311,13 @@ internal sealed class AzureMasterFunctionsTests
 		string[] expected = [nameof(ILogService.Warn), nameof(ILogService.Error), nameof(ILogService.Warn)];
 		Assert.That(levels, Is.EqualTo(expected.Concat(expected)));
 		log.Received(1).Error(
-			$"On Exit ListMasters. Request {request.HttpContext.TraceIdentifier}. HTTP 409 MasterBusy.",
+			$"On Error ListMasters. Request {request.HttpContext.TraceIdentifier}. HTTP 409 MasterBusy.",
 			Arg.Any<MasterBusyException>(),
 			Arg.Any<string>(),
 			Arg.Any<int>(),
 			nameof(MasterFunctions.ListMasters));
 		log.Received(1).Error(
-			$"On Exit ListMasters. Request {request.HttpContext.TraceIdentifier}. HTTP 500 ServerError.",
+			$"On Error ListMasters. Request {request.HttpContext.TraceIdentifier}. HTTP 500 ServerError.",
 			Arg.Any<InvalidOperationException>(),
 			Arg.Any<string>(),
 			Arg.Any<int>(),

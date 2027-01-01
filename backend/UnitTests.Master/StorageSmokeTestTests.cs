@@ -136,7 +136,7 @@ internal sealed class StorageSmokeTestTests
 		Assert.That(body.GetProperty("failedStep").GetString(), Is.EqualTo(step));
 		Assert.That(body.GetRawText(), Does.Not.Contain("sensitive details"));
 		_log.Received(step == "compare" ? 0 : 1).Error(
-			$"On Exit StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {body.GetProperty("blob").GetString()}.",
+			$"On Error StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {body.GetProperty("blob").GetString()}.",
 			Arg.Any<IOException>(),
 			Arg.Any<string>(),
 			Arg.Any<int>(),
@@ -144,7 +144,7 @@ internal sealed class StorageSmokeTestTests
 		if (step == "compare")
 		{
 			_log.Received(1).Error(
-				$"On Exit StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {_name}.",
+				$"On Error StorageSmokeTest. Request smoke-id. HTTP 500 {step}. Blob {_name}.",
 				Arg.Any<string>(),
 				Arg.Any<int>(),
 				nameof(StorageSmokeTest));

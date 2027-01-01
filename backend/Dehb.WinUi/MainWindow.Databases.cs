@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Business.Models.Enums;
 using Dehb.WinUi.Common;
 using Dehb.WinUi.Setups;
@@ -5,6 +6,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Security.Contracts.Authentication;
+using Shared.Contracts;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.LocalSetups;
 
@@ -14,6 +16,9 @@ public sealed partial class MainWindow
 {
 	private async Task OpenStartupLocal()
 	{
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		log.Warn($"On Enter {nameof(OpenStartupLocal)}.");
 		_busy = true;
 		try
 		{
@@ -25,15 +30,21 @@ public sealed partial class MainWindow
 		}
 		catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
 		{
+			log.Error($"On Error {nameof(OpenStartupLocal)}.", error);
 			_error.Text = "The last Local could not be opened. Check its file access or open another Local.";
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(OpenStartupLocal)}.", error);
 			_error.Text = error.Message;
 		}
 		finally
 		{
 			_busy = false;
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(OpenStartupLocal)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 		if (ShouldSynchronize(SyncTrigger.OnStart))
 		{
@@ -103,11 +114,17 @@ public sealed partial class MainWindow
 		}
 	}
 
-	private async Task RunDatabaseCommand(Func<Task<string?>> action)
+	private async Task RunDatabaseCommand(string command, Func<Task<string?>> action)
 	{
 		if (_busy || !ReferenceEquals(_session!.Coordinator.Top(this), this))
 		{
 			return;
+		}
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		if (log.IsWarnEnabled)
+		{
+			log.Warn($"On Enter {nameof(RunDatabaseCommand)}. Command={command}.");
 		}
 		_busy = true;
 		_screen.IsEnabled = false;
@@ -120,16 +137,28 @@ public sealed partial class MainWindow
 				opened = _current is not null;
 			}
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException error)
 		{
+			if (log.IsErrorEnabled)
+			{
+				log.Error($"On Error {nameof(RunDatabaseCommand)}. Command={command}. Cancelled.", error);
+			}
 			_error.Text = "Cancelled.";
 		}
 		catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
 		{
+			if (log.IsErrorEnabled)
+			{
+				log.Error($"On Error {nameof(RunDatabaseCommand)}. Command={command}.", error);
+			}
 			_error.Text = "The operation could not finish. Check file access and try again.";
 		}
 		catch (Exception error)
 		{
+			if (log.IsErrorEnabled)
+			{
+				log.Error($"On Error {nameof(RunDatabaseCommand)}. Command={command}.", error);
+			}
 			_error.Text = error.Message;
 		}
 		finally
@@ -142,6 +171,10 @@ public sealed partial class MainWindow
 				}
 				catch (Exception error)
 				{
+					if (log.IsErrorEnabled)
+					{
+						log.Error($"On Error {nameof(RunDatabaseCommand)}. Command={command}. Refresh failed.", error);
+					}
 					_current = null;
 					_error.Text = LocalAvailability.IsAccessFailure(error)
 						? "The current Local could not be opened. Check its file access or open another Local."
@@ -150,6 +183,10 @@ public sealed partial class MainWindow
 			}
 			_screen.IsEnabled = true;
 			_busy = false;
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(RunDatabaseCommand)}. Command={command}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 		if (opened)
 		{
@@ -159,7 +196,7 @@ public sealed partial class MainWindow
 		await ShowDatabases();
 	}
 
-	private Task RunDatabaseCommand(Func<Task> action) => RunDatabaseCommand(async () =>
+	private Task RunDatabaseCommand(string command, Func<Task> action) => RunDatabaseCommand(command, async () =>
 	{
 		await action();
 		return null;
@@ -171,6 +208,9 @@ public sealed partial class MainWindow
 		{
 			return;
 		}
+		ILogService log = _sharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		log.Warn($"On Enter {nameof(ShowDatabases)}.");
 		_busy = true;
 		_screen.IsEnabled = false;
 		UpdateNavigation();
@@ -185,12 +225,17 @@ public sealed partial class MainWindow
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(ShowDatabases)}.", error);
 			_error.Text = error.Message;
 		}
 		finally
 		{
 			_screen.IsEnabled = true;
 			_busy = false;
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(ShowDatabases)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 		_screens["Databases"] = CreateDatabasesView(_setup.Availability, accounts);
 		Show("Databases");
@@ -238,14 +283,20 @@ public sealed partial class MainWindow
 				panel.Children.Add(Ui.Row(
 					Ui.AsyncButton("Sync now", SyncNow, _error),
 					latest,
-					Ui.AsyncButton("Sign in", () => RunDatabaseCommand(() => _setup.SignIn(owner)), _error),
-					Ui.AsyncButton("Disconnect", () => RunDatabaseCommand(() => _setup.Disconnect(local)), _error)));
+					Ui.AsyncButton(
+						"Sign in",
+						() => RunDatabaseCommand(nameof(SetupFlow.SignIn), () => _setup.SignIn(owner)),
+						_error),
+					Ui.AsyncButton(
+						"Disconnect",
+						() => RunDatabaseCommand(nameof(SetupFlow.Disconnect), () => _setup.Disconnect(local)),
+						_error)));
 			}
 			else
 			{
 				panel.Children.Add(Ui.AsyncButton(
 					"Enable synchronization",
-					() => RunDatabaseCommand(() => _setup.Enable(local)),
+					() => RunDatabaseCommand(nameof(SetupFlow.Enable), () => _setup.Enable(local)),
 					_error));
 			}
 		}
@@ -271,12 +322,18 @@ public sealed partial class MainWindow
 		}
 		Button open = Ui.AsyncButton(
 			"Open",
-			() => RunDatabaseCommand(() => Task.FromResult(((Grid)list.SelectedItem).Tag as string)),
+			() => RunDatabaseCommand(nameof(OpenLocal), () => Task.FromResult(((Grid)list.SelectedItem).Tag as string)),
 			_error);
 		open.IsEnabled = false;
 		list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedIndex >= 0;
-		Button create = Ui.AsyncButton("Create Local", () => RunDatabaseCommand(_setup.CreateLocal), _error);
-		Button browse = Ui.AsyncButton("Browse Masters", () => RunDatabaseCommand(_setup.BrowseMasters), _error);
+		Button create = Ui.AsyncButton(
+			"Create Local",
+			() => RunDatabaseCommand(nameof(SetupFlow.CreateLocal), _setup.CreateLocal),
+			_error);
+		Button browse = Ui.AsyncButton(
+			"Browse Masters",
+			() => RunDatabaseCommand(nameof(SetupFlow.BrowseMasters), _setup.BrowseMasters),
+			_error);
 		create.IsEnabled = browse.IsEnabled = availability.CanVerifyLinksAndNames;
 		panel.Children.Add(Ui.Row(open, create, browse));
 		return new ScrollViewer { Content = panel, IsTabStop = false };

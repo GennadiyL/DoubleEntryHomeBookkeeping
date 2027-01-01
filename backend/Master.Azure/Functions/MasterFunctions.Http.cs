@@ -110,7 +110,7 @@ public sealed partial class MasterFunctions
 			if (log.IsErrorEnabled)
 			{
 				log.Error(
-					$"On Exit {functionName}. Request {requestId}. HTTP {status} {outcome}.",
+					$"On Error {functionName}. Request {requestId}. HTTP {status} {outcome}.",
 					error,
 					memberName: functionName);
 			}

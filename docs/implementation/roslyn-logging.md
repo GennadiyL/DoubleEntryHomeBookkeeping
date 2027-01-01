@@ -1,6 +1,6 @@
 # DEHB diagnostic logging
 
-Version 1 design, 2026-12-15. Updated on 2027-01-01 for NLog in both local hosts. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the file conventions in the [TRD](../requirements/TRD.md).
+Version 1 design, 2026-12-15. Updated on 2027-01-01 for manual logging in all three entry points. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the file conventions in the [TRD](../requirements/TRD.md).
 
 ## Host responsibilities
 
@@ -35,11 +35,29 @@ WinUI and WebApi call `AddNLogModule()` after `AddSharedModule()`. Each applicat
 - Level changes apply without a restart. Add `"Synchronization": "Info"` under `NLog.LogLevel` to enable that category while keeping the default at `Warn`. Use `Debug`, `Info`, `Warn`, `Error`, `Fatal` or `Off`.
 - The category comes from the source project under `backend`, dropping the `.Impl` suffix. When the source path lacks that directory, the logger uses the caller type inferred from the filename. The shared level flags indicate whether any configured category accepts the level. The logger checks the specific category before building the event.
 
-## Roslyn instrumentation and levels
+## Manual logging in entry points
 
-Start automatic Roslyn instrumentation at the business layer, including Release builds. `OnEnter`, `OnError` and `OnExit` name AOP advice used only by the transformer. During weaving, insert the advice bodies at method entry, at the end of `catch` before `throw;`, and in `finally`, respectively. Only the inserted statements, including ordinary `ILogService` calls, remain at runtime. Keep advice names out of the logging interface. Record elapsed time on exit even after a failure. Do not capture return values.
+Instrument WinUI, WebApi and Master.Azure manually. Each host controls activation, dispatch, exception handling and completion differently. Keep these entry points outside automatic weaving until their placement rules have been defined. Use the existing `ILogService` contract unchanged. Select one boundary for each operation so that forwarding methods do not duplicate events.
 
-Azure Functions use manual instrumentation. Exclude these entry points from automatic instrumentation to avoid duplicate events. `MasterFunctions.Execute` and `StorageSmokeTest.Run` call `Warn("On Enter ...")` at entry, `Error("On Exit ...", exception)` for handled failures, and `Warn("On Exit ...")` in `finally`. Messages include the function name and request ID. Exit records elapsed milliseconds and the selected HTTP status with a safe outcome code. Request cancellation propagates and records a cancelled exit without an HTTP status. For downloads, the measured scope ends when the function returns the stream result.
+| When | Call | Placement |
+| --- | --- | --- |
+| Entry | `log.Warn("On Enter ...")` | At the start of the selected operation, once the logger is available and any guards that skip the operation have passed. |
+| Error | `log.Error("On Error ...", exception)` | In each applicable `catch`, including catches that recover or return a handled failure. Pass the original exception separately. |
+| Exit | `log.Warn("On Exit ...")` | Once at the end or in `finally` when control can leave by several paths. Include elapsed milliseconds even after an error. |
+
+Use the operation name and allowlisted technical context only. For example, a command name, synchronization trigger, host request ID, HTTP status or fixed outcome code can identify the work. Omit request paths, query values, headers, payloads, local paths, database keys, names supplied by users and raw exception text. Check the level before formatting dynamic details.
+
+Reuse existing exception handling. Add `try`, `catch` or `finally` only where needed to observe failures and guarantee a single exit. Await the operation within the measured scope. Preserve the existing recovery, cancellation and rethrow behavior. Use `throw;` when propagating the original exception. A caught failure produces `On Enter`, `On Error`, then `On Exit`. Exit means that the scope ended, including when it failed or was cancelled.
+
+| Host | Selected boundaries |
+| --- | --- |
+| WinUI | Application launch, window startup, opening the previous Local, loading Databases, database commands, Local discovery and creation attempts, automatic synchronization checks, exit synchronization and individual synchronization attempts. Record the command or trigger without the selected Local or account. |
+| WebApi | `RequestLoggingMiddleware` surrounds the exception handler. It uses the registered handler name and request ID. `WebApiExceptionHandler` logs a mapped exception once. The middleware logs escaping exceptions and records the final status on exit. |
+| Master.Azure | `MasterFunctions.Execute` covers the Master HTTP functions. `StorageSmokeTest.Run` covers the separate storage check. A comparison failure without an exception uses the message-only `Error` overload. Request cancellation propagates with a cancelled exit. For downloads the measured scope ends when the function returns the stream result. |
+
+## Deferred Roslyn instrumentation and levels
+
+Defer automatic instrumentation of the Business layer and DAL to the final implementation stage, including Release builds. `OnEnter`, `OnError` and `OnExit` name AOP advice used only by the transformer. During weaving, insert the advice bodies at method entry, at the end of `catch` before `throw;`, and in `finally`, respectively. Only the inserted statements, including ordinary `ILogService` calls, remain at runtime. Keep advice names out of the logging interface. Record elapsed time on exit even after a failure. Do not capture return values.
 
 | Event | Level | Default visibility |
 | --- | --- | --- |
@@ -51,7 +69,7 @@ Azure Functions use manual instrumentation. Exclude these entry points from auto
 
 Resolve each method against all implemented interfaces, including inherited interfaces and explicit implementations. One matching publicly accessible interface is sufficient for Warn, even on an internal class. Methods implementing only internal interfaces, public methods with no interface mapping, and private helpers use Info. An unrelated public interface on the same class has no effect.
 
-Keep the chosen severity when exporting. The planned Roslyn instrumentation distinguishes `MethodEnter`, `MethodExit`, `MethodException`, `Diagnostic` and `Warning` through `EventType`. The current manual Azure `Warn` calls share `EventType = Warning`. Their message prefixes identify entry and exit. No additional Trace log level is required.
+Keep the chosen severity when exporting. The planned Roslyn instrumentation distinguishes `MethodEnter`, `MethodExit`, `MethodException`, `Diagnostic` and `Warning` through `EventType`. Current manual `Warn` calls in all three hosts share `EventType = Warning`. Their message prefixes identify entry and exit. No additional Trace log level is required.
 
 At public interface boundaries, record sanitized exception details and stack traces. For intermediate calls record the method and exception type to limit duplication. Preserve the original stack on rethrow. When translating an exception, preserve the cause through `InnerException` and sanitize the entire chain before logging.
 

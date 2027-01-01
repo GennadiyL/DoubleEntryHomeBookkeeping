@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Business.Contracts.Services;
 using Business.Contracts.Services.Currencies;
 using Dehb.WinUi.Common;
@@ -8,6 +9,7 @@ using Exchange.Models.Setups;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Security.Contracts.Authentication;
+using Shared.Contracts;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.LocalSetups;
 using Windows.Graphics;
@@ -52,6 +54,9 @@ internal sealed class SetupFlow
 
 	public async Task ReadLocals(LocalInfo? current = null)
 	{
+		ILogService log = Host.SharedContext.LogService;
+		Stopwatch elapsed = Stopwatch.StartNew();
+		log.Warn($"On Enter {nameof(ReadLocals)}.");
 		try
 		{
 			LocalDiscoveryInfo discovery = await Host.CallAsync<ILocalSetupService, LocalDiscoveryInfo>(s => s.GetLocals());
@@ -59,8 +64,15 @@ internal sealed class SetupFlow
 		}
 		catch (Exception error)
 		{
+			log.Error($"On Error {nameof(ReadLocals)}.", error);
 			Availability.Update(null, current);
-			Host.SharedContext.LogService.Warn("Could not check the Databases folder.", error);
+		}
+		finally
+		{
+			if (log.IsWarnEnabled)
+			{
+				log.Warn($"On Exit {nameof(ReadLocals)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+			}
 		}
 	}
 
@@ -113,18 +125,23 @@ internal sealed class SetupFlow
 			dialog.CloseRequested = () => { };
 			name.IsEnabled = currency.IsEnabled = amount.IsEnabled = rate.IsEnabled = cancel.IsEnabled = false;
 			create.IsEnabled = false;
+			ILogService log = Host.SharedContext.LogService;
+			Stopwatch elapsed = Stopwatch.StartNew();
+			log.Warn($"On Enter {nameof(CreateLocal)}.");
 			try
 			{
 				key = await Host.CallAsync<ILocalSetupService, string>(s => s.CreateLocal(input));
 			}
 			catch (Exception error) when (LocalAvailability.IsAccessFailure(error))
 			{
+				log.Error($"On Error {nameof(CreateLocal)}.", error);
 				await ReadLocals();
 				dialog.Error.Text = Availability.CreateError();
 				return;
 			}
 			catch (Exception error)
 			{
+				log.Error($"On Error {nameof(CreateLocal)}.", error);
 				dialog.Error.Text = error.Message;
 				return;
 			}
@@ -133,6 +150,10 @@ internal sealed class SetupFlow
 				dialog.CloseRequested = null;
 				name.IsEnabled = currency.IsEnabled = amount.IsEnabled = rate.IsEnabled = cancel.IsEnabled = true;
 				create.IsEnabled = true;
+				if (log.IsWarnEnabled)
+				{
+					log.Warn($"On Exit {nameof(CreateLocal)}. ElapsedMs={elapsed.ElapsedMilliseconds}");
+				}
 			}
 			dialog.Finish(true);
 		};

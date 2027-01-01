@@ -70,7 +70,7 @@ public sealed class StorageSmokeTest
 					status = StatusCodes.Status500InternalServerError;
 					if (log.IsErrorEnabled)
 					{
-						log.Error($"On Exit {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.", memberName: functionName);
+						log.Error($"On Error {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.", memberName: functionName);
 					}
 					return Failure(name, step);
 				}
@@ -93,7 +93,7 @@ public sealed class StorageSmokeTest
 			if (log.IsErrorEnabled)
 			{
 				log.Error(
-					$"On Exit {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.",
+					$"On Error {functionName}. Request {requestId}. HTTP {status} {step}. Blob {name}.",
 					exception,
 					memberName: functionName);
 			}

@@ -25,8 +25,6 @@ internal class WebApiExceptionHandler : IExceptionHandler
 		Exception exception,
 		CancellationToken cancellationToken = default)
 	{
-		_logService.Error(exception);
-
 		int statusCode = exception switch
 		{
 			BadHttpRequestException badRequest => badRequest.StatusCode,
@@ -47,6 +45,12 @@ internal class WebApiExceptionHandler : IExceptionHandler
 			_ => StatusCodes.Status500InternalServerError
 		};
 
+		if (_logService.IsErrorEnabled)
+		{
+			Endpoint? endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
+			string operation = RequestLoggingMiddleware.Operation(endpoint);
+			_logService.Error($"On Error {operation}. Request {httpContext.TraceIdentifier}. HTTP {statusCode}.", exception);
+		}
 		httpContext.Response.StatusCode = statusCode;
 		ProblemDetails problem = new()
 		{
