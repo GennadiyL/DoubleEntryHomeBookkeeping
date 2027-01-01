@@ -57,9 +57,9 @@ public sealed class MasterStorageOperationTests
 			writes.Add(name);
 			bool snapshot = name.EndsWith(StorageValues.SnapshotFileName(1), StringComparison.Ordinal);
 			FileStream source = (FileStream)call.ArgAt<Stream>(1);
-			Assert.That(source.Name, Is.EqualTo(Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName("master"), StorageValues.SnapshotFileName(1))));
-			Assert.That(Directory.Exists(Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName("master"), "Upload")), Is.False);
-			Assert.That(call.ArgAt<IStorageLock?>(3) is null, Is.EqualTo(snapshot));
+			Assert.That(source.Name, Is.EqualTo(Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName(MasterTestStore.MasterKey), StorageValues.SnapshotFileName(1))));
+			Assert.That(Directory.Exists(Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName(MasterTestStore.MasterKey), "Upload")), Is.False);
+			Assert.That(call.ArgAt<IStorageLock?>(3), Is.Null);
 			if (snapshot == failSnapshot)
 			{
 				throw new IOException("Upload failed.");
@@ -74,7 +74,7 @@ public sealed class MasterStorageOperationTests
 		Assert.That(await _store.Scalar("SELECT CurrentRevision FROM SystemConfig"), Is.Zero);
 		Assert.That(await _store.Scalar("SELECT COUNT(*) FROM LocalSyncBatch"), Is.Zero);
 		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.Empty);
-		Assert.That(writes[0], Is.EqualTo("Master_master/snapshot_1.db"));
+		Assert.That(writes[0], Is.EqualTo(MasterStorageNames.SnapshotRelativePath(MasterTestStore.MasterKey, 1)));
 		Assert.That(writes.Count, Is.EqualTo(failSnapshot ? 1 : 2));
 		using (IServiceScope scope = baseline.CreateScope())
 		{
@@ -102,7 +102,7 @@ public sealed class MasterStorageOperationTests
 		{
 			await scope.ServiceProvider.GetRequiredService<IMasterService>().Acknowledge(new AcknowledgeRequest
 			{
-				MasterDatasetKey = "master", LocalDatasetKey = "local", InstalledRevision = 1
+				MasterDatasetKey = MasterTestStore.MasterKey, LocalDatasetKey = "local", InstalledRevision = 1
 			});
 		}
 		Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original));
@@ -135,14 +135,14 @@ public sealed class MasterStorageOperationTests
 		if (snapshot)
 		{
 			await storage.DownloadSnapshot(
-				"master",
+				MasterTestStore.MasterKey,
 				0,
 				destinationFilePath);
 		}
 		else
 		{
 			await storage.DownloadMaster(
-				"master",
+				MasterTestStore.MasterKey,
 				destinationFilePath,
 				null);
 		}
@@ -154,7 +154,7 @@ public sealed class MasterStorageOperationTests
 
 	private static SynchronizeRequest Request(string syncKey)
 	{
-		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = 1, MasterDatasetKey = "master", LocalDatasetKey = "local" };
+		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = 1, MasterDatasetKey = MasterTestStore.MasterKey, LocalDatasetKey = "local" };
 		container.Batches.Add(new SyncBatch { SyncKey = syncKey, CreatedAt = DateTime.UtcNow, Priority = ConflictPriority.Local });
 		return new SynchronizeRequest { Container = container };
 	}

@@ -1,3 +1,4 @@
+using Exchange.Models.Databases;
 using System.Reflection;
 using DataAccess.EntityFramework;
 using DataAccess.Core.EntityFramework.Entities;
@@ -54,9 +55,9 @@ public sealed class MasterSynchronizationTests
 		_provider = _store.CreateProvider();
 		using IServiceScope scope = _provider.CreateScope();
 		IMasterUnitOfWork unit = _store.OpenMaster(scope.ServiceProvider);
-		_masterKey = "master";
+		_masterKey = MasterTestStore.MasterKey;
 		_localId = Guid.NewGuid();
-		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = _localId, LocalDatasetKey = "local-one", SyncDateTime = Now.AddDays(-1) });
+		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = _localId, LocalDatasetKey = "local-one", Registered = Now, SyncDateTime = Now.AddDays(-1) });
 		await unit.SaveChanges();
 	}
 
@@ -68,10 +69,10 @@ public sealed class MasterSynchronizationTests
 	}
 
 	[Test]
-	public async Task EachCommittedBatchPublishesSnapshotAndRemovesWorkingDirectory()
+	public async Task CompletedSubmissionRetainsOnlyLatestSnapshotAndRemovesWorkingDirectory()
 	{
 		await Synchronize(Request(Batch("first"), Batch("second")));
-		Assert.That(File.Exists(Path.Combine(_store.DatasetDirectory, StorageValues.SnapshotFileName(1))), Is.True);
+		Assert.That(File.Exists(Path.Combine(_store.DatasetDirectory, StorageValues.SnapshotFileName(1))), Is.False);
 		Assert.That(File.Exists(Path.Combine(_store.DatasetDirectory, StorageValues.SnapshotFileName(2))), Is.True);
 		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.Empty);
 		Assert.That(await Scalar("SELECT CurrentRevision FROM SystemConfig"), Is.EqualTo(2));
@@ -149,7 +150,7 @@ public sealed class MasterSynchronizationTests
 		using (IServiceScope scope = _provider.CreateScope())
 		{
 			IMasterUnitOfWork unit = _store.OpenMaster(scope.ServiceProvider);
-			unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local-two", SyncDateTime = Now });
+			unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local-two", Registered = Now, SyncDateTime = Now });
 			await unit.SaveChanges();
 		}
 		SyncBatch batch = Batch("same-key");
@@ -183,21 +184,22 @@ public sealed class MasterSynchronizationTests
 			case "format": request.Container.FormatVersion = SyncContainer.CurrentFormatVersion + 1; break;
 			case "schema": request.Container.SchemaVersion = 2; break;
 			case "master":
-				request.Container.MasterDatasetKey = "other-master";
-				string otherDirectory = Path.Combine(_store.StorageRoot, StorageValues.MasterDirectoryName("other-master"));
-				Directory.CreateDirectory(otherDirectory);
-				File.Copy(_store.DatabasePath, Path.Combine(otherDirectory, StorageValues.MasterFileName));
-				break;
-			case "local": request.Container.LocalDatasetKey = "unknown-local"; break;
+				request.Container.MasterDatasetKey = Guid.NewGuid().ToString();
+				MasterOperationException? missing = Assert.ThrowsAsync<MasterOperationException>(() => Synchronize(request));
+				Assert.That(missing!.Failure, Is.EqualTo(MasterFailure.MasterUnavailable));
+				return;
+			case "local":
+				request.Container.LocalDatasetKey = "unknown-local";
+				MasterOperationException? removed = Assert.ThrowsAsync<MasterOperationException>(() => Synchronize(request));
+				Assert.That(removed!.Failure, Is.EqualTo(MasterFailure.RegistrationRemoved));
+				return;
 		}
 		Assert.ThrowsAsync<InvalidSyncBatchException>(async () => await Synchronize(request));
 	}
 
 	[TestCase(89)]
 	[TestCase(90)]
-	[TestCase(91)]
-	[TestCase(3650)]
-	public async Task InactiveLocal_CanMergeAndRetryWithoutRenewingAcknowledgement(int days)
+	public async Task RegistrationThroughDayNinetyCanMergeAndRetryWithoutRenewingAcknowledgement(int days)
 	{
 		DateTime acknowledgedAt = Now.AddDays(-days);
 		await SetAcknowledgement(acknowledgedAt);
@@ -212,6 +214,21 @@ public sealed class MasterSynchronizationTests
 		Assert.That((await unit.CategoryRepo.GetById(category.Id))!.Name, Is.EqualTo("Offline changes"));
 		Assert.That((await unit.LocalRegistrationRepo.GetById(_localId))!.SyncDateTime, Is.EqualTo(acknowledgedAt));
 		Assert.That(await Scalar("SELECT COUNT(*) FROM LocalSyncBatch"), Is.EqualTo(1));
+	}
+
+	[TestCase(91)]
+	[TestCase(3650)]
+	public async Task ExpiredRegistrationCannotSubmitOrRetry(int days)
+	{
+		await SetAcknowledgement(Now.AddDays(-days));
+		SynchronizeRequest request = Request(Batch("expired"));
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			MasterOperationException? error = Assert.ThrowsAsync<MasterOperationException>(() => Synchronize(request));
+			Assert.That(error!.Failure, Is.EqualTo(MasterFailure.RegistrationRemoved));
+		}
+		Assert.That(await Scalar("SELECT COUNT(*) FROM LocalRegistration WHERE LocalDatasetKey = 'local-one'"), Is.Zero);
+		Assert.That(await Scalar("SELECT COUNT(*) FROM LocalSyncBatch"), Is.Zero);
 	}
 
 	[Test]

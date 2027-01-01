@@ -45,7 +45,7 @@ public sealed class TemplatesDeleteServiceTests : TemplatesServiceTestsBase
 		Assert.That(deleted.Order, Is.EqualTo(5));
 		Repository.Received(1).Update(Template);
 		Repository.Received(1).Update(sibling);
-		EntryRepository.DidNotReceiveWithAnyArgs().RemoveRange(default!);
+		await EntryRepository.DidNotReceiveWithAnyArgs().RemoveRange(default!);
 		await UnitOfWork.Received(1).SaveChanges();
 	}
 

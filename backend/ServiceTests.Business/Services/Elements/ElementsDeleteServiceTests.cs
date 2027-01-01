@@ -39,12 +39,17 @@ public sealed class ElementsDeleteServiceTests<TGroup, TElement, TService, TRepo
 	private TGroup _group = null!;
 	private TElement _element = null!;
 
+	private IAccountRepository _accountRepository = null!;
+	private List<Account> _accounts = null!;
+
 	[SetUp]
 	public void SetUp()
 	{
 		_repository = Substitute.For<TRepository>();
 		_groupRepository = Substitute.For<TGroupRepository>();
 		_unitOfWork = Substitute.For<ILocalUnitOfWork>();
+		_accountRepository = Substitute.For<IAccountRepository>();
+		_unitOfWork.AccountRepo.Returns(_accountRepository);
 		switch (_repository)
 		{
 			case ICategoryRepository repository:
@@ -80,6 +85,10 @@ public sealed class ElementsDeleteServiceTests<TGroup, TElement, TService, TRepo
 		};
 		_group.Elements.Add(_element);
 		_repository.GetById(_element.Id, CancellationToken.None).Returns(_element);
+		_accounts = [];
+		_accountRepository.GetByCategoryId(_element.Id, Arg.Any<CancellationToken>()).Returns(_accounts);
+		_accountRepository.GetByCorrespondentId(_element.Id, Arg.Any<CancellationToken>()).Returns(_accounts);
+		_accountRepository.GetByProjectId(_element.Id, Arg.Any<CancellationToken>()).Returns(_accounts);
 	}
 
 	[TearDown]
@@ -164,6 +173,101 @@ public sealed class ElementsDeleteServiceTests<TGroup, TElement, TService, TRepo
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.Delete(_element.Id));
 	}
 
+	[TestCase(false)]
+	[TestCase(true)]
+	public void Delete_ReferencedByAccount_RejectsWithoutChanges(bool deleted)
+	{
+		_accounts.Add(new Account { Id = Guid.NewGuid(), DeleteRevision = deleted ? 0 : null });
+
+		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.Delete(_element.Id));
+
+		Assert.That(_element.DeleteRevision, Is.Null);
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.None));
+		AssertNoWrites();
+	}
+
+	[TestCase(null)]
+	[TestCase(0L)]
+	[TestCase(7L)]
+	public async Task Delete_PreservesRevisionAndFlags_NormalizesOnlyLiveSurvivors(long? revision)
+	{
+		_element.EditRevision = revision;
+		_element.ModificationType = ModificationType.Order;
+		TElement survivor = new() { Id = Guid.NewGuid(), Name = "Survivor", Order = 9,
+			EditRevision = 5, ModificationType = ModificationType.Content };
+		TElement deleted = new() { Id = Guid.NewGuid(), Order = 4, DeleteRevision = 0 };
+		_group.Elements.Add(survivor);
+		_group.Elements.Add(deleted);
+
+		await _service.Delete(_element.Id);
+
+		Assert.That(_element.EditRevision, Is.EqualTo(revision));
+		Assert.That(_element.DeleteRevision, Is.Zero);
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Order));
+		Assert.That(survivor.Order, Is.Zero);
+		Assert.That(survivor.EditRevision, Is.EqualTo(5));
+		Assert.That(survivor.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(deleted.Order, Is.EqualTo(4));
+		_repository.Received(1).Update(survivor);
+		_repository.DidNotReceive().Update(deleted);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[TestCase(false)]
+	[TestCase(true)]
+	public void Delete_InvalidContainingGroup_DoesNotDelete(bool deleted)
+	{
+		if (deleted) { _group.DeleteRevision = 0; }
+		else { _groupRepository.GetWithContentsById(_group.Id).Returns((TGroup?)null); }
+
+		Assert.ThrowsAsync<GroupNotFoundException>(async () => await _service.Delete(_element.Id));
+
+		Assert.That(_element.DeleteRevision, Is.Null);
+		AssertNoWrites();
+	}
+
+	[Test]
+	public async Task Delete_TiedSurvivors_UsesCanonicalGuidOrder()
+	{
+		TElement first = new() { Id = Guid.Parse("00000001-0000-0000-0000-000000000000"), Order = 8 };
+		TElement second = new() { Id = Guid.Parse("01000000-0000-0000-0000-000000000000"), Order = 8 };
+		_group.Elements.Add(second);
+		_group.Elements.Add(first);
+
+		await _service.Delete(_element.Id);
+
+		Assert.That(first.Order, Is.Zero);
+		Assert.That(second.Order, Is.EqualTo(1));
+	}
+
+	[Test]
+	public async Task Delete_ForwardsCancellationToReferenceLookupAndCommit()
+	{
+		using CancellationTokenSource cancellation = new();
+		CancellationToken token = cancellation.Token;
+		_repository.GetById(_element.Id, token).Returns(_element);
+		_groupRepository.GetWithContentsById(_group.Id, token).Returns(_group);
+
+		await _service.Delete(_element.Id, token);
+
+		await _repository.Received(1).GetById(_element.Id, token);
+		await _groupRepository.Received(1).GetWithContentsById(_group.Id, token);
+		Assert.That(_accountRepository.ReceivedCalls().Single().GetArguments()[1], Is.EqualTo(token));
+		await _unitOfWork.Received(1).SaveChanges(token);
+	}
+
+	[Test]
+	public void Delete_ReferenceLookupFailure_DoesNotDelete()
+	{
+		_accountRepository.GetByCategoryId(_element.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException());
+		_accountRepository.GetByCorrespondentId(_element.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException());
+		_accountRepository.GetByProjectId(_element.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException());
+
+		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.Delete(_element.Id));
+
+		Assert.That(_element.DeleteRevision, Is.Null);
+		AssertNoWrites();
+	}
 
 	private void AssertNoWrites()
 	{

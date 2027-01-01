@@ -1,3 +1,4 @@
+using Business.Models.Constants;
 using Business.Models.Entities.Config;
 using Business.Models.Enums;
 using Business.Contracts.Services;
@@ -138,6 +139,74 @@ public sealed class AccountsDeleteServiceTests
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.Delete(_element.Id));
 	}
 
+	[TestCase(false)]
+	[TestCase(true)]
+	public void Delete_AnyEntryReference_Rejects(bool transaction)
+	{
+		if (transaction) { _unitOfWork.TransactionEntryRepo.HasByAccountId(_element.Id).Returns(true); }
+		else
+		{
+			_unitOfWork.TemplateEntryRepo.GetByAccountId(_element.Id).Returns(new List<TemplateEntry>
+			{
+				new() { Account = _element, AccountId = _element.Id, Template = new Template { DeleteRevision = 0 } }
+			});
+		}
+
+		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.Delete(_element.Id));
+
+		Assert.That(_element.DeleteRevision, Is.Null);
+		AssertNoWrites();
+	}
+
+	[Test]
+	public async Task Delete_PreservesFlags_NormalizesSurvivorsAndPreservesConfiguration(
+		[Values(null, 0L, 7L)] long? revision,
+		[Values(ModificationType.None, ModificationType.Content, ModificationType.Order,
+			ModificationType.Content | ModificationType.Order)] ModificationType flags)
+	{
+		SystemConfig system = new() { Id = Guid.NewGuid(), CurrentRevision = 7 };
+		_unitOfWork.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new[] { system });
+		_element.EditRevision = revision;
+		_element.ModificationType = flags;
+		Account sibling = new() { Id = Guid.NewGuid(), Order = 8, EditRevision = 4, ModificationType = ModificationType.Content };
+		Account deleted = new() { Id = Guid.NewGuid(), Order = 9, DeleteRevision = 0 };
+		_group.Elements.Add(sibling);
+		_group.Elements.Add(deleted);
+
+		await _service.Delete(_element.Id);
+
+		Assert.That(_element.DeleteRevision, Is.Zero);
+		Assert.That(_element.EditRevision, Is.EqualTo(revision));
+		Assert.That(_element.ModificationType, Is.EqualTo(flags));
+		Assert.That(sibling.Order, Is.Zero);
+		Assert.That(sibling.EditRevision, Is.EqualTo(4));
+		Assert.That(sibling.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(deleted.Order, Is.EqualTo(9));
+		_unitOfWork.SystemConfigRepo.DidNotReceiveWithAnyArgs().Update(default!);
+		Assert.That(system.CurrentRevision, Is.EqualTo(7));
+		_repository.DidNotReceive().Update(deleted);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Delete_DoesNotRequireOrReadConfiguration()
+	{
+		_unitOfWork.SystemConfigRepo.GetAll().Returns(new List<SystemConfig>());
+
+		await _service.Delete(_element.Id);
+
+		Assert.That(_element.DeleteRevision, Is.Zero);
+		await _unitOfWork.SystemConfigRepo.DidNotReceiveWithAnyArgs().GetAll(default);
+		_unitOfWork.SystemConfigRepo.DidNotReceiveWithAnyArgs().Update(default!);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public void Delete_BalancingAccount_RejectsBeforeMutation()
+	{
+		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.Delete(EntitiesIds.BalancingAccountId));
+		AssertNoWrites();
+	}
 
 	private void AssertNoWrites()
 	{

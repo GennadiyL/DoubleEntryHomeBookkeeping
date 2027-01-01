@@ -268,6 +268,20 @@ public sealed class ElementsSetOrderServiceTests<TGroup, TElement, TService, TRe
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.SetOrder(_element.Id, 0));
 	}
 
+	[Test]
+	public async Task SetOrder_PreservesContentAndRevision()
+	{
+		_element.Order = 1;
+		_element.ModificationType = ModificationType.Content;
+		_element.EditRevision = 7;
+
+		await _service.SetOrder(_element.Id, 0);
+
+		Assert.That(_element.Order, Is.Zero);
+		Assert.That(_element.EditRevision, Is.EqualTo(7));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
 
 	private TElement AddSibling(int order)
 	{

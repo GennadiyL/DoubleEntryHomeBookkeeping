@@ -1,3 +1,8 @@
+using Administration.DataAccess.Contracts;
+using Business.Models.Entities.Administration;
+using Business.Models.Enums;
+using Master.Contracts.Services.Security;
+using MasterEntity = Business.Models.Entities.Administration.Master;
 using Business.Models.Constants;
 using Business.Models.Entities;
 using Business.Models.Entities.Reporting;
@@ -33,6 +38,15 @@ namespace ServiceTests.Master.Services.Master;
 /// </summary>
 public abstract class MasterServiceTestsBase
 {
+	protected const string OwnerKey = "51111111-1111-4111-8111-111111111111";
+	protected const string MasterKey = "52222222-2222-4222-8222-222222222222";
+	protected const string LocalKey = "53333333-3333-4333-8333-333333333333";
+	protected const string OwnerLock = $"locks/{OwnerKey}.lock";
+	protected IAdministrationUnitOfWork Registry { get; private set; } = null!;
+	protected IMasterAdministrationService Administration { get; private set; } = null!;
+	protected Owner Owner { get; private set; } = null!;
+	protected MasterEntity Publication { get; private set; } = null!;
+	protected IStorageLock Lease { get; private set; } = null!;
 	private ServiceProvider _provider = null!;
 	private IServiceScope _scope = null!;
 	protected IMasterService Service { get; private set; } = null!;
@@ -55,16 +69,46 @@ public abstract class MasterServiceTestsBase
 		Snapshot = Substitute.For<ICreateSnapshotCommand>();
 		IStorageProcessorFactory processors = Substitute.For<IStorageProcessorFactory>();
 		processors.CreateProcessor().Returns(Storage);
-		Locks.TryAcquire(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IStorageLock>());
-		Unit.MasterDatasetKey.Returns("master");
-		Factory.CreateMaster("master").Returns(Unit);
-		Factory.CreateMaster("master", Arg.Any<string>()).Returns(Unit);
+		Lease = Substitute.For<IStorageLock>();
+		Locks.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(Lease);
+		IMasterOwnerContext caller = Substitute.For<IMasterOwnerContext>();
+		caller.GetOwnerKey().Returns(OwnerKey);
+		Owner = new Owner { Id = Guid.NewGuid(), OwnerKey = OwnerKey };
+		Publication = new MasterEntity
+		{
+			Id = Guid.Parse(MasterKey),
+			OwnerId = Owner.Id,
+			OriginatorKey = LocalKey,
+			State = MasterState.Active
+		};
+		Registry = Substitute.For<IAdministrationUnitOfWork>();
+		Registry.OwnerRepo.GetByOwnerKey(OwnerKey, Arg.Any<CancellationToken>()).Returns(Owner);
+		Registry.MasterRepo.GetById(
+			Owner.Id,
+			Publication.Id,
+			Arg.Any<CancellationToken>()).Returns(Publication);
+		Registry.MasterRepo.GetByOwner(
+			Owner.Id,
+			Arg.Any<MasterState>(),
+			Arg.Any<CancellationToken>()).Returns(Array.Empty<MasterEntity>());
+		Registry.MasterRepo.GetByOriginator(
+			Owner.Id,
+			LocalKey,
+			Arg.Any<MasterState>(),
+			Arg.Any<CancellationToken>()).Returns(Array.Empty<MasterEntity>());
+		Registry.BeginTransaction(Arg.Any<CancellationToken>()).Returns(Substitute.For<IUnitOfWorkTransaction>());
+		Storage.List(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<string>());
+		Unit.MasterDatasetKey.Returns(MasterKey);
+		Unit.GetSchemaVersion(Arg.Any<CancellationToken>()).Returns(StorageValues.SchemaVersion);
+		Factory.CreateMaster(MasterKey).Returns(Unit);
+		Factory.CreateMaster(MasterKey, Arg.Any<string>()).Returns(Unit);
 		Unit.BeginTransaction(Arg.Any<CancellationToken>()).Returns(Substitute.For<IUnitOfWorkTransaction>());
 		Config = new SystemConfig
-			{ MasterDatasetKey = "master", BaseCurrencyId = Guid.NewGuid(), AmountPrecision = 2, RatePrecision = 4 };
-		Local = new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local" };
+			{ OwnerKey = OwnerKey, MasterDatasetKey = MasterKey, BaseCurrencyId = Guid.NewGuid(), AmountPrecision = 2, RatePrecision = 4 };
+		Local = new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = LocalKey, Registered = SharedMockFactory.DateTimeService.UtcNow };
+		Unit.LocalRegistrationRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new[] { Local });
 		Unit.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new[] { Config });
-		Unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).Returns(Local);
+		Unit.LocalRegistrationRepo.GetByLocalDatasetKey(LocalKey, Arg.Any<CancellationToken>()).Returns(Local);
 		Unit.LocalRegistrationRepo.GetById(Local.Id, Arg.Any<CancellationToken>()).Returns(Local);
 		Receipts = [];
 		Unit.LocalSyncBatchRepo.GetAll(Arg.Any<CancellationToken>()).Returns(_ => Receipts);
@@ -76,6 +120,12 @@ public abstract class MasterServiceTestsBase
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddMasterModule();
+		services.AddMasterAdministration();
+		services.AddSingleton(caller);
+		services.AddSingleton(Registry);
+		services.AddSingleton(Substitute.For<IPurgeDeletedCommand>());
+		services.AddSingleton(Substitute.For<IResetSynchronizationCommand>());
+		services.AddSingleton(Substitute.For<IValidateCandidateCommand>());
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
 		services.AddSingleton<IConfigurationService>(new MockConfigurationService(Path.GetTempPath()));
 		services.AddSingleton<IDateTimeService>(SharedMockFactory.DateTimeService);
@@ -90,6 +140,7 @@ public abstract class MasterServiceTestsBase
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 		_scope = _provider.CreateScope();
 		Service = _scope.ServiceProvider.GetRequiredService<IMasterService>();
+		Administration = _scope.ServiceProvider.GetRequiredService<IMasterAdministrationService>();
 	}
 
 	[TearDown]

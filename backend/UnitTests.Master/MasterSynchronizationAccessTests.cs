@@ -1,3 +1,4 @@
+using static UnitTests.Master.MasterAccessSetup;
 using System.Text.Json;
 using Master.Impl.Services;
 using Shared.Contracts;
@@ -27,7 +28,7 @@ namespace UnitTests.Master;
 /// Verifies service ownership of the complete synchronization access lifetime.
 /// Resolves MasterService through its production registration and public interface.
 /// Persistence and merge operations are substituted to control asynchronous boundaries.
-/// Busy requests must not open a transaction or process any batch.
+/// Cancelled waits must not open a transaction or process any batch.
 /// Ownership loss and caller cancellation must roll back before releasing access.
 /// Successful earlier commits remain independent of a later cancelled batch.
 /// A real local lock verifies contention between separate service scopes.
@@ -58,17 +59,17 @@ public sealed class MasterSynchronizationAccessTests
 	public void SetUp()
 	{
 		_unit = Substitute.For<IMasterUnitOfWork>();
-		_unit.MasterDatasetKey.Returns("master");
+		_unit.MasterDatasetKey.Returns(MasterKey);
 		_factory = Substitute.For<IUnitOfWorkFactory>();
 		_createSnapshot = Substitute.For<ICreateSnapshotCommand>();
-		_factory.CreateMaster("master").Returns(_unit);
+		_factory.CreateMaster(MasterKey).Returns(_unit);
 		_apply = Substitute.For<IApplySyncBatchOperation>();
 		_storageLockFactory = Substitute.For<IStorageLockFactory>();
 		_handle = Substitute.For<IStorageLock>();
 		_lost = new CancellationTokenSource();
 		_releasedBeforeRollback = false;
 		_handle.CancellationToken.Returns(_lost.Token);
-		_storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).Returns(_handle);
+		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_handle);
 		ConfigureStorage();
 		ConfigurePersistence();
 		_provider = BuildProvider();
@@ -94,12 +95,17 @@ public sealed class MasterSynchronizationAccessTests
 	}
 
 	[Test]
-	public async Task BusyMasterIsRejectedBeforeDatabaseAccess()
+	public async Task CancelledWaitDoesNotOpenTheMaster()
 	{
-		_storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).Returns((IStorageLock?)null);
-		Assert.ThrowsAsync<MasterBusyException>(() => Synchronize(Request("first")));
+		using CancellationTokenSource caller = new();
+		TaskCompletionSource<IStorageLock> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		_storageLockFactory.AcquireNamed(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
+		Task pending = Synchronize(Request("first"), caller.Token);
+		Assert.That(pending.IsCompleted, Is.False);
+		caller.Cancel();
+		Assert.CatchAsync<OperationCanceledException>(() => pending);
 		await _unit.DidNotReceive().BeginTransaction(Arg.Any<CancellationToken>());
-		await _apply.DidNotReceiveWithAnyArgs().Run("master", default!, default, default, default);
+		await _apply.DidNotReceiveWithAnyArgs().Run(MasterKey, default!, default, default, default);
 		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(default!, default!, default!, default);
 		await _handle.DidNotReceive().DisposeAsync();
 	}
@@ -110,14 +116,14 @@ public sealed class MasterSynchronizationAccessTests
 		List<string> events = RecordStorageLifecycle();
 		await Synchronize(Request("first", "second"));
 		Assert.That(events, Is.EqualTo(StorageEvents));
-		_factory.Received(1).CreateMaster("master");
+		_factory.Received(1).CreateMaster(MasterKey);
 	}
 
 	[Test]
 	public async Task StorageOpenFailureReleasesAccessWithoutOpeningDatabase()
 	{
 		IOException failure = new("Download failed.");
-		_storage.DownloadMaster("master", Arg.Any<string>(), _handle, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Synchronize(Request("first"))), Is.SameAs(failure));
 		_factory.DidNotReceiveWithAnyArgs().CreateMaster(default!);
 		await _handle.Received(1).DisposeAsync();
@@ -127,7 +133,7 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task FactoryCreationFailureDisposesStorageBeforeReleasingAccess()
 	{
 		List<string> events = RecordStorageLifecycle();
-		_factory.CreateMaster("master").Returns(_ => throw new IOException("Open failed."));
+		_factory.CreateMaster(MasterKey).Returns(_ => throw new IOException("Open failed."));
 		Assert.ThrowsAsync<IOException>(() => Synchronize(Request("first")));
 		Assert.That(events.TakeLast(2), Is.EqualTo(CleanupEvents.Skip(1)));
 		await _unit.DidNotReceive().BeginTransaction(Arg.Any<CancellationToken>());
@@ -145,12 +151,12 @@ public sealed class MasterSynchronizationAccessTests
 		}
 		else
 		{
-			_storage.UploadSnapshot("master", Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+			_storage.UploadSnapshot(MasterKey, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		}
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Synchronize(Request("first", "second"))), Is.SameAs(failure));
 		await _unit.Received(1).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
 		await _unit.DidNotReceiveWithAnyArgs().RollbackTransaction(default!, default);
-		await _apply.Received(1).Run("master", Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+		await _apply.Received(1).Run(MasterKey, Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
 		Assert.That(events.TakeLast(3), Is.EqualTo(CleanupEvents));
 	}
 
@@ -180,7 +186,7 @@ public sealed class MasterSynchronizationAccessTests
 			return Task.CompletedTask;
 		});
 		Assert.That((await Synchronize(Request("first", "second"))).Revision, Is.EqualTo(2));
-		await _storageLockFactory.Received(1).TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>());
+		await _storageLockFactory.Received(1).AcquireNamed(OwnerLock, Arg.Any<CancellationToken>());
 		await _unit.Received(2).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
 		await _handle.Received(1).DisposeAsync();
 	}
@@ -205,7 +211,7 @@ public sealed class MasterSynchronizationAccessTests
 		await _unit.Received(1).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
 		await _unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
 		Assert.That(_releasedBeforeRollback, Is.False);
-		await _apply.Received(2).Run("master", Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+		await _apply.Received(2).Run(MasterKey, Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
 		await _handle.Received(1).DisposeAsync();
 	}
 
@@ -213,7 +219,7 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task MergeFailureRollsBackBeforeReleasingAccess()
 	{
 		InvalidSyncBatchException failure = new("Invalid batch.");
-		_apply.Run("master", Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+		_apply.Run(MasterKey, Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		VerifyOwnershipDuringRollback();
 		Assert.That(Assert.ThrowsAsync<InvalidSyncBatchException>(() => Synchronize(Request("first"))), Is.SameAs(failure));
 		await _unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
@@ -236,7 +242,7 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task AcquisitionFailurePropagatesWithoutDatabaseAccess()
 	{
 		InvalidOperationException failure = new("Storage unavailable.");
-		_storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		Assert.That(Assert.ThrowsAsync<InvalidOperationException>(() => Synchronize(Request("first"))), Is.SameAs(failure));
 		await _unit.DidNotReceive().BeginTransaction(Arg.Any<CancellationToken>());
 		await _handle.DidNotReceive().DisposeAsync();
@@ -246,36 +252,43 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task PreCancelledRequestDoesNotAcquireAccess()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Synchronize(Request("first"), new CancellationToken(true)));
-		await _storageLockFactory.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
+		await _storageLockFactory.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
 	}
 
 	[Test]
-	public async Task ConcurrentScopeGetsBusyUntilFirstSynchronizationFinishes()
+	public async Task ConcurrentScopeWaitsUntilFirstSynchronizationFinishes()
 	{
 		using ServiceProvider provider = BuildProvider(true);
 		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		PauseMerge(entered, resume);
 		Task<SynchronizeResponse> first = Synchronize(provider, Request("first"));
+		Task<SynchronizeResponse> second;
 		try
 		{
-			await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.ThrowsAsync<MasterBusyException>(() => Synchronize(provider, Request("second")));
+			await Task.WhenAny(entered.Task, first).WaitAsync(TimeSpan.FromSeconds(5));
+			if (first.IsCompleted)
+			{
+				await first;
+				Assert.Fail("The first request completed before the merge was released.");
+			}
+			second = Synchronize(provider, Request("second"));
+			Assert.That(second.IsCompleted, Is.False);
 		}
 		finally
 		{
 			resume.TrySetResult();
 		}
 		await first.WaitAsync(TimeSpan.FromSeconds(5));
-		Assert.That((await Synchronize(provider, Request())).Revision, Is.EqualTo(1));
+		Assert.That((await second.WaitAsync(TimeSpan.FromSeconds(5))).Revision, Is.EqualTo(2));
 	}
 
 	private void ConfigurePersistence()
 	{
-		SystemConfig config = new() { MasterDatasetKey = "master" };
-		LocalRegistration local = new() { Id = Guid.NewGuid(), LocalDatasetKey = "local" };
+		SystemConfig config = new() { OwnerKey = OwnerKey, MasterDatasetKey = MasterKey };
+		LocalRegistration local = new() { Id = Guid.NewGuid(), LocalDatasetKey = LocalKey };
 		_unit.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>()).Returns(new[] { config });
-		_unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).Returns(local);
+		_unit.LocalRegistrationRepo.GetByLocalDatasetKey(LocalKey, Arg.Any<CancellationToken>()).Returns(local);
 		_unit.LocalSyncBatchRepo.GetBySyncKey(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((LocalSyncBatch?)null);
 		_unit.BeginTransaction(Arg.Any<CancellationToken>()).Returns(_ => Substitute.For<IUnitOfWorkTransaction>());
 	}
@@ -285,16 +298,13 @@ public sealed class MasterSynchronizationAccessTests
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddMasterModule();
+		services.AddOwnerRegistry();
 		services.AddSingleton(Substitute.For<ICleanDataFilesCommand>());
 		services.AddSingleton(_factory);
 		services.AddSingleton(_createSnapshot);
 		services.AddSingleton(_apply);
 		services.AddSingleton(_storage);
-		if (localAccess)
-		{
-			services.AddLocalStorageModule();
-		}
-		else
+		if (!localAccess)
 		{
 			services.AddSingleton(_storageLockFactory);
 		}
@@ -303,7 +313,7 @@ public sealed class MasterSynchronizationAccessTests
 
 	private void CancelDuringBatch(string syncKey, CancellationTokenSource cancellation)
 	{
-		_apply.Run("master", Arg.Is<SyncBatch>(batch => batch.SyncKey == syncKey), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+		_apply.Run(MasterKey, Arg.Is<SyncBatch>(batch => batch.SyncKey == syncKey), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
 			.Returns(call =>
 			{
 				cancellation.Cancel();
@@ -315,7 +325,7 @@ public sealed class MasterSynchronizationAccessTests
 	private void ConfigureStorage()
 	{
 		_storage = Substitute.For<IMasterStorageOperation>();
-		_storage.DownloadMaster("master", Arg.Any<string>(), Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 	}
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2012", Justification = "Configures substitute ValueTask returns; no asynchronous operation starts here.")]
@@ -323,14 +333,14 @@ public sealed class MasterSynchronizationAccessTests
 	{
 		List<string> events = [];
 		bool opened = false;
-		_storageLockFactory.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).Returns(_ => { events.Add("acquire"); return _handle; });
-		_storage.DownloadMaster("master", Arg.Any<string>(), _handle, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("storage-open"); return Task.CompletedTask; });
-		_factory.CreateMaster("master").Returns(_ => { events.Add("database-open"); opened = true; return _unit; });
+		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("acquire"); return _handle; });
+		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("storage-open"); return Task.CompletedTask; });
+		_factory.CreateMaster(MasterKey).Returns(_ => { events.Add("database-open"); opened = true; return _unit; });
 		_unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "commit"));
 		_createSnapshot.CreateSnapshot(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "snapshot"));
-		_storage.UploadSnapshot("master", Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-snapshot"));
-		_storage.UploadMaster("master", Arg.Any<string>(), Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-master"));
-		_factory.CloseMaster("master").Returns(_ => opened ? Record(events, "database-close") : Task.CompletedTask);
+		_storage.UploadSnapshot(MasterKey, Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-snapshot"));
+		_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => Record(events, "upload-master"));
+		_factory.CloseMaster(MasterKey).Returns(_ => opened ? Record(events, "database-close") : Task.CompletedTask);
 		_storage.When(storage => storage.Close(Arg.Any<string>())).Do(_ => events.Add("storage-dispose"));
 		_handle.DisposeAsync().Returns(_ => new ValueTask(Record(events, "release")));
 		return events;
@@ -353,7 +363,7 @@ public sealed class MasterSynchronizationAccessTests
 
 	private void PauseMerge(TaskCompletionSource entered, TaskCompletionSource resume)
 	{
-		_apply.Run("master", Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(_ =>
+		_apply.Run(MasterKey, Arg.Any<SyncBatch>(), Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(_ =>
 		{
 			entered.TrySetResult();
 			return resume.Task;
@@ -372,7 +382,7 @@ public sealed class MasterSynchronizationAccessTests
 
 	private static SynchronizeRequest Request(params string[] keys)
 	{
-		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = 1, MasterDatasetKey = "master", LocalDatasetKey = "local" };
+		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, SchemaVersion = 1, MasterDatasetKey = MasterKey, LocalDatasetKey = LocalKey };
 		container.Batches.AddRange(keys.Select(key => new SyncBatch
 		{
 			SyncKey = key, CreatedAt = new DateTime(2026, 10, 23, 0, 0, 0, DateTimeKind.Utc), Priority = ConflictPriority.Local

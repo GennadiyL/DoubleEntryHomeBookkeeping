@@ -65,7 +65,7 @@ public sealed class CaptureChangesOperationTests
 		Empty(_unit.CurrencyRateRepo);
 		ServiceCollection services = new();
 		services.AddSharedModule();
-		services.AddSynchronizationModule();
+		services.AddDatabaseSynchronization();
 		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
 		factory.CreateLocal().Returns(_unit);
 		services.AddScoped<IUnitOfWorkFactory>(_ => factory);

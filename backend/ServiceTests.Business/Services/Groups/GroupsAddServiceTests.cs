@@ -4,6 +4,7 @@ using Business.Contracts.Services.Trees;
 using Business.Contracts.Utils.Merging;
 using Business.Impl;
 using Business.Models.Entities;
+using Business.Models.Entities.Reporting;
 using Business.Models.Entities.Base;
 using Business.Models.Entities.Interfaces;
 using Business.Models.Exceptions;
@@ -26,6 +27,7 @@ namespace ServiceTests.Business.Services.Groups;
 [TestFixture(typeof(CorrespondentGroup), typeof(Correspondent), typeof(ICorrespondentGroupService), typeof(ICorrespondentGroupRepository), Category = "Local")]
 [TestFixture(typeof(ProjectGroup), typeof(Project), typeof(IProjectGroupService), typeof(IProjectGroupRepository), Category = "Local")]
 [TestFixture(typeof(TemplateGroup), typeof(Template), typeof(ITemplateGroupService), typeof(ITemplateGroupRepository), Category = "Local")]
+[TestFixture(typeof(ReportGroup), typeof(Report), typeof(IReportGroupService), typeof(IReportGroupRepository), Category = "Local")]
 public sealed class GroupsAddServiceTests<TGroup, TElement, TService, TRepository>
 	where TGroup : GroupEntity<TGroup, TElement>, new()
 	where TElement : class, IElementEntity<TGroup, TElement>, ICatalogEntity
@@ -52,6 +54,7 @@ public sealed class GroupsAddServiceTests<TGroup, TElement, TService, TRepositor
 			case ICorrespondentGroupRepository repository: _unitOfWork.CorrespondentGroupRepo.Returns(repository); break;
 			case IProjectGroupRepository repository: _unitOfWork.ProjectGroupRepo.Returns(repository); break;
 			case ITemplateGroupRepository repository: _unitOfWork.TemplateGroupRepo.Returns(repository); break;
+			case IReportGroupRepository repository: _unitOfWork.ReportGroupRepo.Returns(repository); break;
 		}
 
 		IServiceCollection services = new ServiceCollection();

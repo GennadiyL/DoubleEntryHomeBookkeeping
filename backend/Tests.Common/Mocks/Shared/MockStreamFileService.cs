@@ -18,10 +18,25 @@ public sealed class MockStreamFileService : MockFileService
 
 	public MockStreamFileService() : base(SharedMockFactory.DateTimeService) { }
 
+	public override FileStream Open(
+		string path,
+		FileMode mode,
+		FileAccess access,
+		FileShare share) => Open(path, new FileStreamOptions
+		{
+			Mode = mode,
+			Access = access,
+			Share = share
+		});
+
 	public override FileStream Open(string path, FileStreamOptions options)
 	{
-		FileStream stream = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
-			FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096,
+		FileStream stream = new(
+			Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
+			FileMode.CreateNew,
+			FileAccess.ReadWrite,
+			FileShare.None,
+			4096,
 			FileOptions.Asynchronous | FileOptions.DeleteOnClose);
 		if (options.Access == FileAccess.Read)
 		{

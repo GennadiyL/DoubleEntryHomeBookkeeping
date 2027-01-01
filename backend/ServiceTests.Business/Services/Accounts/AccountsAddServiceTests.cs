@@ -1,3 +1,4 @@
+using Business.Models.Enums;
 using Business.Contracts.Services;
 using Business.Contracts.Services.Accounts;
 using Business.Contracts.Utils.Merging;
@@ -324,6 +325,22 @@ public sealed class AccountsAddServiceTests
 			account.CategoryId == null && account.Category == null &&
 			account.CorrespondentId == null && account.Correspondent == null &&
 			account.ProjectId == null && account.Project == null));
+	}
+
+	[Test]
+	public async Task Add_TrimsName_AllowsDuplicates_InitializesTracking()
+	{
+		_group.Elements.Add(new Account { Id = Guid.NewGuid(), Name = "Existing", Order = 0 });
+		_param.Name = "  Existing  ";
+		_param.Description = "  Notes  ";
+
+		await _service.Add(_param);
+
+		_repository.Received(1).Add(Arg.Is<Account>(item => item.Name == "Existing" &&
+			item.Description == "  Notes  " && item.Order == 1 &&
+			item.EditRevision == null && item.DeleteRevision == null &&
+			item.ModificationType == ModificationType.None));
+		await _unitOfWork.Received(1).SaveChanges();
 	}
 
 	private void AssertNoWrites()

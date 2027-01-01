@@ -1,3 +1,4 @@
+using Exchange.Models.Databases;
 using Master.Impl.Operations.MasterStorage;
 using Business.Models.Constants;
 using Business.Models.Entities.Config;
@@ -22,10 +23,10 @@ namespace UnitTests.EntityFramework.SqLite.Master;
 
 /// <summary>
 /// Verifies acknowledgement persistence using the production SQLite database.
-/// Exercises Local and Remote storage selected through host registrations.
-/// Remote operations use shared local storage without an Azure dependency.
+/// Exercises each registered Local independently against the same Master.
+/// The Owner lock serializes changes to acknowledgement metadata.
 /// Checks the installed revision and the injected Master UTC timestamp together.
-/// Repeated and older receipts must leave acknowledgement metadata unchanged.
+/// A repeated revision refreshes activity while an older revision changes nothing.
 /// Initial revision zero is distinguished by its missing acknowledgement time.
 /// Invalid identities and future revisions cannot modify persisted state.
 /// Every test owns its database files and disposes scopes before cleanup.
@@ -49,27 +50,27 @@ public sealed class MasterAcknowledgeTests
 		using ServiceProvider provider = BuildProvider();
 		using IServiceScope scope = provider.CreateScope();
 		IMasterUnitOfWork unit = _store.OpenMaster(scope.ServiceProvider);
-		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "other" });
+		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "other", Registered = Now });
 		await unit.SaveChanges();
 	}
 
 	[TearDown]
 	public void TearDown() => _store.Dispose();
 
-	[TestCase(false, 0)]
-	[TestCase(true, 0)]
-	[TestCase(false, 5)]
-	[TestCase(true, 5)]
-	[TestCase(false, 7)]
-	[TestCase(true, 7)]
-	public async Task AcknowledgementPersistsWithoutAllocatingMasterRevision(bool remote, long installedRevision)
+	[TestCase("local", 0)]
+	[TestCase("other", 0)]
+	[TestCase("local", 5)]
+	[TestCase("other", 5)]
+	[TestCase("local", 7)]
+	[TestCase("other", 7)]
+	public async Task AcknowledgementPersistsWithoutAllocatingMasterRevision(string localKey, long installedRevision)
 	{
-		using ServiceProvider provider = BuildProvider(remote);
-		Assert.That((await Acknowledge(provider, Request(installedRevision))).IsSuccess, Is.True);
+		using ServiceProvider provider = BuildProvider();
+		Assert.That((await Acknowledge(provider, Request(localKey, installedRevision))).IsSuccess, Is.True);
 		using IServiceScope scope = provider.CreateScope();
 		IMasterUnitOfWork unit = _store.OpenMaster(scope.ServiceProvider);
-		LocalRegistration local = (await unit.LocalRegistrationRepo.GetByLocalDatasetKey("local"))!;
-		LocalRegistration other = (await unit.LocalRegistrationRepo.GetByLocalDatasetKey("other"))!;
+		LocalRegistration local = (await unit.LocalRegistrationRepo.GetByLocalDatasetKey(localKey))!;
+		LocalRegistration other = (await unit.LocalRegistrationRepo.GetByLocalDatasetKey(localKey == "local" ? "other" : "local"))!;
 		Assert.Multiple(() =>
 		{
 			Assert.That(local.SyncRevision, Is.EqualTo(installedRevision));
@@ -82,25 +83,34 @@ public sealed class MasterAcknowledgeTests
 		Assert.That(await unit.LocalSyncBatchRepo.GetAll(), Is.Empty);
 	}
 
-	[TestCase(false)]
-	[TestCase(true)]
-	public async Task RepeatedAndOlderReceiptsPreserveMetadataWhileNewerReceiptAdvancesIt(bool remote)
+	[TestCase("local")]
+	[TestCase("other")]
+	public async Task RepeatedReceiptRefreshesActivityAndOlderReceiptDoesNotRewindIt(string localKey)
 	{
-		using ServiceProvider provider = BuildProvider(remote);
-		await Acknowledge(provider, Request(5));
+		using ServiceProvider provider = BuildProvider();
+		await Acknowledge(provider, Request(localKey, 5));
 		_clock.UtcNow.Returns(Now.AddDays(1));
-		Assert.That((await Acknowledge(provider, Request(5))).IsSuccess, Is.True);
-		Assert.That((await Acknowledge(provider, Request(3))).IsSuccess, Is.True);
-		await AssertAcknowledgement(provider, 5, Now);
-		Assert.That((await Acknowledge(provider, Request(7))).IsSuccess, Is.True);
-		await AssertAcknowledgement(provider, 7, Now.AddDays(1));
+		Assert.That((await Acknowledge(provider, Request(localKey, 5))).IsSuccess, Is.True);
+		_clock.UtcNow.Returns(Now.AddDays(2));
+		Assert.That((await Acknowledge(provider, Request(localKey, 3))).IsSuccess, Is.True);
+		await AssertAcknowledgement(
+			provider,
+			localKey,
+			5,
+			Now.AddDays(1));
+		Assert.That((await Acknowledge(provider, Request(localKey, 7))).IsSuccess, Is.True);
+		await AssertAcknowledgement(
+			provider,
+			localKey,
+			7,
+			Now.AddDays(2));
 	}
 
-	[TestCase(false)]
-	[TestCase(true)]
-	public async Task InitialRevisionZeroIsAcknowledgedOnce(bool remote)
+	[TestCase("local")]
+	[TestCase("other")]
+	public async Task RevisionZeroRefreshesActivity(string localKey)
 	{
-		using ServiceProvider provider = BuildProvider(remote);
+		using ServiceProvider provider = BuildProvider();
 		using (IServiceScope scope = provider.CreateScope())
 		{
 			IMasterUnitOfWork unit = _store.OpenMaster(scope.ServiceProvider);
@@ -109,57 +119,78 @@ public sealed class MasterAcknowledgeTests
 			unit.SystemConfigRepo.Update(config);
 			await unit.SaveChanges();
 		}
-		Assert.That((await Acknowledge(provider, Request(0))).IsSuccess, Is.True);
+		Assert.That((await Acknowledge(provider, Request(localKey, 0))).IsSuccess, Is.True);
 		_clock.UtcNow.Returns(Now.AddDays(1));
-		Assert.That((await Acknowledge(provider, Request(0))).IsSuccess, Is.True);
-		await AssertAcknowledgement(provider, 0, Now);
+		Assert.That((await Acknowledge(provider, Request(localKey, 0))).IsSuccess, Is.True);
+		await AssertAcknowledgement(
+			provider,
+			localKey,
+			0,
+			Now.AddDays(1));
 	}
 
 	[TestCase("", "local", 0)]
-	[TestCase("master", "", 0)]
-	[TestCase("master", "local", -1)]
+	[TestCase(MasterTestStore.MasterKey, "", 0)]
+	[TestCase(MasterTestStore.MasterKey, "local", -1)]
 	[TestCase("wrong", "local", 0)]
-	[TestCase("master", "unknown", 0)]
-	[TestCase("master", "local", 8)]
+	[TestCase(MasterTestStore.MasterKey, "unknown", 0)]
+	[TestCase(MasterTestStore.MasterKey, "local", 8)]
 	public async Task InvalidReceiptLeavesRegistrationUnchanged(string masterKey, string localKey, long revision)
 	{
 		using ServiceProvider provider = BuildProvider();
-		if (masterKey == "wrong")
+		AcknowledgeRequest request = new()
 		{
-			string directory = Directory.CreateDirectory(Path.Combine(_store.StorageRoot, StorageValues.MasterDirectoryName("wrong"))).FullName;
-			File.Copy(DatabasePath, Path.Combine(directory, StorageValues.MasterFileName));
+			MasterDatasetKey = masterKey,
+			LocalDatasetKey = localKey,
+			InstalledRevision = revision
+		};
+		if (masterKey == "wrong" || localKey == "unknown")
+		{
+			MasterOperationException? error = Assert.ThrowsAsync<MasterOperationException>(() => Acknowledge(provider, request));
+			Assert.That(error!.Failure, Is.EqualTo(localKey == "unknown" ? MasterFailure.RegistrationRemoved : MasterFailure.MasterUnavailable));
 		}
-		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Acknowledge(provider,
-			new AcknowledgeRequest { MasterDatasetKey = masterKey, LocalDatasetKey = localKey, InstalledRevision = revision }));
-		await AssertAcknowledgement(provider, 0, null);
+		else
+		{
+			Assert.ThrowsAsync<InvalidSyncBatchException>(() => Acknowledge(provider, request));
+		}
+		await AssertAcknowledgement(
+			provider,
+			"local",
+			0,
+			null);
 	}
 
 	[Test]
-	public async Task BusyMasterCanBeRetriedAfterRelease()
+	public async Task AcknowledgementWaitsForOwnerRelease()
 	{
 		using ServiceProvider provider = BuildProvider();
-		IStorageLock access = (await provider.GetRequiredService<IStorageLockFactory>().TryAcquire(MasterStorageNames.MasterRelativePath("master")))!;
-		await using (access)
+		Task<AcknowledgeResponse> pending;
+		await using (await provider.GetRequiredService<IStorageLockFactory>().AcquireNamed(MasterTestStore.OwnerLock))
 		{
-			Assert.ThrowsAsync<MasterBusyException>(() => Acknowledge(provider, Request(7)));
+			pending = Acknowledge(provider, Request("local", 7));
+			Assert.That(pending.IsCompleted, Is.False);
 		}
-		Assert.That((await Acknowledge(provider, Request(7))).IsSuccess, Is.True);
+		Assert.That((await pending.WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess, Is.True);
 	}
 
-	private ServiceProvider BuildProvider(bool remote = false) =>
+	private ServiceProvider BuildProvider() =>
 		_store.CreateProvider(services => services.AddSingleton(_clock));
 
-	private async Task AssertAcknowledgement(ServiceProvider provider, long revision, DateTime? time)
+	private async Task AssertAcknowledgement(
+		ServiceProvider provider,
+		string localKey,
+		long revision,
+		DateTime? time)
 	{
 		using IServiceScope scope = provider.CreateScope();
 		LocalRegistration local = (await _store.OpenMaster(scope.ServiceProvider)
-			.LocalRegistrationRepo.GetByLocalDatasetKey("local"))!;
+			.LocalRegistrationRepo.GetByLocalDatasetKey(localKey))!;
 		Assert.That(local.SyncRevision, Is.EqualTo(revision));
 		Assert.That(local.SyncDateTime, Is.EqualTo(time));
 	}
 
-	private static AcknowledgeRequest Request(long revision) =>
-		new() { MasterDatasetKey = "master", LocalDatasetKey = "local", InstalledRevision = revision };
+	private static AcknowledgeRequest Request(string localKey, long revision) =>
+		new() { MasterDatasetKey = MasterTestStore.MasterKey, LocalDatasetKey = localKey, InstalledRevision = revision };
 
 	private static async Task<AcknowledgeResponse> Acknowledge(ServiceProvider provider, AcknowledgeRequest request)
 	{

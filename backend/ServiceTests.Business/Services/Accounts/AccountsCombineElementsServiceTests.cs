@@ -1,3 +1,4 @@
+using Business.Models.Constants;
 using Business.Models.Enums;
 using Business.Models.Entities.Config;
 using Business.Contracts.Utils.Models;
@@ -282,6 +283,92 @@ public sealed class AccountsCombineElementsServiceTests
 	{
 		_unitOfWork.SaveChanges().ThrowsAsync(new InvalidOperationException());
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.CombineElements(_destination.Id, _element.Id));
+	}
+
+	[TestCase(false)]
+	[TestCase(true)]
+	public async Task Combine_EqualIds_ReturnsWithoutReads(bool empty)
+	{
+		Guid id = empty ? Guid.Empty : _element.Id;
+
+		await _service.CombineElements(id, id);
+
+		Assert.That(_repository.ReceivedCalls(), Is.Empty);
+		Assert.That(_groupRepository.ReceivedCalls(), Is.Empty);
+		AssertNoWrites();
+	}
+
+	[Test]
+	public async Task Combine_ReplacesRepeatedEntries_TracksEachParentOnceAndPreservesConfiguration()
+	{
+		Account destination = new() { Id = Guid.NewGuid(), CurrencyId = _element.CurrencyId, GroupId = _group.Id,
+			Order = 4, EditRevision = 6, ModificationType = ModificationType.Content };
+		_group.Elements.Add(destination);
+		_repository.GetById(destination.Id).Returns(destination);
+		_element.ModificationType = ModificationType.Order;
+		Transaction parent = new() { Id = Guid.NewGuid(), EditRevision = 9, ModificationType = ModificationType.Order };
+		Template template = new() { Id = Guid.NewGuid(), EditRevision = 8, DeleteRevision = 0, ModificationType = ModificationType.Order };
+		TransactionEntry first = new() { Id = Guid.NewGuid(), TransactionId = parent.Id, Transaction = parent,
+			AccountId = _element.Id, Account = _element, Amount = 10, Rate = 1.5m, Position = 0 };
+		TransactionEntry second = new() { Id = Guid.NewGuid(), TransactionId = parent.Id, Transaction = parent,
+			AccountId = _element.Id, Account = _element, Amount = -10, Rate = 1.5m, Position = 1 };
+		TransactionEntry alreadyDestination = new() { Id = Guid.NewGuid(), TransactionId = parent.Id, Transaction = parent,
+			AccountId = destination.Id, Account = destination, Amount = 4, Rate = 2, Position = 2 };
+		TemplateEntry templateEntry = new() { Id = Guid.NewGuid(), TemplateId = template.Id, Template = template,
+			AccountId = _element.Id, Account = _element, Amount = 3, Position = 4 };
+		parent.Entries = [first, second, alreadyDestination];
+		template.Entries = [templateEntry];
+		_unitOfWork.TransactionEntryRepo.GetByAccountId(_element.Id).Returns(new List<TransactionEntry> { first, second });
+		_unitOfWork.TemplateEntryRepo.GetByAccountId(_element.Id).Returns(new List<TemplateEntry> { templateEntry });
+		_unitOfWork.TransactionRepo.GetById(parent.Id).Returns(parent);
+		_unitOfWork.TemplateRepo.GetById(template.Id).Returns(template);
+
+		await _service.CombineElements(destination.Id, _element.Id);
+
+		Assert.That(parent.Entries, Has.Count.EqualTo(3));
+		Assert.That(first.Account, Is.SameAs(destination));
+		Assert.That(second.AccountId, Is.EqualTo(destination.Id));
+		Assert.That(templateEntry.AccountId, Is.EqualTo(destination.Id));
+		Assert.That((first.Amount, first.Rate, first.Position), Is.EqualTo((10m, 1.5m, 0)));
+		Assert.That((second.Amount, second.Rate, second.Position), Is.EqualTo((-10m, 1.5m, 1)));
+		Assert.That((templateEntry.Amount, templateEntry.Position), Is.EqualTo((3m, 4)));
+		Assert.That(parent.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(template.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(parent.EditRevision, Is.EqualTo(9));
+		Assert.That(template.EditRevision, Is.EqualTo(8));
+		Assert.That(template.DeleteRevision, Is.Zero);
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Order));
+		Assert.That(_element.DeleteRevision, Is.Zero);
+		Assert.That(destination.Order, Is.Zero);
+		Assert.That(destination.EditRevision, Is.EqualTo(6));
+		_unitOfWork.SystemConfigRepo.DidNotReceiveWithAnyArgs().Update(default!);
+		_unitOfWork.TransactionRepo.Received(1).Update(parent);
+		_unitOfWork.TemplateRepo.Received(1).Update(template);
+		_unitOfWork.TransactionEntryRepo.DidNotReceive().Update(alreadyDestination);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public void Combine_MissingParent_DoesNotRewriteEntries()
+	{
+		Account destination = new() { Id = Guid.NewGuid(), CurrencyId = _element.CurrencyId };
+		_repository.GetById(destination.Id).Returns(destination);
+		TransactionEntry entry = new() { TransactionId = Guid.NewGuid(), Transaction = null!, AccountId = _element.Id, Account = _element };
+		_unitOfWork.TransactionEntryRepo.GetByAccountId(_element.Id).Returns(new List<TransactionEntry> { entry });
+
+		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.CombineElements(destination.Id, _element.Id));
+
+		Assert.That(entry.AccountId, Is.EqualTo(_element.Id));
+		Assert.That(_element.DeleteRevision, Is.Null);
+		AssertNoWrites();
+	}
+
+	[Test]
+	public void Combine_BalancingAccountAsSource_RejectsBeforeTransaction()
+	{
+		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.CombineElements(_element.Id, EntitiesIds.BalancingAccountId));
+		Assert.That(_unitOfWork.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ILocalUnitOfWork.BeginTransaction)), Is.False);
+		AssertNoWrites();
 	}
 
 	private TransactionEntry NewTransactionEntry() =>

@@ -41,7 +41,7 @@ public sealed class TemplatesMoveToAnotherGroupServiceTests : TemplatesServiceTe
 		Assert.That(sourceSibling.Order, Is.Zero);
 		Assert.That(destinationSibling.Order, Is.Zero);
 		Assert.That(Template.Entries, Is.SameAs(Entries));
-		EntryRepository.DidNotReceiveWithAnyArgs().RemoveRange(default!);
+		await EntryRepository.DidNotReceiveWithAnyArgs().RemoveRange(default!);
 		await UnitOfWork.Received(1).SaveChanges();
 	}
 

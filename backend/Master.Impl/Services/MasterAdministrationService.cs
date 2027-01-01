@@ -4,6 +4,7 @@ using Business.Models.Entities.Administration;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Enums;
+using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
@@ -172,6 +173,11 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 				null,
 				token);
 			IMasterUnitOfWork unit = _factory.CreateMaster(key);
+			int version = await unit.GetSchemaVersion(token);
+			if (version != StorageValues.SchemaVersion)
+			{
+				throw new IncompatibleSchemaException(StorageValues.SchemaVersion, version);
+			}
 			SystemConfig system = (await unit.SystemConfigRepo.GetAll(token)).Single();
 			if (system.OwnerKey != access.OwnerKey || system.MasterDatasetKey != key)
 			{

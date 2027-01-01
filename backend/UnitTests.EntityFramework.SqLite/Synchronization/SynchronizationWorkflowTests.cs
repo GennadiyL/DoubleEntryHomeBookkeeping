@@ -1,3 +1,5 @@
+using Business.Impl;
+using UnitTests.EntityFramework.SqLite.Master;
 using Business.Models.Enums;
 using Business.Models.Constants;
 using Business.Models.Entities;
@@ -14,7 +16,7 @@ using NSubstitute;
 using NUnit.Framework;
 using Shared.Contracts;
 using Shared.Impl;
-using Synchronization.Contracts.Adapters;
+using Synchronization.Contracts.Adapters.Databases;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.Synchronizations;
@@ -37,13 +39,15 @@ namespace UnitTests.EntityFramework.SqLite.Synchronization;
 [TestFixture(Category = "Local")]
 public sealed class SynchronizationWorkflowTests
 {
+	private const string LocalKey = "00000000-0000-0000-0000-000000000006";
+	private const string OwnerKey = MasterTestStore.OwnerKey;
 	private DirectoryInfo _directory = null!;
 	private ServiceProvider _provider = null!;
-	private IObsoleteMasterAdapter _adapter = null!;
-	private ObsoleteLocalMasterAdapter _real = null!;
+	private IMasterAdapter _adapter = null!;
+	private LocalMasterAdapter _real = null!;
 	private Guid _categoryId;
-	private string LocalPath => Path.Combine(_directory.FullName, StorageValues.LocalFileName);
-	private string MasterPath => Path.Combine(_directory.FullName, "storage", StorageValues.MasterDirectoryName("00000000-0000-0000-0000-000000000004"), StorageValues.MasterFileName);
+	private string LocalPath => Path.Combine(_directory.FullName, $"local_{LocalKey}.db");
+	private string MasterPath => Path.Combine(_directory.FullName, "storage", StorageValues.MasterDirectoryName(MasterTestStore.MasterKey), StorageValues.MasterFileName);
 
 	[SetUp]
 	public async Task SetUp()
@@ -72,23 +76,34 @@ public sealed class SynchronizationWorkflowTests
 		services.AddSharedModule();
 		services.AddMasterModule();
 		services.AddEntityFrameworkSqLiteModule();
-		services.AddSynchronizationModule();
-		_adapter = Substitute.For<IObsoleteMasterAdapter>();
+		services.AddCurrencyCatalog();
+		services.AddDatabaseSynchronization();
+		MasterTestStore.AddActivePublication(services);
+		ILocalSettings settings = Substitute.For<ILocalSettings>();
+		settings.GetCurrentKey().Returns(LocalKey);
+		services.AddSingleton(settings);
+		_adapter = Substitute.For<IMasterAdapter>();
 		services.AddSingleton(_adapter);
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-		_real = new ObsoleteLocalMasterAdapter(_provider.GetRequiredService<IServiceScopeFactory>());
+		_real = new LocalMasterAdapter(_provider.GetRequiredService<IServiceScopeFactory>());
 		ResetAdapter();
 		using IServiceScope scope = _provider.CreateScope();
 		ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
-		IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!);
+		IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterTestStore.MasterKey, Path.GetDirectoryName(MasterPath)!);
 		LocalConfig config = (await local.LocalConfigRepo.GetAll()).Single();
+		SystemConfig localSystem = (await local.SystemConfigRepo.GetAll()).Single();
+		localSystem.OwnerKey = OwnerKey;
+		local.SystemConfigRepo.Update(localSystem);
+		SystemConfig masterSystem = (await master.SystemConfigRepo.GetAll()).Single();
+		masterSystem.OwnerKey = OwnerKey;
+		master.SystemConfigRepo.Update(masterSystem);
 		config.AccountNameSeparator = "|";
 		local.LocalConfigRepo.Update(config);
 		_categoryId = Guid.NewGuid();
 		CategoryGroup root = (await local.CategoryGroupRepo.GetAll()).Single();
 		local.CategoryRepo.Add(new Category { Id = _categoryId, GroupId = root.Id, Name = "Local category" });
 		await local.SaveChanges();
-		master.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = config.LocalDatasetKey });
+		master.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = config.LocalDatasetKey, Registered = DateTime.UtcNow });
 		await master.SaveChanges();
 	}
 
@@ -102,17 +117,17 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task Complete_PreservesLocalSettingsAndAcknowledgesActualDownloadRevision()
 	{
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
 		{
 			using IServiceScope scope = _provider.CreateScope();
-			IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!);
+			IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterTestStore.MasterKey, Path.GetDirectoryName(MasterPath)!);
 			SystemConfig config = (await master.SystemConfigRepo.GetAll()).Single();
 			config.CurrentRevision++;
 			master.SystemConfigRepo.Update(config);
 			await master.SaveChanges();
 			await master.DisposeAsync();
 			File.Copy(MasterPath, Path.Combine(Path.GetDirectoryName(MasterPath)!, StorageValues.SnapshotFileName(2)));
-			return await _real.Download(call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
+			return await _real.Download(OwnerKey, call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
 		});
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
@@ -127,16 +142,16 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That((await local.CategoryRepo.GetById(_categoryId))!.EditRevision, Is.EqualTo(1));
 		Assert.That((await ReadPending())!.Batches, Is.Empty);
 		Assert.That((await ReadPending())!.Revision, Is.EqualTo(installed));
-		IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!);
+		IMasterUnitOfWork master = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterTestStore.MasterKey, Path.GetDirectoryName(MasterPath)!);
 		Assert.That((await master.LocalRegistrationRepo.GetByLocalDatasetKey(config.LocalDatasetKey))!.SyncRevision, Is.EqualTo(2));
 	}
 
 	[Test]
 	public async Task LostSubmissionResponse_ReplaysOriginalBatchWithoutDuplicateMerge()
 	{
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns<Task<SynchronizeResponse>>(async call =>
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns<Task<SynchronizeResponse>>(async call =>
 		{
-			await _real.Synchronize(call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>());
+			await _real.Synchronize(OwnerKey, call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>());
 			throw new MasterRequestException(SynchronizationStopReason.ConnectionLost, "Response lost.");
 		});
 		SynchronizeInfo stopped = await Run();
@@ -149,7 +164,7 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That(completed.Revision, Is.EqualTo(1));
 		Assert.That(completed.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		using IServiceScope scope = _provider.CreateScope();
-		ICollection<LocalSyncBatch> receipts = await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!).LocalSyncBatchRepo.GetAll();
+		ICollection<LocalSyncBatch> receipts = await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterTestStore.MasterKey, Path.GetDirectoryName(MasterPath)!).LocalSyncBatchRepo.GetAll();
 		Assert.That(receipts.Single().SyncKey, Is.EqualTo(key));
 	}
 
@@ -158,7 +173,7 @@ public sealed class SynchronizationWorkflowTests
 	[TestCase(SynchronizationStopReason.TokenRejected)]
 	public async Task AuthorizationStopDuringDownload_RetainsSubmittedCheckpoint(SynchronizationStopReason reason)
 	{
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>())
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<DownloadResponse>(new MasterRequestException(reason, "Authorization required.")));
 		SynchronizeInfo stopped = await Run();
 		Assert.That(stopped.Outcome, Is.EqualTo(SynchronizationOutcome.AuthorizationRequired));
@@ -167,13 +182,13 @@ public sealed class SynchronizationWorkflowTests
 		ResetAdapter();
 		_adapter.ClearReceivedCalls();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		await _adapter.Received(1).Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.Received(1).Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
 	public async Task RejectedAcknowledgement_RestartsWithPrunedContainer()
 	{
-		_adapter.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = false });
+		_adapter.Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(new AcknowledgeResponse { IsSuccess = false });
 		SynchronizeInfo stopped = await Run();
 		Assert.That(stopped.Reason, Is.EqualTo(SynchronizationStopReason.AcknowledgementNotAccepted));
 		Assert.That(stopped.Checkpoint, Is.EqualTo(SynchronizationCheckpoint.Installed));
@@ -181,17 +196,17 @@ public sealed class SynchronizationWorkflowTests
 		ResetAdapter();
 		_adapter.ClearReceivedCalls();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		await _adapter.Received(1).Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
-		await _adapter.DidNotReceive().Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.Received(1).Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
 	public async Task CancellationAfterMasterCommit_RetainsUncertainSubmissionForRetry()
 	{
 		using CancellationTokenSource cancellation = new();
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns<Task<SynchronizeResponse>>(async call =>
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns<Task<SynchronizeResponse>>(async call =>
 		{
-			await _real.Synchronize(call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>());
+			await _real.Synchronize(OwnerKey, call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>());
 			cancellation.Cancel();
 			throw new OperationCanceledException(cancellation.Token);
 		});
@@ -213,13 +228,13 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That(await ReadPending(), Is.Null);
 		using IServiceScope scope = _provider.CreateScope();
 		Assert.That((await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().CategoryRepo.GetById(_categoryId))!.EditRevision, Is.Null);
-		await _adapter.DidNotReceive().Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
 	public async Task InvalidSnapshot_DoesNotReplaceLocalOrAcknowledge()
 	{
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(new DownloadResponse
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(new DownloadResponse
 		{
 			Revision = 1, Content = new MemoryStream([1, 2, 3])
 		});
@@ -227,7 +242,7 @@ public sealed class SynchronizationWorkflowTests
 		Assert.That((await ReadPending())!.Batches.Count, Is.EqualTo(1));
 		using IServiceScope scope = _provider.CreateScope();
 		Assert.That((await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.Zero);
-		await _adapter.DidNotReceive().Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
@@ -240,7 +255,7 @@ public sealed class SynchronizationWorkflowTests
 		{
 			Assert.That((await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().CategoryRepo.GetById(_categoryId))!.EditRevision, Is.Null);
 		}
-		await _adapter.DidNotReceive().Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 		await ExecuteLocal("DROP TRIGGER reject_accept;");
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 	}
@@ -249,7 +264,7 @@ public sealed class SynchronizationWorkflowTests
 	public async Task CancellationDuringAcknowledgement_LeavesInstalledCheckpoint()
 	{
 		using CancellationTokenSource cancellation = new();
-		_adapter.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+		_adapter.Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
 		{
 			cancellation.Cancel();
 			return Task.FromCanceled<AcknowledgeResponse>(cancellation.Token);
@@ -261,16 +276,16 @@ public sealed class SynchronizationWorkflowTests
 		ResetAdapter();
 		_adapter.ClearReceivedCalls();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		await _adapter.DidNotReceive().Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
 	public async Task CancellationAfterAcknowledgementSuccess_CompletesCleanup()
 	{
 		using CancellationTokenSource cancellation = new();
-		_adapter.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+		_adapter.Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
 		{
-			AcknowledgeResponse result = await _real.Acknowledge(call.Arg<AcknowledgeRequest>(), call.Arg<CancellationToken>());
+			AcknowledgeResponse result = await _real.Acknowledge(OwnerKey, call.Arg<AcknowledgeRequest>(), call.Arg<CancellationToken>());
 			cancellation.Cancel();
 			return result;
 		});
@@ -281,14 +296,14 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task DownloadRevisionMismatch_RejectsCandidateAndRetainsSubmittedWork()
 	{
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
 		{
-			DownloadResponse result = await _real.Download(call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
+			DownloadResponse result = await _real.Download(OwnerKey, call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
 			return result with { Revision = result.Revision + 1 };
 		});
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Run());
 		Assert.That((await ReadPending())!.Batches.Count, Is.EqualTo(1));
-		await _adapter.DidNotReceive().Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
@@ -303,13 +318,13 @@ public sealed class SynchronizationWorkflowTests
 		Assert.ThrowsAsync<ObjectDisposedException>(async () => await before.SaveChanges());
 		Assert.That((await service.Synchronize()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That((await factory.CreateLocal().SystemConfigRepo.GetAll()).Single().CurrentRevision, Is.EqualTo(1));
-		Assert.That(File.Exists(Path.Combine(_directory.FullName, StorageValues.CandidateFileName)), Is.False);
+		Assert.That(File.Exists(Path.Combine(_directory.FullName, $"candidate_{LocalKey}.db")), Is.False);
 	}
 
 	[Test]
 	public async Task InterruptedCandidateIsDiscardedBeforeNextDownload()
 	{
-		string path = Path.Combine(_directory.FullName, StorageValues.CandidateFileName);
+		string path = Path.Combine(_directory.FullName, $"candidate_{LocalKey}.db");
 		foreach (string suffix in new[] { "", "-wal", "-shm", "-journal" })
 		{
 			await File.WriteAllTextAsync(path + suffix, "interrupted download");
@@ -335,14 +350,14 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task PreflightAuthorizationFailure_DoesNotCaptureChanges()
 	{
-		_adapter.CheckAuthorization(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+		_adapter.CheckAuthorization(OwnerKey, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(AuthorizationResult.LoginRequired);
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.AuthorizationRequired));
 		Assert.That(result.Reason, Is.Null);
 		Assert.That(result.Checkpoint, Is.EqualTo(SynchronizationCheckpoint.None));
 		Assert.That(await ReadPending(), Is.Null);
-		await _adapter.DidNotReceive().Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[TestCase(SynchronizationStopReason.NetworkUnavailable)]
@@ -350,14 +365,14 @@ public sealed class SynchronizationWorkflowTests
 	[TestCase(SynchronizationStopReason.Timeout)]
 	public async Task PreflightConnectionFailure_DefersWithoutRequestingLogin(SynchronizationStopReason reason)
 	{
-		_adapter.CheckAuthorization(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+		_adapter.CheckAuthorization(OwnerKey, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<AuthorizationResult>(new MasterRequestException(reason, "Connection failed.")));
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
 		Assert.That(result.Reason, Is.EqualTo(reason));
 		Assert.That(result.Checkpoint, Is.EqualTo(SynchronizationCheckpoint.None));
 		Assert.That(await ReadPending(), Is.Null);
-		await _adapter.DidNotReceive().Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
@@ -366,13 +381,13 @@ public sealed class SynchronizationWorkflowTests
 		await Run();
 		_adapter.ClearReceivedCalls();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
-		await _adapter.DidNotReceive().Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
 	public async Task AccessDenial_PropagatesWithoutAcceptingCapture()
 	{
-		_adapter.CheckAuthorization(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+		_adapter.CheckAuthorization(OwnerKey, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<AuthorizationResult>(new UnauthorizedAccessException("Dataset denied.")));
 		Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run());
 		Assert.That(await ReadPending(), Is.Null);
@@ -380,7 +395,7 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task BusyBeforeSubmission_RetainsCapturedWorkForLaterSubmission()
 	{
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<SynchronizeResponse>(new MasterBusyException()));
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
@@ -406,7 +421,7 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task Retry_AppendsNewChangesAndKeepsOriginalBatchIdentity()
 	{
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<SynchronizeResponse>(new MasterBusyException()));
 		await Run();
 		string originalKey = (await ReadPending())!.Batches.Single().SyncKey;
@@ -422,7 +437,7 @@ public sealed class SynchronizationWorkflowTests
 		ResetAdapter();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		using IServiceScope verification = _provider.CreateScope();
-		IMasterUnitOfWork master = verification.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("00000000-0000-0000-0000-000000000004", Path.GetDirectoryName(MasterPath)!);
+		IMasterUnitOfWork master = verification.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterTestStore.MasterKey, Path.GetDirectoryName(MasterPath)!);
 		ICollection<LocalSyncBatch> receipts = await master.LocalSyncBatchRepo.GetAll();
 		Assert.That(receipts.Count, Is.EqualTo(2));
 		Assert.That(receipts.Any(receipt => receipt.SyncKey == originalKey), Is.True);
@@ -433,7 +448,7 @@ public sealed class SynchronizationWorkflowTests
 	[Test]
 	public async Task MissingReceipt_DoesNotPruneActiveContainerOrInstallCandidate()
 	{
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
 		{
 			await using SqliteConnection connection = new($"Data Source={Path.Combine(Path.GetDirectoryName(MasterPath)!, StorageValues.SnapshotFileName(1))};Pooling=False");
 			await connection.OpenAsync();
@@ -441,7 +456,7 @@ public sealed class SynchronizationWorkflowTests
 			command.CommandText = "DELETE FROM LocalSyncBatch;";
 			await command.ExecuteNonQueryAsync();
 			await connection.CloseAsync();
-			return await _real.Download(call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
+			return await _real.Download(OwnerKey, call.Arg<DownloadRequest>(), call.Arg<CancellationToken>());
 		});
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Run());
 		SyncContainer container = (await ReadPending())!;
@@ -450,7 +465,7 @@ public sealed class SynchronizationWorkflowTests
 		using IServiceScope scope = _provider.CreateScope();
 		SystemConfig local = (await scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal().SystemConfigRepo.GetAll()).Single();
 		Assert.That(local.CurrentRevision, Is.Zero);
-		await _adapter.DidNotReceive().Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
@@ -460,12 +475,12 @@ public sealed class SynchronizationWorkflowTests
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(result.Revision, Is.EqualTo(1));
-		await _adapter.Received(1).Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.Received(1).Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>());
 		using IServiceScope scope = _provider.CreateScope();
 		ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		Assert.That(await local.CategoryRepo.GetById(_categoryId), Is.Null);
 		Assert.That((await ReadPending())!.Batches, Is.Empty);
-		await _adapter.Received().Synchronize(Arg.Is<SynchronizeRequest>(request =>
+		await _adapter.Received().Synchronize(OwnerKey, Arg.Is<SynchronizeRequest>(request =>
 			request.Container.Batches.Count == 1 && request.Container.Batches[0].Deleted.Count == 1 &&
 			request.Container.Batches[0].Deleted[0].EditRevision == null), Arg.Any<CancellationToken>());
 	}
@@ -479,7 +494,7 @@ public sealed class SynchronizationWorkflowTests
 			Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		}
 		await ExecuteLocal("UPDATE Category SET DeleteRevision=0, ModificationType=0;");
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>())
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>())
 			.Returns<Task<DownloadResponse>>(_ => throw new MasterRequestException(SynchronizationStopReason.ConnectionLost, "Download failed."));
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
 		SyncContainer pending = (await ReadPending())!;
@@ -495,7 +510,7 @@ public sealed class SynchronizationWorkflowTests
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(result.Revision, Is.EqualTo(previouslySynchronized ? 2 : 1));
-		await _adapter.Received().Synchronize(Arg.Is<SynchronizeRequest>(request =>
+		await _adapter.Received().Synchronize(OwnerKey, Arg.Is<SynchronizeRequest>(request =>
 			request.Container.Batches.Count == 1 && request.Container.Batches[0].SyncKey == key), Arg.Any<CancellationToken>());
 		Assert.That((await ReadPending())!.Batches, Is.Empty);
 	}
@@ -514,7 +529,7 @@ public sealed class SynchronizationWorkflowTests
 		ILocalUnitOfWork local = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
 		Assert.That((await local.CategoryRepo.GetById(_categoryId))!.DeleteRevision, Is.Zero);
 		Assert.That(await local.TransactionRepo.GetAll(), Has.Count.EqualTo(1));
-		await _adapter.DidNotReceive().Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
+		await _adapter.DidNotReceive().Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>());
 	}
 
 	[Test]
@@ -540,7 +555,7 @@ public sealed class SynchronizationWorkflowTests
 			}
 			await local.SaveChanges();
 		}
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>())
 			.Returns(Task.FromException<SynchronizeResponse>(new MasterBusyException()));
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Deferred));
 		SyncBatch captured = (await ReadPending())!.Batches.Single();
@@ -555,7 +570,7 @@ public sealed class SynchronizationWorkflowTests
 		SynchronizeInfo result = await Run();
 		Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 		Assert.That(result.Revision, Is.EqualTo(1));
-		await _adapter.Received().Synchronize(Arg.Is<SynchronizeRequest>(request =>
+		await _adapter.Received().Synchronize(OwnerKey, Arg.Is<SynchronizeRequest>(request =>
 			request.Container.Batches.Count == 1 && request.Container.Batches[0].Deleted.Count == 4), Arg.Any<CancellationToken>());
 		using IServiceScope verification = _provider.CreateScope();
 		ILocalUnitOfWork installed = verification.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>().CreateLocal();
@@ -566,14 +581,15 @@ public sealed class SynchronizationWorkflowTests
 
 	private void ResetAdapter()
 	{
-		_adapter.CheckAuthorization(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+		_adapter.CheckAuthorization(OwnerKey, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns(call => _real.CheckAuthorization(
 				call.ArgAt<string>(0),
 				call.ArgAt<string>(1),
+				call.ArgAt<string>(2),
 				call.Arg<CancellationToken>()));
-		_adapter.Synchronize(Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Synchronize(call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>()));
-		_adapter.Download(Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Download(call.Arg<DownloadRequest>(), call.Arg<CancellationToken>()));
-		_adapter.Acknowledge(Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Acknowledge(call.Arg<AcknowledgeRequest>(), call.Arg<CancellationToken>()));
+		_adapter.Synchronize(OwnerKey, Arg.Any<SynchronizeRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Synchronize(OwnerKey, call.Arg<SynchronizeRequest>(), call.Arg<CancellationToken>()));
+		_adapter.Download(OwnerKey, Arg.Any<DownloadRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Download(OwnerKey, call.Arg<DownloadRequest>(), call.Arg<CancellationToken>()));
+		_adapter.Acknowledge(OwnerKey, Arg.Any<AcknowledgeRequest>(), Arg.Any<CancellationToken>()).Returns(call => _real.Acknowledge(OwnerKey, call.Arg<AcknowledgeRequest>(), call.Arg<CancellationToken>()));
 	}
 
 	[Test]
@@ -625,7 +641,7 @@ public sealed class SynchronizationWorkflowTests
 			Assert.That(await local.CategoryRepo.GetById(_categoryId), Is.Not.Null);
 		}
 		Assert.That((await ReadPending())!.Batches.Count, Is.EqualTo(revision == 0 ? 1 : 0));
-		Assert.That(File.Exists(Path.Combine(_directory.FullName, StorageValues.CandidateFileName)), Is.False);
+		Assert.That(File.Exists(Path.Combine(_directory.FullName, $"candidate_{LocalKey}.db")), Is.False);
 		ResetAdapter();
 		Assert.That((await Run()).Outcome, Is.EqualTo(SynchronizationOutcome.Complete));
 	}

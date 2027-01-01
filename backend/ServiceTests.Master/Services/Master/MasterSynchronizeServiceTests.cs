@@ -81,7 +81,7 @@ public sealed class MasterSynchronizeServiceTests : MasterServiceTestsBase
 		if (field == "master") { request.Container.MasterDatasetKey = ""; }
 		if (field == "local") { request.Container.LocalDatasetKey = ""; }
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Service.Synchronize(request));
-		await Locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
+		await Locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
 	}
 
 	[Test]
@@ -97,10 +97,10 @@ public sealed class MasterSynchronizeServiceTests : MasterServiceTestsBase
 	[Test]
 	public async Task SaveFailureRollsBackAndClosesMaster()
 	{
-		Unit.SaveChanges(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Save failed"));
+		Unit.SaveChanges(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask, Task.FromException(new IOException("Save failed")));
 		Assert.ThrowsAsync<IOException>(() => Service.Synchronize(Request()));
 		await Unit.Received(1).RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), CancellationToken.None);
-		await Factory.Received(1).CloseMaster("master");
+		await Factory.Received(1).CloseMaster(MasterKey);
 		await Storage.DidNotReceiveWithAnyArgs().Write(default!, default!, default, default, default);
 	}
 
@@ -108,12 +108,12 @@ public sealed class MasterSynchronizeServiceTests : MasterServiceTestsBase
 	public async Task PreCancelledDoesNotAcquireStorage()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Service.Synchronize(Request(), new CancellationToken(true)));
-		await Locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
+		await Locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
 	}
 
 	private static SynchronizeRequest Request()
 	{
-		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, MasterDatasetKey = "master", LocalDatasetKey = "local", SchemaVersion = 1 };
+		SyncContainer container = new() { FormatVersion = SyncContainer.CurrentFormatVersion, MasterDatasetKey = MasterKey, LocalDatasetKey = LocalKey, SchemaVersion = 1 };
 		container.Batches.Add(new SyncBatch { SyncKey = "batch", CreatedAt = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc), Priority = ConflictPriority.Local });
 		return new SynchronizeRequest { Container = container };
 	}

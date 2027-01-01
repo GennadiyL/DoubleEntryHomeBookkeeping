@@ -170,6 +170,21 @@ public sealed class ElementsSetFavoriteStatusServiceTests<TGroup, TElement, TSer
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.SetFavoriteStatus(_element.Id, true));
 	}
 
+	[TestCase(null)]
+	[TestCase(0L)]
+	[TestCase(9L)]
+	public async Task SetFavoriteStatus_PreservesOrderFlagAndRevision(long? revision)
+	{
+		_element.EditRevision = revision;
+		_element.ModificationType = ModificationType.Order;
+
+		await _service.SetFavoriteStatus(_element.Id, true);
+
+		Assert.That(_element.EditRevision, Is.EqualTo(revision));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(_element.Order, Is.EqualTo(1));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
 
 	private void AssertNoWrites()
 	{

@@ -243,6 +243,48 @@ public sealed class ElementsMoveToAnotherGroupServiceTests<TGroup, TElement, TSe
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.MoveToAnotherGroup(_element.Id, _destination.Id));
 	}
 
+	[Test]
+	public async Task Move_NormalizesBothCollectionsAndPreservesContentFlags()
+	{
+		TElement sourceSibling = new() { Id = Guid.NewGuid(), Order = 8, ModificationType = ModificationType.Content };
+		_group.Elements.Add(sourceSibling);
+		TElement targetSibling = new() { Id = Guid.NewGuid(), Name = "Other", Order = 9, ModificationType = ModificationType.Content };
+		TElement deleted = new() { Id = Guid.NewGuid(), Name = "Deleted", Order = 4, DeleteRevision = 0 };
+		TGroup destination = new() { Id = Guid.NewGuid(), Elements = [targetSibling, deleted] };
+		_groupRepository.GetWithContentsById(destination.Id).Returns(destination);
+
+		await _service.MoveToAnotherGroup(_element.Id, destination.Id);
+
+		Assert.That(sourceSibling.Order, Is.Zero);
+		Assert.That(targetSibling.Order, Is.Zero);
+		Assert.That(_element.Order, Is.EqualTo(1));
+		Assert.That(_element.EditRevision, Is.EqualTo(1));
+		Assert.That(_element.GroupId, Is.EqualTo(destination.Id));
+		foreach (TElement item in new[] { sourceSibling, targetSibling, _element })
+		{
+			Assert.That(item.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+			_repository.Received(1).Update(item);
+		}
+		Assert.That(deleted.Order, Is.EqualTo(4));
+		_repository.DidNotReceive().Update(deleted);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public void Move_MissingSourceGroup_DoesNotModifyDestination()
+	{
+		TElement sibling = new() { Id = Guid.NewGuid(), Name = "Other", Order = 8 };
+		TGroup destination = new() { Id = Guid.NewGuid(), Elements = [sibling] };
+		_groupRepository.GetWithContentsById(destination.Id).Returns(destination);
+		_groupRepository.GetWithContentsById(_group.Id).Returns((TGroup?)null);
+
+		Assert.ThrowsAsync<GroupNotFoundException>(async () => await _service.MoveToAnotherGroup(_element.Id, destination.Id));
+
+		Assert.That(sibling.Order, Is.EqualTo(8));
+		Assert.That(_element.GroupId, Is.EqualTo(_group.Id));
+		AssertNoWrites();
+	}
+
 	private void AssertUnchanged()
 	{
 		Assert.That(_element.GroupId, Is.EqualTo(_group.Id));

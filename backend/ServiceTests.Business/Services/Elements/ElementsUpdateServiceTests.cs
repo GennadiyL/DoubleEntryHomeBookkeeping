@@ -259,6 +259,27 @@ public sealed class ElementsUpdateServiceTests<TGroup, TElement, TService, TRepo
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.Update(_element.Id, _param));
 	}
 
+	[Test]
+	public async Task Update_TrimsNameAndPreservesDescription()
+	{
+		ElementParam input = new() { GroupId = _group.Id, Name = "  Trimmed  ", Description = "  Notes  " };
+		_element.ModificationType = ModificationType.Order;
+		await _service.Update(_element.Id, input);
+		Assert.That(_element.Name, Is.EqualTo("Trimmed"));
+		Assert.That(_element.Description, Is.EqualTo("  Notes  "));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(_element.EditRevision, Is.EqualTo(1));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Update_TrimmedCaseInsensitiveCollision_Allows()
+	{
+		_group.Elements.Add(new TElement { Id = Guid.NewGuid(), Name = "  COLLISION  ", DeleteRevision = 0 });
+		ElementParam input = new() { GroupId = _group.Id, Name = " collision " };
+		await _service.Update(_element.Id, input);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
 
 	private void AssertNoWrites()
 	{

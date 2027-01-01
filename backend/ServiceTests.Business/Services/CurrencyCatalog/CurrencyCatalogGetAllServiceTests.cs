@@ -1,34 +1,27 @@
-using Business.Impl;
 using Business.Contracts.Services;
 using Business.Contracts.Services.Currencies;
 using Business.Models.Exceptions;
-using NUnit.Framework;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NUnit.Framework;
 using Shared.Contracts;
-using Shared.Impl;
 
-namespace UnitTests.Business.Services.Currencies;
+namespace ServiceTests.Business.Services.CurrencyCatalog;
 
 /// <summary>
-/// Verifies bundled currency lookup independently of persistence.
-/// Checks unique permanent identities and common ISO currency availability.
-/// Resolves the same profiles through list and individual lookups.
-/// Checks catalog reuse across scopes and immutable results.
-/// Rejects empty and unknown identities.
-/// Detects inconsistent profiles before returning the list.
-/// Uses the deployed JSON asset and validates custom catalog content.
-/// The operation does not depend on database configuration.
+/// Verifies the bundled catalog and its shared read cache.
+/// Profiles must carry distinct codes and permanent identities.
+/// Invalid files fail before publishing an incomplete catalog.
+/// Callers cannot change the cached collection.
+/// Cancelling a waiting scope leaves the original read intact.
 /// </summary>
 [TestFixture(Category = "Local")]
-public sealed class CurrencyCatalogServiceTests
+public sealed class CurrencyCatalogGetAllServiceTests : CurrencyCatalogServiceTestsBase
 {
 	[Test]
 	public async Task Catalog_ReturnsOneProfilePerCodeAndConsistentLookups()
 	{
-		using ServiceProvider provider = CreateProvider();
-		using IServiceScope scope = provider.CreateScope();
-		ICurrencyCatalogService operation = scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
+		ICurrencyCatalogService operation = Catalog;
 		IReadOnlyList<CurrencyProfile> profiles = await operation.GetAll();
 		Assert.That(profiles, Is.Not.Empty);
 		Assert.That(profiles.Select(profile => profile.Code), Is.Unique);
@@ -41,16 +34,6 @@ public sealed class CurrencyCatalogServiceTests
 		Assert.That(usd.EnglishName, Is.Not.Empty);
 		Assert.That(usd.Symbol, Is.Not.Empty);
 		Assert.That(await operation.GetById(usd.Id), Is.EqualTo(usd));
-	}
-
-	[Test]
-	public void Lookup_RejectsInvalidIdentities()
-	{
-		using ServiceProvider provider = CreateProvider();
-		using IServiceScope scope = provider.CreateScope();
-		ICurrencyCatalogService operation = scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
-		Assert.ThrowsAsync<ArgumentException>(() => operation.GetById(Guid.Empty));
-		Assert.ThrowsAsync<CurrencyNotFoundException>(() => operation.GetById(Guid.NewGuid()));
 	}
 
 	[Test]
@@ -95,27 +78,6 @@ public sealed class CurrencyCatalogServiceTests
 		await files.Received(1).ReadAllTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
 	}
 
-	[Test]
-	public async Task GetById_CancelledReadAllowsAnotherLoad()
-	{
-		using CancellationTokenSource cancellation = new();
-		IFileService files = Substitute.For<IFileService>();
-		files.ReadAllTextAsync(Arg.Any<string>(), cancellation.Token).Returns(_ =>
-		{
-			cancellation.Cancel();
-			return Task.FromCanceled<string>(cancellation.Token);
-		});
-		files.ReadAllTextAsync(Arg.Any<string>()).Returns(
-			"""[{"id":"82997328-25ab-44db-b17e-1a136e6b30c3","code":"EUR","symbol":"€","englishName":"Euro"}]""");
-		using ServiceProvider provider = CreateProvider(files);
-		using IServiceScope scope = provider.CreateScope();
-		ICurrencyCatalogService catalog = scope.ServiceProvider.GetRequiredService<ICurrencyCatalogService>();
-		Guid id = Guid.Parse("82997328-25ab-44db-b17e-1a136e6b30c3");
-
-		Assert.CatchAsync<OperationCanceledException>(() => catalog.GetById(id, cancellation.Token));
-		Assert.That((await catalog.GetById(id)).Code, Is.EqualTo("EUR"));
-	}
-
 	[TestCase("null")]
 	[TestCase("[]")]
 	[TestCase("[null]")]
@@ -150,12 +112,15 @@ public sealed class CurrencyCatalogServiceTests
 		Assert.ThrowsAsync<InvalidCurrencyException>(() => operation.GetAll());
 	}
 
-	private static ServiceProvider CreateProvider(IFileService? files = null)
+	[Test]
+	public async Task GetAll_ReturnsOfflineDistinctProfiles()
 	{
-		ServiceCollection services = new();
-		services.AddSharedModule();
-		services.AddCurrencyCatalog();
-		if (files is not null) { services.AddSingleton(files); }
-		return services.BuildServiceProvider(true);
+		Unit.ClearReceivedCalls();
+		IReadOnlyList<CurrencyProfile> infos = await Catalog.GetAll();
+		Assert.That(infos.Select(info => info.Code), Is.Unique);
+		Assert.That(infos.Single(info => info.Code == "USD").EnglishName, Is.Not.Empty);
+		Assert.That(infos.Single(info => info.Code == "EUR").Symbol, Is.Not.Empty);
+		Assert.That(Unit.ReceivedCalls(), Is.Empty);
+		AssertNoWrites();
 	}
 }

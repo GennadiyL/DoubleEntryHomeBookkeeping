@@ -1,3 +1,4 @@
+using Exchange.Models.Databases;
 using Business.Models.Exceptions;
 using Master.Contracts.Services.Synchronizations;
 using NSubstitute;
@@ -32,13 +33,14 @@ public sealed class MasterDownloadServiceTests : MasterServiceTestsBase
 		Assert.That(content.Position, Is.Zero);
 		Assert.That(((MemoryStream)content).ToArray(), Is.EqualTo(new byte[] { 1, 2, 3, 4 }));
 		await Storage.Received(reads).Read(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<IStorageLock?>(), Arg.Any<CancellationToken>());
-		await Locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
-		await Factory.Received(1).CloseMaster("master", Arg.Any<string>());
+		await Locks.Received(1).AcquireNamed(OwnerLock, Arg.Any<CancellationToken>());
+		await Lease.Received(1).DisposeAsync();
+		await Factory.Received(1).CloseMaster(MasterKey, Arg.Any<string>());
 	}
 
-	[TestCase("", "local", 0)]
-	[TestCase("master", "", 0)]
-	[TestCase("master", "local", -1)]
+	[TestCase("", LocalKey, 0)]
+	[TestCase(MasterKey, "", 0)]
+	[TestCase(MasterKey, LocalKey, -1)]
 	public async Task InvalidRequestDoesNotReadStorage(string master, string local, long minimum)
 	{
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Service.Download(new DownloadRequest { MasterDatasetKey = master, LocalDatasetKey = local, MinimumRevision = minimum }));
@@ -46,14 +48,12 @@ public sealed class MasterDownloadServiceTests : MasterServiceTestsBase
 	}
 
 	[TestCase("revision")]
-	[TestCase("registration")]
 	[TestCase("identity")]
 	public async Task InvalidMetadataRejectsDownloadAndClosesDatabase(string invalid)
 	{
-		if (invalid == "registration") { Unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).Returns((Business.Models.Entities.Synchronizations.LocalRegistration?)null); }
 		if (invalid == "identity") { Config.MasterDatasetKey = "another"; }
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Service.Download(Request(invalid == "revision" ? 1 : 0)));
-		await Factory.Received(1).CloseMaster("master", Arg.Any<string>());
+		await Factory.Received(1).CloseMaster(MasterKey, Arg.Any<string>());
 	}
 
 	[Test]
@@ -62,7 +62,7 @@ public sealed class MasterDownloadServiceTests : MasterServiceTestsBase
 		Config.CurrentRevision = 7;
 		Storage.Read(Arg.Is<string>(name => name.EndsWith("7.db", StringComparison.Ordinal)), Arg.Any<Stream>(), Arg.Any<IStorageLock?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Unavailable"));
 		Assert.ThrowsAsync<IOException>(() => Service.Download(Request(0)));
-		await Factory.Received(1).CloseMaster("master", Arg.Any<string>());
+		await Factory.Received(1).CloseMaster(MasterKey, Arg.Any<string>());
 	}
 
 	[Test]
@@ -72,5 +72,15 @@ public sealed class MasterDownloadServiceTests : MasterServiceTestsBase
 		await Storage.DidNotReceiveWithAnyArgs().Read(default!, default!, default, default);
 	}
 
-	private static DownloadRequest Request(long minimum) => new() { MasterDatasetKey = "master", LocalDatasetKey = "local", MinimumRevision = minimum };
+	[Test]
+	public void MissingRegistrationReportsRemoval()
+	{
+		Unit.LocalRegistrationRepo.GetByLocalDatasetKey(LocalKey, Arg.Any<CancellationToken>())
+			.Returns((Business.Models.Entities.Synchronizations.LocalRegistration?)null);
+		Unit.LocalRegistrationRepo.GetAll(Arg.Any<CancellationToken>()).Returns(Array.Empty<Business.Models.Entities.Synchronizations.LocalRegistration>());
+		MasterOperationException? error = Assert.ThrowsAsync<MasterOperationException>(() => Service.Download(Request(0)));
+		Assert.That(error!.Failure, Is.EqualTo(MasterFailure.RegistrationRemoved));
+	}
+
+	private static DownloadRequest Request(long minimum) => new() { MasterDatasetKey = MasterKey, LocalDatasetKey = LocalKey, MinimumRevision = minimum };
 }

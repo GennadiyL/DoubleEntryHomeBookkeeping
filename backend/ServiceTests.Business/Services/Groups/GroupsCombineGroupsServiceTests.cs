@@ -4,6 +4,7 @@ using Business.Contracts.Services;
 using Business.Contracts.Utils.Merging;
 using Business.Impl;
 using Business.Models.Entities;
+using Business.Models.Entities.Reporting;
 using Business.Models.Entities.Base;
 using Business.Models.Exceptions;
 using DataAccess.Contracts;
@@ -25,6 +26,7 @@ namespace ServiceTests.Business.Services.Groups;
 [TestFixture(typeof(CorrespondentGroup), typeof(Correspondent), typeof(ICorrespondentGroupService), typeof(ICorrespondentGroupRepository), Category = "Local")]
 [TestFixture(typeof(ProjectGroup), typeof(Project), typeof(IProjectGroupService), typeof(IProjectGroupRepository), Category = "Local")]
 [TestFixture(typeof(TemplateGroup), typeof(Template), typeof(ITemplateGroupService), typeof(ITemplateGroupRepository), Category = "Local")]
+[TestFixture(typeof(ReportGroup), typeof(Report), typeof(IReportGroupService), typeof(IReportGroupRepository), Category = "Local")]
 public sealed class GroupsCombineGroupsServiceTests<TGroup, TElement, TService, TRepository>
 	where TGroup : GroupEntity<TGroup, TElement>, new()
 	where TElement : ElementEntity<TGroup, TElement>, new()
@@ -77,6 +79,12 @@ public sealed class GroupsCombineGroupsServiceTests<TGroup, TElement, TService, 
 				ITemplateRepository templateRepository = Substitute.For<ITemplateRepository>();
 				_unitOfWork.TemplateRepo.Returns(templateRepository);
 				_elementRepository = (IRepository<TElement>)templateRepository;
+				break;
+			case IReportGroupRepository repository:
+				_unitOfWork.ReportGroupRepo.Returns(repository);
+				IReportRepository reportRepository = Substitute.For<IReportRepository>();
+				_unitOfWork.ReportRepo.Returns(reportRepository);
+				_elementRepository = (IRepository<TElement>)reportRepository;
 				break;
 		}
 
@@ -453,6 +461,7 @@ public sealed class GroupsCombineGroupsServiceTests<TGroup, TElement, TService, 
 			CorrespondentGroup => RootsIds.CorrespondentGroupId,
 			ProjectGroup => RootsIds.ProjectGroupId,
 			TemplateGroup => RootsIds.TemplateGroupId,
+			ReportGroup => RootsIds.ReportGroupId,
 			_ => throw new InvalidOperationException()
 		};
 		_repository.GetWithContentsById(_group.Id).Returns(_group);

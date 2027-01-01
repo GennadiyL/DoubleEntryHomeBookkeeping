@@ -3,10 +3,6 @@ using Exchange.Models.Synchronizations;
 using Master.Impl.Operations.MasterRegistry;
 using NSubstitute.Extensions;
 using Administration.DataAccess.Contracts;
-using Administration.DataAccess.EntityFramework;
-using Business.Contracts.Services;
-using Business.Contracts.Services.Currencies;
-using Business.Impl;
 using Business.Models.Constants;
 using Business.Models.Entities;
 using Business.Models.Entities.Administration;
@@ -15,29 +11,21 @@ using Business.Models.Enums;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.EntityFramework.Contracts;
-using DataAccess.EntityFramework.SqLite;
 using Exchange.Models.Databases;
 using Master.Contracts.Services;
-using Master.Contracts.Services.Security;
-using Master.Impl;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.Core;
 using NUnit.Framework;
 using Shared.Contracts;
 using Shared.Contracts.Storage;
-using Shared.Impl;
 using Synchronization.Contracts.Adapters.Databases;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services.Databases;
 using Synchronization.Contracts.Services.Synchronizations;
-using Synchronization.Impl;
-using Synchronization.Impl.Adapters;
 using ISync = Synchronization.Contracts.Services.ISynchronizationService;
 using MasterRequests = Master.Contracts.Services.Synchronizations;
 using MasterEntity = Business.Models.Entities.Administration.Master;
@@ -46,108 +34,8 @@ namespace UnitTests.EntityFramework.SqLite.Synchronization;
 
 /// <summary>Exercises the real registry, SQLite files and domain services without a cloud host.</summary>
 [TestFixture(Category = "Local")]
-public sealed class DatabasesTests
+public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 {
-	private DirectoryInfo _root = null!;
-	private string _owner = null!;
-	private DateTime _now;
-	private ServiceProvider _server = null!;
-	private IMasterAdapter _remote = null!;
-	private string Server => Path.Combine(_root.FullName, "server");
-
-	private ServiceCollection Modules(string client)
-	{
-		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-		{
-			[StorageValues.LocalDirectoryConfigurationKey] = Path.Combine(_root.FullName, client, "Databases"),
-			["fileStorage:Root"] = Server
-		}).Build();
-		ServiceCollection services = new();
-		services.AddSingleton(config);
-		services.AddSharedModule();
-		IDateTimeService clock = Substitute.For<IDateTimeService>();
-		clock.UtcNow.Returns(_ => _now);
-		services.AddSingleton(clock);
-		services.AddEntityFrameworkSqLiteModule();
-		return services;
-	}
-
-	private ServiceProvider Client(string name) => Client(name, null);
-
-	private ServiceProvider Client(string name, ICreateBackupCommand? backup)
-	{
-		ServiceCollection services = Modules(name);
-		services.AddSingleton(_remote);
-		if (backup is not null)
-		{
-			services.AddSingleton(backup);
-		}
-		services.AddCurrencyCatalog();
-		services.AddDatabaseSynchronization();
-		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-	}
-
-	[SetUp]
-	public async Task Initialize()
-	{
-		_root = Directory.CreateTempSubdirectory("databases-");
-		Directory.CreateDirectory(Server);
-		_now = DateTime.UtcNow;
-		_owner = Guid.NewGuid().ToString();
-		_server = ServerProvider(null, null);
-		await using AsyncServiceScope scope = _server.CreateAsyncScope();
-		IAdministrationUnitOfWork unit = scope.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
-		await ((IEntityFrameworkUnitOfWork)unit).Database.EnsureCreatedAsync();
-		_remote = Substitute.ForTypeForwardingTo<IMasterAdapter, LocalMasterAdapter>(_server.GetRequiredService<IServiceScopeFactory>());
-	}
-
-	private ServiceProvider ServerProvider(IStorageLockFactory? locks, IInterceptor? interceptor)
-	{
-		ServiceCollection services = Modules("host");
-		if (locks is not null)
-		{
-			services.AddSingleton(locks);
-		}
-		IMasterOwnerContext caller = Substitute.For<IMasterOwnerContext>();
-		caller.Authenticate(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>() == _owner);
-		caller.GetOwnerKey().Returns(_ => _owner);
-		services.AddSingleton(caller);
-		services.AddMasterModule();
-		services.AddMasterAdministration();
-		services.AddLocalDatabaseMasterAdapter();
-		services.AddAdministrationEntityFrameworkModule(options =>
-		{
-			options.UseSqlite($"Data Source={Path.Combine(_root.FullName, "registry.db")};Pooling=False");
-			if (interceptor is not null)
-			{
-				options.AddInterceptors(interceptor);
-			}
-		});
-		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-	}
-
-	private async Task<T> Admin<T>(Func<IMasterAdministrationService, Task<T>> run)
-	{
-		await using AsyncServiceScope scope = _server.CreateAsyncScope();
-		return await run(scope.ServiceProvider.GetRequiredService<IMasterAdministrationService>());
-	}
-
-	[TearDown]
-	public async Task Cleanup()
-	{
-		await _server.DisposeAsync();
-		_root.Delete(true);
-	}
-
-	private static async Task<string> Create(IServiceProvider services, string name)
-	{
-		IReadOnlyList<CurrencyProfile> currencies = await services.GetRequiredService<ICurrencyCatalogService>().GetAll();
-		return await services.GetRequiredService<ILocalSetupService>().CreateLocal(new CreateLocalParam
-		{
-			DisplayName = name, BaseCurrencyId = currencies.Single(c => c.Code == "EUR").Id
-		});
-	}
-
 	[Test]
 	public async Task SelectionSurvivesRestartAndFailedSwitch()
 	{

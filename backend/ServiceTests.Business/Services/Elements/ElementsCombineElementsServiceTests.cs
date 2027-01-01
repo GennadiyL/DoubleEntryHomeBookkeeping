@@ -311,6 +311,42 @@ public sealed class ElementsCombineElementsServiceTests<TGroup, TElement, TServi
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.CombineElements(_destination.Id, _element.Id));
 	}
 
+	[TestCase(false)]
+	[TestCase(true)]
+	public async Task Combine_EqualIds_ReturnsWithoutLookups(bool empty)
+	{
+		Guid id = empty ? Guid.Empty : _element.Id;
+
+		await _service.CombineElements(id, id);
+
+		Assert.That(_repository.ReceivedCalls(), Is.Empty);
+		Assert.That(_groupRepository.ReceivedCalls(), Is.Empty);
+		Assert.That(_accountRepository.ReceivedCalls(), Is.Empty);
+		AssertNoWrites();
+	}
+
+	[Test]
+	public async Task Combine_SameGroup_NormalizesDestinationAndTracksSourceDeletion()
+	{
+		TElement destination = new() { Id = Guid.NewGuid(), Name = "Destination", GroupId = _group.Id,
+			Order = 8, EditRevision = 7, ModificationType = ModificationType.Content };
+		_group.Elements.Add(destination);
+		_repository.GetById(destination.Id).Returns(destination);
+		_element.EditRevision = null;
+		_element.ModificationType = ModificationType.Order;
+
+		await _service.CombineElements(destination.Id, _element.Id);
+
+		Assert.That(_element.EditRevision, Is.Null);
+		Assert.That(_element.DeleteRevision, Is.Zero);
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Order));
+		Assert.That(destination.Order, Is.Zero);
+		Assert.That(destination.EditRevision, Is.EqualTo(7));
+		Assert.That(destination.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		_repository.Received(1).Update(destination);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
 	private Account AddAccount(bool deleted)
 	{
 		AccountGroup group = new() { Id = Guid.NewGuid() };

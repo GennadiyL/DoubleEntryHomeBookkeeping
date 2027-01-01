@@ -1,3 +1,4 @@
+using static UnitTests.Master.MasterAccessSetup;
 using Shared.Contracts;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
@@ -52,26 +53,27 @@ public sealed class MasterAcknowledgeAccessTests
 	{
 		_events.Clear();
 		_unit = Substitute.For<IMasterUnitOfWork>();
-		_unit.MasterDatasetKey.Returns("master");
+		_unit.MasterDatasetKey.Returns(MasterKey);
 		_factory = Substitute.For<IUnitOfWorkFactory>();
-		_factory.CreateMaster("master").Returns(_unit);
+		_factory.CreateMaster(MasterKey).Returns(_unit);
 		_snapshot = Substitute.For<ICreateSnapshotCommand>();
 		_storage = Substitute.For<IMasterStorageOperation>();
 		_locks = Substitute.For<IStorageLockFactory>();
 		_access = Substitute.For<IStorageLock>();
 		_lost = new CancellationTokenSource();
 		_access.CancellationToken.Returns(_lost.Token);
-		_locks.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).Returns(_access);
-		_storage.DownloadMaster("master", Arg.Any<string>(), _access, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_locks.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_access);
+		_storage.DownloadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 		_unit.BeginTransaction(Arg.Any<CancellationToken>()).Returns(Substitute.For<IUnitOfWorkTransaction>());
 		_unit.SystemConfigRepo.GetAll(Arg.Any<CancellationToken>())
-			.Returns(new[] { new SystemConfig { MasterDatasetKey = "master", CurrentRevision = 7 } });
-		_local = new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local" };
-		_unit.LocalRegistrationRepo.GetByLocalDatasetKey("local", Arg.Any<CancellationToken>()).Returns(_local);
+			.Returns(new[] { new SystemConfig { OwnerKey = OwnerKey, MasterDatasetKey = MasterKey, CurrentRevision = 7 } });
+		_local = new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = LocalKey };
+		_unit.LocalRegistrationRepo.GetByLocalDatasetKey(LocalKey, Arg.Any<CancellationToken>()).Returns(_local);
 		RecordCleanup();
 		ServiceCollection services = new();
 		services.AddSharedModule();
 		services.AddMasterModule();
+		services.AddOwnerRegistry();
 		services.AddSingleton(Substitute.For<ICleanDataFilesCommand>());
 		services.AddSingleton(_factory);
 		services.AddSingleton(_snapshot);
@@ -89,10 +91,15 @@ public sealed class MasterAcknowledgeAccessTests
 	}
 
 	[Test]
-	public async Task BusyMasterDoesNotOpenStorage()
+	public async Task CancelledWaitDoesNotOpenTheMaster()
 	{
-		_locks.TryAcquire(MasterStorageNames.MasterRelativePath("master"), Arg.Any<CancellationToken>()).Returns((IStorageLock?)null);
-		Assert.ThrowsAsync<MasterBusyException>(() => Acknowledge());
+		using CancellationTokenSource caller = new();
+		TaskCompletionSource<IStorageLock> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		_locks.AcquireNamed(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
+		Task pending = Acknowledge(caller.Token);
+		Assert.That(pending.IsCompleted, Is.False);
+		caller.Cancel();
+		Assert.CatchAsync<OperationCanceledException>(() => pending);
 		await _storage.DidNotReceiveWithAnyArgs().DownloadMaster(default!, default!, default!, default);
 		await _unit.DidNotReceiveWithAnyArgs().BeginTransaction(default);
 	}
@@ -101,7 +108,7 @@ public sealed class MasterAcknowledgeAccessTests
 	public async Task PreCancelledRequestDoesNotAcquireAccess()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Acknowledge(new CancellationToken(true)));
-		await _locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
+		await _locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
 	}
 
 	[TestCase(false)]
@@ -143,7 +150,7 @@ public sealed class MasterAcknowledgeAccessTests
 		}
 		else
 		{
-			_storage.UploadMaster("master", Arg.Any<string>(), Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+			_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		}
 		Assert.That(Assert.ThrowsAsync<IOException>(() => Acknowledge()), Is.SameAs(failure));
 		await _unit.Received(1).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
@@ -151,11 +158,20 @@ public sealed class MasterAcknowledgeAccessTests
 		Assert.That(_events.TakeLast(3), Is.EqualTo(CleanupEvents));
 	}
 
-	[TestCase(5)]
-	[TestCase(7)]
-	public async Task OlderAndRepeatedReceiptsDoNotSaveOrPublish(long recordedRevision)
+	[Test]
+	public async Task RepeatedReceiptRefreshesActivityAndPublishes()
 	{
-		_local.SyncRevision = recordedRevision;
+		_local.SyncRevision = 5;
+		_local.SyncDateTime = DateTime.UnixEpoch;
+		Assert.That((await Acknowledge()).IsSuccess, Is.True);
+		Assert.That(_local.SyncDateTime, Is.GreaterThan(DateTime.UnixEpoch));
+		Assert.That(_events, Is.EqualTo(SuccessEvents));
+	}
+
+	[Test]
+	public async Task OlderReceiptDoesNotSaveOrPublish()
+	{
+		_local.SyncRevision = 7;
 		_local.SyncDateTime = new DateTime(2026, 10, 25, 12, 0, 0, DateTimeKind.Utc);
 		Assert.That((await Acknowledge()).IsSuccess, Is.True);
 		await _unit.DidNotReceiveWithAnyArgs().SaveChanges(default);
@@ -173,8 +189,8 @@ public sealed class MasterAcknowledgeAccessTests
 	[Test]
 	public async Task DatabaseOpenFailureStillCleansUp()
 	{
-		_factory.CreateMaster("master").Returns(_ => throw new IOException("Open failed."));
-		_factory.CloseMaster("master").Returns(Task.CompletedTask);
+		_factory.CreateMaster(MasterKey).Returns(_ => throw new IOException("Open failed."));
+		_factory.CloseMaster(MasterKey).Returns(Task.CompletedTask);
 		_events.Clear();
 		Assert.ThrowsAsync<IOException>(() => Acknowledge());
 		await _unit.DidNotReceiveWithAnyArgs().BeginTransaction(default);
@@ -185,12 +201,12 @@ public sealed class MasterAcknowledgeAccessTests
 	private void RecordCleanup()
 	{
 		bool opened = false;
-		_factory.CreateMaster("master").Returns(_ => { opened = true; return _unit; });
+		_factory.CreateMaster(MasterKey).Returns(_ => { opened = true; return _unit; });
 		_unit.CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record("commit"));
 		_unit.RollbackTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>()).Returns(_ => Record("rollback"));
 		_snapshot.CreateSnapshot(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Record("snapshot"));
-		_storage.UploadMaster("master", Arg.Any<string>(), Arg.Any<IStorageLock>(), Arg.Any<CancellationToken>()).Returns(_ => Record("publish"));
-		_factory.CloseMaster("master").Returns(_ => opened ? Record("database-close") : Task.CompletedTask);
+		_storage.UploadMaster(MasterKey, Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(_ => Record("publish"));
+		_factory.CloseMaster(MasterKey).Returns(_ => opened ? Record("database-close") : Task.CompletedTask);
 		_storage.When(storage => storage.Close(Arg.Any<string>())).Do(_ => _events.Add("storage-dispose"));
 		_access.DisposeAsync().Returns(_ => new ValueTask(Record("release")));
 	}
@@ -205,6 +221,6 @@ public sealed class MasterAcknowledgeAccessTests
 	{
 		using IServiceScope scope = _provider.CreateScope();
 		return await scope.ServiceProvider.GetRequiredService<IMasterService>().Acknowledge(
-			new AcknowledgeRequest { MasterDatasetKey = "master", LocalDatasetKey = "local", InstalledRevision = 5 }, cancellationToken);
+			new AcknowledgeRequest { MasterDatasetKey = MasterKey, LocalDatasetKey = LocalKey, InstalledRevision = 5 }, cancellationToken);
 	}
 }

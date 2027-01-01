@@ -1,3 +1,4 @@
+using Exchange.Models.Databases;
 using DataAccess.Contracts;
 using Master.Impl.Operations.MasterStorage;
 using Business.Models.Constants;
@@ -15,7 +16,7 @@ namespace UnitTests.EntityFramework.SqLite.Master;
 /// Exercises memory-backed downloads from published Master snapshots.
 /// Uses real SQLite metadata and the production Local storage processor.
 /// Download reads the current published revision rather than choosing orphan snapshots.
-/// Parallel requests have isolated directories and do not acquire the Master write lock.
+/// Requests for the same Owner wait for release and return independently owned streams.
 /// Returned streams outlive their dependency scopes and temporary files.
 /// Validation failures and interrupted transfers must remove working directories.
 /// Missing published snapshots fail rather than silently substituting different data.
@@ -55,11 +56,19 @@ public sealed class MasterDownloadTests
 	}
 
 	[Test]
-	public async Task ParallelDownloadsRemainIndependentWhileMasterIsLocked()
+	public async Task DownloadsWaitForOwnerReleaseAndReturnIndependentStreams()
 	{
 		using ServiceProvider provider = _store.CreateProvider();
-		await using IStorageLock access = (await provider.GetRequiredService<IStorageLockFactory>().TryAcquire(MasterStorageNames.MasterRelativePath("master")))!;
-		DownloadResponse[] results = await Task.WhenAll(Download(provider, Request()), Download(provider, Request()));
+		Task<DownloadResponse> one;
+		Task<DownloadResponse> two;
+		await using (await provider.GetRequiredService<IStorageLockFactory>().AcquireNamed(MasterTestStore.OwnerLock))
+		{
+			one = Download(provider, Request());
+			two = Download(provider, Request());
+			Assert.That(one.IsCompleted, Is.False);
+			Assert.That(two.IsCompleted, Is.False);
+		}
+		DownloadResponse[] results = await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10));
 		using Stream first = results[0].Content;
 		using Stream second = results[1].Content;
 		Assert.That(first, Is.Not.SameAs(second));
@@ -89,15 +98,28 @@ public sealed class MasterDownloadTests
 	}
 
 	[TestCase("", "local", 0)]
-	[TestCase("master", "", 0)]
-	[TestCase("master", "local", -1)]
-	[TestCase("master", "unknown", 0)]
-	[TestCase("master", "local", 8)]
+	[TestCase(MasterTestStore.MasterKey, "", 0)]
+	[TestCase(MasterTestStore.MasterKey, "local", -1)]
+	[TestCase(MasterTestStore.MasterKey, "unknown", 0)]
+	[TestCase(MasterTestStore.MasterKey, "local", 8)]
 	public void InvalidDownloadIsRejected(string masterKey, string localKey, long minimum)
 	{
 		using ServiceProvider provider = _store.CreateProvider();
-		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Download(provider,
-			new DownloadRequest { MasterDatasetKey = masterKey, LocalDatasetKey = localKey, MinimumRevision = minimum }));
+		DownloadRequest request = new()
+		{
+			MasterDatasetKey = masterKey,
+			LocalDatasetKey = localKey,
+			MinimumRevision = minimum
+		};
+		if (masterKey == "wrong" || localKey == "unknown")
+		{
+			MasterOperationException? error = Assert.ThrowsAsync<MasterOperationException>(() => Download(provider, request));
+			Assert.That(error!.Failure, Is.EqualTo(localKey == "unknown" ? MasterFailure.RegistrationRemoved : MasterFailure.MasterUnavailable));
+		}
+		else
+		{
+			Assert.ThrowsAsync<InvalidSyncBatchException>(() => Download(provider, request));
+		}
 		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.Empty);
 	}
 
@@ -163,20 +185,20 @@ public sealed class MasterDownloadTests
 		using ServiceProvider provider = _store.CreateProvider();
 		using IServiceScope scope = provider.CreateScope();
 		IUnitOfWorkFactory factory = scope.ServiceProvider.GetRequiredService<IUnitOfWorkFactory>();
-		string directory = Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName("master"));
+		string directory = Path.Combine(_store.TempRoot, StorageValues.MasterDirectoryName(MasterTestStore.MasterKey));
 		Directory.CreateDirectory(directory);
 		string path = Path.Combine(directory, StorageValues.MasterFileName);
 		File.Copy(_store.DatabasePath, path);
-		IMasterUnitOfWork working = factory.CreateMaster("master");
+		IMasterUnitOfWork working = factory.CreateMaster(MasterTestStore.MasterKey);
 		IMasterService service = scope.ServiceProvider.GetRequiredService<IMasterService>();
 		using Stream first = (await service.Download(Request())).Content;
 		using Stream second = (await service.Download(Request())).Content;
-		Assert.That(factory.CreateMaster("master"), Is.SameAs(working));
+		Assert.That(factory.CreateMaster(MasterTestStore.MasterKey), Is.SameAs(working));
 		Assert.That(await working.GetSchemaVersion(), Is.EqualTo(StorageValues.SchemaVersion));
 		Assert.That(Directory.GetDirectories(_store.TempRoot), Is.EquivalentTo(new[] { directory }));
 	}
 
-	private static DownloadRequest Request() => new() { MasterDatasetKey = "master", LocalDatasetKey = "local" };
+	private static DownloadRequest Request() => new() { MasterDatasetKey = MasterTestStore.MasterKey, LocalDatasetKey = "local" };
 
 	private static async Task<DownloadResponse> Download(ServiceProvider provider, DownloadRequest request)
 	{

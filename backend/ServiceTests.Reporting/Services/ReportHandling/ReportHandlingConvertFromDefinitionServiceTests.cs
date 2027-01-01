@@ -8,6 +8,7 @@ using NUnit.Framework;
 using Reporting.Contracts.Exceptions;
 using Reporting.Contracts.Services;
 using Reporting.Contracts.Services.Definition;
+using Reporting.Contracts.Validation;
 using Reporting.Impl;
 using Shared.Impl;
 
@@ -236,5 +237,29 @@ public sealed class ReportHandlingConvertFromDefinitionServiceTests
 		string first = await _service.ConvertFromDefinition(_definition, true);
 		string second = await _service.ConvertFromDefinition(Read(first), true);
 		Assert.That(second, Is.EqualTo(first));
+	}
+
+	[Test]
+	public async Task Conversion_UsesSubstitutedValidator()
+	{
+		IReportDefinitionValidator validator = Substitute.For<IReportDefinitionValidator>();
+		InvalidReportDefinitionException failure = new("Substituted validation failure.");
+		validator.When(item => item.Validate(Arg.Any<ReportDefinitionInfo>())).Do(_ => throw failure);
+		ServiceCollection services = new();
+		services.AddSharedModule();
+		services.AddReportingModule();
+		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
+		factory.CreateLocal().Returns(_unit);
+		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
+		services.AddScoped<IReportDefinitionValidator>(_ => validator);
+		await using ServiceProvider provider = services.BuildServiceProvider(true);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IReportHandlingService service = scope.ServiceProvider.GetRequiredService<IReportHandlingService>();
+		_unit.ClearReceivedCalls();
+		InvalidReportDefinitionException? actual = Assert.ThrowsAsync<InvalidReportDefinitionException>(
+			() => service.ConvertFromDefinition(_definition, true));
+		validator.Received(1).Validate(_definition);
+		Assert.That(actual, Is.SameAs(failure));
+		Assert.That(_unit.ReceivedCalls(), Is.Empty);
 	}
 }

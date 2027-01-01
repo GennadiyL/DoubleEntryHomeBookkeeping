@@ -243,6 +243,39 @@ public sealed class ElementsAddServiceTests<TGroup, TElement, TService, TReposit
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.Add(_param));
 	}
 
+	[Test]
+	public async Task Add_TrimsNameAndPreservesDescription()
+	{
+		ElementParam input = new() { GroupId = _group.Id, Name = "  Trimmed  ", Description = "  Notes  " };
+		await _service.Add(input);
+		_repository.Received(1).Add(Arg.Is<TElement>(item => item.Name == "Trimmed" &&
+			item.Description == "  Notes  " && item.EditRevision == null &&
+			item.DeleteRevision == null && item.ModificationType == ModificationType.None));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Add_TrimmedCaseInsensitiveCollision_Allows()
+	{
+		_group.Elements.Add(new TElement { Id = Guid.NewGuid(), Name = "  COLLISION  ", DeleteRevision = 0 });
+		ElementParam input = new() { GroupId = _group.Id, Name = " collision " };
+		await _service.Add(input);
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Add_ForwardsCancellationToLookupAndCommit()
+	{
+		using CancellationTokenSource cancellation = new();
+		CancellationToken token = cancellation.Token;
+		_groupRepository.GetWithContentsById(_group.Id, token).Returns(_group);
+
+		await _service.Add(new ElementParam { GroupId = _group.Id, Name = "New" }, token);
+
+		await _groupRepository.Received(1).GetWithContentsById(_group.Id, token);
+		await _unitOfWork.Received(1).SaveChanges(token);
+	}
+
 	private void AssertNoWrites()
 	{
 		_repository.DidNotReceive().Add(Arg.Any<TElement>());

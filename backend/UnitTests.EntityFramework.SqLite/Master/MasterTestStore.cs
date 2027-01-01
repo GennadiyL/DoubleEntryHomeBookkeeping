@@ -1,3 +1,9 @@
+using Administration.DataAccess.Contracts;
+using Business.Models.Entities.Administration;
+using Business.Models.Enums;
+using Master.Contracts.Services.Security;
+using Shared.Contracts;
+using MasterEntity = Business.Models.Entities.Administration.Master;
 using Business.Models.Constants;
 using Business.Models.Entities.Config;
 using NSubstitute;
@@ -26,10 +32,22 @@ namespace UnitTests.EntityFramework.SqLite.Master;
 /// </summary>
 internal sealed class MasterTestStore : IDisposable
 {
+	internal const string MasterKey = "00000000-0000-0000-0000-000000000004";
+	internal const string OwnerKey = "51111111-1111-4111-8111-111111111111";
+	internal const string OwnerLock = $"locks/{OwnerKey}.lock";
+	internal static readonly DateTime Now = new(
+		2026,
+		10,
+		22,
+		12,
+		0,
+		0,
+		DateTimeKind.Utc);
+
 	public string Root { get; } = Directory.CreateTempSubdirectory("dehb-master-tests-").FullName;
 	public string StorageRoot => Path.Combine(Root, "storage");
 	public string TempRoot => Path.Combine(Root, "temp");
-	public string DatasetDirectory => Path.Combine(StorageRoot, StorageValues.MasterDirectoryName("master"));
+	public string DatasetDirectory => Path.Combine(StorageRoot, StorageValues.MasterDirectoryName(MasterKey));
 	public string DatabasePath => Path.Combine(DatasetDirectory, StorageValues.MasterFileName);
 
 	public async Task Initialize(long revision = 0)
@@ -50,10 +68,11 @@ internal sealed class MasterTestStore : IDisposable
 		using IServiceScope scope = provider.CreateScope();
 		IMasterUnitOfWork unit = OpenMaster(scope.ServiceProvider);
 		SystemConfig config = (await unit.SystemConfigRepo.GetAll()).Single();
-		config.MasterDatasetKey = "master";
+		config.OwnerKey = OwnerKey;
+		config.MasterDatasetKey = MasterKey;
 		config.CurrentRevision = revision;
 		unit.SystemConfigRepo.Update(config);
-		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local" });
+		unit.LocalRegistrationRepo.Add(new LocalRegistration { Id = Guid.NewGuid(), LocalDatasetKey = "local", Registered = Now });
 		await unit.SaveChanges();
 	}
 
@@ -72,12 +91,40 @@ internal sealed class MasterTestStore : IDisposable
 		services.AddSingleton(directories);
 		services.AddEntityFrameworkSqLiteModule();
 		services.AddMasterModule();
+		AddActivePublication(services);
+		IDateTimeService clock = Substitute.For<IDateTimeService>();
+		clock.UtcNow.Returns(Now);
+		services.AddSingleton(clock);
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 	}
 
+	internal static void AddActivePublication(IServiceCollection services)
+	{
+		IMasterOwnerContext caller = Substitute.For<IMasterOwnerContext>();
+		caller.GetOwnerKey().Returns(OwnerKey);
+		caller.Authenticate(OwnerKey, Arg.Any<CancellationToken>()).Returns(true);
+		Owner owner = new() { Id = Guid.NewGuid(), OwnerKey = OwnerKey };
+		MasterEntity master = new()
+		{
+			Id = Guid.Parse(MasterKey),
+			OwnerId = owner.Id,
+			OriginatorKey = "00000000-0000-0000-0000-000000000006",
+			State = MasterState.Active
+		};
+		IAdministrationUnitOfWork admin = Substitute.For<IAdministrationUnitOfWork>();
+		admin.OwnerRepo.GetByOwnerKey(OwnerKey, Arg.Any<CancellationToken>()).Returns(owner);
+		admin.MasterRepo.GetById(
+			owner.Id,
+			master.Id,
+			Arg.Any<CancellationToken>()).Returns(master);
+		services.AddSingleton(caller);
+		services.AddSingleton(admin);
+		services.AddMasterAdministration();
+	}
+
 	public IMasterUnitOfWork OpenMaster(IServiceProvider provider) =>
-		provider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster("master", DatasetDirectory);
+		provider.GetRequiredService<IUnitOfWorkFactory>().CreateMaster(MasterKey, DatasetDirectory);
 
 	public async Task Execute(string sql)
 	{

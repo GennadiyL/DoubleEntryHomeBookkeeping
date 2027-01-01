@@ -1,3 +1,4 @@
+using Business.Models.Constants;
 using Business.Models.Enums;
 using Business.Contracts.Services;
 using Business.Contracts.Utils.Merging;
@@ -402,6 +403,48 @@ public sealed class AccountsUpdateServiceTests
 		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.Update(_element.Id, _param));
 		Assert.That(_element.CurrencyId, Is.EqualTo(_currency.Id));
 		AssertNoWrites();
+	}
+
+	[TestCase(null)]
+	[TestCase(0L)]
+	[TestCase(8L)]
+	public void Update_CurrencyIsImmutableRegardlessOfRevision(long? revision)
+	{
+		_element.EditRevision = revision;
+		_param.CurrencyId = Guid.NewGuid();
+
+		Assert.ThrowsAsync<InvalidElementException>(async () => await _service.Update(_element.Id, _param));
+
+		Assert.That(_element.CurrencyId, Is.EqualTo(_currency.Id));
+		Assert.That(_element.Name, Is.EqualTo("Existing"));
+		AssertNoWrites();
+	}
+
+	[Test]
+	public async Task Update_TrimsName_PreservesOrderAndRevision()
+	{
+		_element.EditRevision = 5;
+		_param.Name = "  New name  ";
+		_element.ModificationType = ModificationType.Order;
+
+		await _service.Update(_element.Id, _param);
+
+		Assert.That(_element.Name, Is.EqualTo("New name"));
+		Assert.That(_element.EditRevision, Is.EqualTo(5));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Update_BalancingAccountPreservesCurrency()
+	{
+		_element.Id = EntitiesIds.BalancingAccountId;
+		_repository.GetById(_element.Id, Arg.Any<CancellationToken>()).Returns(_element);
+		_param.Name = "Renamed balancing account";
+		await _service.Update(_element.Id, _param);
+		Assert.That(_element.Name, Is.EqualTo(_param.Name));
+		Assert.That(_element.CurrencyId, Is.EqualTo(_currency.Id));
+		Assert.That(_element.DeleteRevision, Is.Null);
 	}
 
 	private Currency NewCurrency()

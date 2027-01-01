@@ -1,3 +1,4 @@
+using Business.Models.Constants;
 using Business.Models.Enums;
 using Business.Contracts.Services;
 using Business.Contracts.Utils.Merging;
@@ -219,6 +220,51 @@ public sealed class AccountsMoveToAnotherGroupServiceTests
 	{
 		_unitOfWork.SaveChanges().ThrowsAsync(new InvalidOperationException());
 		Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.MoveToAnotherGroup(_element.Id, _destination.Id));
+	}
+
+	[Test]
+	public async Task Move_NormalizesBothGroups_PreservesCurrencyAndAddsBothFlags()
+	{
+		Guid currencyId = Guid.NewGuid();
+		_element.CurrencyId = currencyId;
+		_element.EditRevision = 5;
+		Account sibling = new() { Id = Guid.NewGuid(), Order = 9, ModificationType = ModificationType.Content };
+		_group.Elements.Add(sibling);
+		Account existing = new() { Id = Guid.NewGuid(), Name = _element.Name, Order = 8 };
+		Account deleted = new() { Id = Guid.NewGuid(), Order = 4, DeleteRevision = 0 };
+		AccountGroup destination = new() { Id = Guid.NewGuid(), Elements = [existing, deleted] };
+		_groupRepository.GetWithContentsById(destination.Id).Returns(destination);
+
+		await _service.MoveToAnotherGroup(_element.Id, destination.Id);
+
+		Assert.That(_element.CurrencyId, Is.EqualTo(currencyId));
+		Assert.That(_element.GroupId, Is.EqualTo(destination.Id));
+		Assert.That(_element.Order, Is.EqualTo(1));
+		Assert.That(_element.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(_element.EditRevision, Is.EqualTo(5));
+		Assert.That(sibling.Order, Is.Zero);
+		Assert.That(sibling.ModificationType, Is.EqualTo(ModificationType.Content | ModificationType.Order));
+		Assert.That(existing.Order, Is.Zero);
+		Assert.That(deleted.Order, Is.EqualTo(4));
+		await _unitOfWork.Received(1).SaveChanges();
+	}
+
+	[Test]
+	public async Task Move_BalancingAccountPreservesContent()
+	{
+		Guid currencyId = Guid.NewGuid();
+		_element.CurrencyId = currencyId;
+		_element.EditRevision = 5;
+		_element.Id = EntitiesIds.BalancingAccountId;
+		_repository.GetById(_element.Id, Arg.Any<CancellationToken>()).Returns(_element);
+		_element.Name = "Renamed balancing account";
+		AccountGroup destination = new() { Id = Guid.NewGuid(), Name = "Destination" };
+		_groupRepository.GetWithContentsById(destination.Id, Arg.Any<CancellationToken>()).Returns(destination);
+		await _service.MoveToAnotherGroup(_element.Id, destination.Id);
+		Assert.That(_element.Name, Is.EqualTo("Renamed balancing account"));
+		Assert.That(_element.GroupId, Is.EqualTo(destination.Id));
+		Assert.That(_element.CurrencyId, Is.EqualTo(currencyId));
+		Assert.That(_element.DeleteRevision, Is.Null);
 	}
 
 	private void AssertUnchanged()

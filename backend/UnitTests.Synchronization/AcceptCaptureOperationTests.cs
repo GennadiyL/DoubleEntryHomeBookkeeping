@@ -72,7 +72,7 @@ public sealed class AcceptCaptureOperationTests
 		Observe(_unit.ProjectGroupRepo, "ProjectGroup");
 		Observe(_unit.CurrencyRepo, "Currency");
 		ServiceCollection services = new();
-		services.AddSynchronizationModule();
+		services.AddDatabaseSynchronization();
 		IUnitOfWorkFactory factory = Substitute.For<IUnitOfWorkFactory>();
 		factory.CreateLocal().Returns(_unit);
 		services.AddScoped<IUnitOfWorkFactory>(_ => factory);
