@@ -20,6 +20,8 @@ internal sealed partial class AzureLogService : ILogService
 
 	public AzureLogService(ILogger<AzureLogService> logger) => _logger = logger;
 
+	public void CleanUp() { }
+
 	public bool IsDebugEnabled => _logger.IsEnabled(LogLevel.Debug);
 	public bool IsInfoEnabled => _logger.IsEnabled(LogLevel.Information);
 	public bool IsWarnEnabled => _logger.IsEnabled(LogLevel.Warning);

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Shared.Contracts;
 using Shared.Impl;
+using Shared.NLog;
 
 namespace Dehb.WinUi;
 
@@ -35,6 +36,7 @@ public partial class App : Application
 				Exit();
 				return;
 			}
+			sharedContext.LogService.CleanUp();
 			UiSettings = UiSettingsLoader.Load(sharedContext.FileService, Path.Combine(AppContext.BaseDirectory, "Assets", "uisettings.json"));
 		}
 		catch (InvalidDataException exception)
@@ -55,8 +57,12 @@ public partial class App : Application
 	{
 		ServiceCollection services = new();
 		services.AddSingleton<IConfiguration>(_ => new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
-			.AddJsonFile("appsettings.json", false).Build());
+			.AddJsonFile(
+				"appsettings.json",
+				false,
+				true).Build());
 		services.AddSharedModule();
+		services.AddNLogModule();
 		_sharedServices = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 		_sharedScope = _sharedServices.CreateScope();
 		return _sharedScope.ServiceProvider.GetRequiredService<ISharedContext>();

@@ -73,6 +73,7 @@
         <ProjectReference Include="..\Adapter.WinUi\Adapter.WinUi.csproj" />
         <ProjectReference Include="..\DataAccess.EntityFramework.SqLite\DataAccess.EntityFramework.SqLite.csproj" />
         <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
+        <ProjectReference Include="..\Shared.NLog\Shared.NLog.csproj" />
         <ProjectReference Include="..\Messaging.InProcessBus\Messaging.InProcessBus.csproj" />
         <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.12" />
         <Content Include="Assets\uisettings.default.json" TargetPath="Assets\uisettings.default.json"

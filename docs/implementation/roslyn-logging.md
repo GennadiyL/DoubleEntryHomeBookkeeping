@@ -1,20 +1,39 @@
 # DEHB diagnostic logging
 
-Agreed design for version 1, 2026-12-15. This document describes intended behavior. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the Windows file conventions in the [TRD](../requirements/TRD.md).
+Version 1 design, 2026-12-15. Updated on 2027-01-01 for NLog in both local hosts. The design preserves [BRD](../requirements/BRD.md) BR-043 and NFR-005 and the file conventions in the [TRD](../requirements/TRD.md).
 
 ## Host responsibilities
 
 Keep `ILogService` in `Shared.Contracts`. Each executable selects its implementation through DI. Version 1 needs no separate `ITelemetryService`.
 
-| Host | Planned implementation | Destination | Level configuration |
+| Host | Implementation | Destination | Level configuration |
 | --- | --- | --- | --- |
-| WinUI | `Log4NetLogService` | Daily local JSON Lines files | Local configuration with automatic reload |
+| WinUI and local WebApi | `NLogService` | Daily local JSON Lines files | `appsettings.json` with automatic level reload |
 | Master.Azure | `AzureLogService` | `ILogger` through OpenTelemetry and Azure Monitor to Application Insights | Azure App Configuration with dynamic refresh |
 | Tests without a logging requirement | `NullLogService` | None | None |
 
 `Shared.Impl` registers `NullLogService` by default. `Master.Azure` calls `AddAzureLogging()` to select the singleton `AzureLogService` from `Shared.Azure`. It forwards manual diagnostics to the worker's `ILogger` providers. The worker defaults to Warning. Roslyn instrumentation, direct OpenTelemetry export and Azure App Configuration refresh remain planned.
 
-Use the same event conventions in both hosts. Keep diagnostic logs separate from synchronized business data and the in-memory latest synchronization report. Query Azure logs in Application Insights or the linked Log Analytics workspace (`AppTraces`). No dedicated NoSQL database is planned.
+Use the same event conventions in all hosts. Keep diagnostic logs separate from synchronized business data and the in-memory latest synchronization report. Query Azure logs in Application Insights or the linked Log Analytics workspace (`AppTraces`). No dedicated NoSQL database is planned.
+
+## Local host configuration
+
+WinUI and WebApi call `AddNLogModule()` after `AddSharedModule()`. Each application owns one [NLogService](../../backend/Shared.NLog/Logging/NLogService.cs). The primary WinUI instance calls `ILogService.CleanUp()` once after the instance check and shares the logger with its business service provider across sessions. WebApi calls `CleanUp()` during local storage initialization before serving requests. WebApi keeps ASP.NET Core framework logging separate. The following settings apply to `ILogService` events.
+
+```json
+{
+  "NLog": {
+    "Directory": "Logs",
+    "LogLevel": {
+      "Default": "Warn"
+    }
+  }
+}
+```
+
+- `NLog:Directory` accepts an absolute path or a path relative to the application base directory. An absent or blank value selects `Logs`. Restart the host after changing the directory. Use a dedicated directory because cleanup applies to all files matching the daily naming convention.
+- Level changes apply without a restart. Add `"Synchronization": "Info"` under `NLog.LogLevel` to enable that category while keeping the default at `Warn`. Use `Debug`, `Info`, `Warn`, `Error`, `Fatal` or `Off`.
+- The category comes from the source project under `backend`, dropping the `.Impl` suffix. When the source path lacks that directory, the logger uses the caller type inferred from the filename. The shared level flags indicate whether any configured category accepts the level. The logger checks the specific category before building the event.
 
 ## Roslyn instrumentation and levels
 
@@ -46,7 +65,7 @@ Use W3C Trace Context for correlation across WinUI, HTTP and the isolated worker
 
 Capture only explicitly allowed, non-sensitive input parameters. Apply the level filter before formatting or serialization. Exclude credentials, tokens, authorization headers, account names, transaction amounts, bank details and raw financial payloads. Apply the same restrictions to exception messages, nested objects and manual logs.
 
-WinUI writes one UTF-8 JSON object per line in `Logs/yyyy-MM-dd.log` beside the executable. Use device-local dates for filenames and local timestamps with UTC offsets. Keep technical messages in English and any permitted business text in its original language. Keep today and the previous six local calendar dates. Clean up older dated files at startup and once daily while running.
+WinUI and WebApi write one UTF-8 JSON object per line in `yyyy-MM-dd.log` in the configured directory. Use device-local dates for filenames and local timestamps with UTC offsets. Keep technical messages in English and any permitted business text in its original language. At startup, [LogFiles](../../backend/Shared.NLog/Logging/LogFiles.cs) keeps files for today and the previous six local calendar dates and removes older files. Daily rotation continues without a cleanup timer. Files that age out during the session and locked files are checked at the next startup.
 
 The seven-day policy applies to local files. Azure retention remains a workspace or table setting. No three-day Azure retention policy was agreed.
 

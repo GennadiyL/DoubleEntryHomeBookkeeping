@@ -11,6 +11,8 @@ using NSubstitute;
 using NUnit.Framework;
 using Security.Contracts.Authentication;
 using Shared.Contracts;
+using Shared.Impl;
+using Shared.NLog;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.LocalSetups;
@@ -33,6 +35,7 @@ namespace UnitTests.WinUi;
 public sealed class DatabasesTests
 {
 	private DirectoryInfo _root = null!;
+	private ServiceProvider _application = null!;
 	private ServiceProvider _services = null!;
 	private IAccessTokenProvider _tokens = null!;
 	private string _owner = null!;
@@ -45,10 +48,16 @@ public sealed class DatabasesTests
 		_owner = Guid.NewGuid().ToString();
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 		{
+			["NLog:Directory"] = Path.Combine(_root.FullName, "Logs"),
 			["DataAccess:LocalDirectory"] = Path.Combine(_root.FullName, "Databases"),
 			["fileStorage:Root"] = Server
 		}).Build();
-		ServiceCollection services = BusinessHost.ConfigureServices(configuration);
+		ServiceCollection application = new();
+		application.AddSingleton(configuration);
+		application.AddSharedModule();
+		application.AddNLogModule();
+		_application = application.BuildServiceProvider();
+		ServiceCollection services = BusinessHost.ConfigureServices(configuration, _application.GetRequiredService<ILogService>());
 		_tokens = Substitute.For<IAccessTokenProvider>();
 		_tokens.AcquireAccessToken(_owner, Arg.Any<CancellationToken>()).Returns("verified");
 		services.AddSingleton(_tokens);
@@ -59,6 +68,7 @@ public sealed class DatabasesTests
 	public async Task Cleanup()
 	{
 		await _services.DisposeAsync();
+		await _application.DisposeAsync();
 		_root.Delete(true);
 	}
 
@@ -110,6 +120,10 @@ public sealed class DatabasesTests
 			Exception? error = Assert.CatchAsync<Exception>(() => Create("Another"));
 			Assert.That(LocalAvailability.IsAccessFailure(error!), Is.True);
 			LocalDiscoveryInfo discovery = await setup.GetLocals();
+			ILogService logService = scope.ServiceProvider.GetRequiredService<ISharedContext>().LogService;
+			Assert.That(logService, Is.SameAs(_application.GetRequiredService<ILogService>()));
+			string log = Directory.GetFiles(Path.Combine(_root.FullName, "Logs"), "*.log").Single();
+			Assert.That(await File.ReadAllTextAsync(log), Does.Contain("Skipping an inaccessible Local during discovery."));
 			panel.Update(discovery);
 			Assert.That(panel.Locals.Single().LocalDatasetKey, Is.EqualTo(other));
 			Assert.That(panel.CanVerifyLinksAndNames, Is.False);
@@ -133,7 +147,7 @@ public sealed class DatabasesTests
 	public async Task MissingFolderIsEmptyButDeniedAccessAndDisappearingFilesBlockCreation()
 	{
 		IConfiguration configuration = _services.GetRequiredService<IConfiguration>();
-		ServiceCollection services = BusinessHost.ConfigureServices(configuration);
+		ServiceCollection services = BusinessHost.ConfigureServices(configuration, _application.GetRequiredService<ILogService>());
 		IDirectoryService folders = Substitute.For<IDirectoryService>();
 		services.AddSingleton(folders);
 		await using ServiceProvider provider = services.BuildServiceProvider();

@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Messaging.InProcessBus\Messaging.InProcessBus.csproj" />
     <ProjectReference Include="..\Reporting.Impl\Reporting.Impl.csproj" />
     <ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
+    <ProjectReference Include="..\Shared.NLog\Shared.NLog.csproj" />
     <ProjectReference Include="..\Synchronization.Impl\Synchronization.Impl.csproj" />
   </ItemGroup>
 

@@ -1,8 +1,10 @@
-# Enable expiry in an existing administration registry
+# Enable expiry and cleanup retries in an existing administration registry
 
-The previous `CK_Master_Publication` constraint rejects state 4 (`Expired`). Fresh registries already support it. The Local and Master bookkeeping files stay on SQLite v5.
+The registry needs `CK_Master_Publication` to allow both 4 (`Expired`) and 5 (`Purged`). Fresh registries already support both states. The Local and Master bookkeeping files stay on SQLite v5.
 
-Use the matching script only for an existing registry with the original three-state schema. Stop all hosts that access it and back up the registry first. Run the entire script in one connection and stop on the first error. Roll back any open transaction on failure. The scripts preserve the existing registry rows. They cannot reconstruct publications already removed by earlier cleanup.
+Use the matching script for an existing three-state or four-state registry before running the updated host. Stop all hosts that access it and back up the registry first. Run the entire script in one connection and stop on the first error. Roll back any open transaction on failure. The scripts preserve the existing registry rows. They cannot reconstruct publications already removed by earlier cleanup.
+
+Keep all existing `Expired` rows in state 4. On the next `ListMasters` or `CreateMaster` for their Owner the service retries cleanup, treating missing files as already removed. It records `Purged` only after successful cleanup. Both states retain the original Owner and Local identity.
 
 ## SQLite registry.db
 
@@ -20,7 +22,7 @@ CREATE TABLE "MasterWithExpiry" (
     "LastOriginatorContact" TEXT NULL,
     CONSTRAINT "CK_Master_Publication" CHECK (
         ("State" = 1 AND "LastOriginatorContact" IS NULL) OR
-        ("State" IN (2, 3, 4) AND "LastOriginatorContact" IS NOT NULL)
+        ("State" IN (2, 3, 4, 5) AND "LastOriginatorContact" IS NOT NULL)
     ),
     CONSTRAINT "FK_Master_Owner" FOREIGN KEY ("OwnerId") REFERENCES "Owner" ("Id")
 );
@@ -46,9 +48,9 @@ BEGIN TRANSACTION;
 ALTER TABLE dbo.[Master] DROP CONSTRAINT CK_Master_Publication;
 ALTER TABLE dbo.[Master] WITH CHECK ADD CONSTRAINT CK_Master_Publication CHECK (
     ([State] = 1 AND LastOriginatorContact IS NULL) OR
-    ([State] IN (2, 3, 4) AND LastOriginatorContact IS NOT NULL)
+    ([State] IN (2, 3, 4, 5) AND LastOriginatorContact IS NOT NULL)
 );
 COMMIT TRANSACTION;
 ```
 
-Use [verify.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/verify.sql) in a test database to exercise publication, activation, expiry and explicit deletion.
+Use [verify.sql](../../backend/Administration.DataAccess.EntityFramework.AzureSql/Assets/verify.sql) in a test database to exercise publication, activation, expiry, purge and explicit deletion.

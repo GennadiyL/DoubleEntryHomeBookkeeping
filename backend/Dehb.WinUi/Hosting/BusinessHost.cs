@@ -14,6 +14,7 @@ using DataAccess.Core.Entities;
 using Messaging.InProcessBus;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shared.Impl;
 using Shared.Contracts;
 using Master.Impl;
@@ -33,11 +34,11 @@ internal sealed partial class BusinessHost : IDisposable
 		_sharedContext = sharedContext;
 		IConfigurationRoot configuration = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
 			.AddJsonFile("appsettings.json", false).Build();
-		ServiceCollection services = ConfigureServices(configuration);
+		ServiceCollection services = ConfigureServices(configuration, sharedContext.LogService);
 		_services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
 
-	internal static ServiceCollection ConfigureServices(IConfiguration configuration)
+	internal static ServiceCollection ConfigureServices(IConfiguration configuration, ILogService logService)
 	{
 		string directory = Path.GetFullPath(configuration[StorageValues.LocalDirectoryConfigurationKey]!, AppContext.BaseDirectory);
 		configuration[StorageValues.LocalDirectoryConfigurationKey] = directory;
@@ -48,6 +49,7 @@ internal sealed partial class BusinessHost : IDisposable
 		services.AddLogging();
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddSharedModule();
+		services.Replace(ServiceDescriptor.Singleton(logService));
 		services.AddAdapterWinUiModule();
 		services.AddBusinessModule();
 		services.AddEntityFrameworkSqLiteModule();

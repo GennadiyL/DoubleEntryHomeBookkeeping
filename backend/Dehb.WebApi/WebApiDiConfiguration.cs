@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Reporting.Impl;
 using Shared.Contracts;
 using Shared.Impl;
+using Shared.NLog;
 using Synchronization.Impl;
 
 namespace Dehb.WebApi;
@@ -41,6 +42,7 @@ public static class WebApiDiConfiguration
 		SqliteConnectionStringBuilder registry = new() { DataSource = Path.Combine(root, "registry.db"), Pooling = false };
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddSharedModule();
+		services.AddNLogModule();
 		services.AddBusinessModule();
 		services.AddReportingModule();
 		services.AddEntityFrameworkSqLiteModule();
@@ -56,7 +58,7 @@ public static class WebApiDiConfiguration
 
 	public static async Task ConfigurePostmanHost(this WebApplication app)
 	{
-		await app.InitializeLocalRegistry();
+		await app.InitializeLocalStorage();
 		app.Use(async (context, next) =>
 		{
 			if (context.Connection.RemoteIpAddress is not IPAddress address || !IPAddress.IsLoopback(address))
@@ -74,10 +76,11 @@ public static class WebApiDiConfiguration
 		app.AddEndpointsConfiguration();
 	}
 
-	private static async Task InitializeLocalRegistry(this WebApplication app)
+	private static async Task InitializeLocalStorage(this WebApplication app)
 	{
 		await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
 		ISharedContext shared = scope.ServiceProvider.GetRequiredService<ISharedContext>();
+		shared.LogService.CleanUp();
 		shared.DirectoryService.CreateDirectory(app.Configuration["fileStorage:Root"]!);
 		IAdministrationUnitOfWork registry = scope.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
 		await ((IEntityFrameworkUnitOfWork)registry).Database.EnsureCreatedAsync();

@@ -16,6 +16,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Shared.Impl\Shared.Impl.csproj" />
+		<ProjectReference Include="..\Shared.NLog\Shared.NLog.csproj" />
 		<ProjectReference Include="..\Shared.Azure\Shared.Azure.csproj" />
 	</ItemGroup>
 </Project>

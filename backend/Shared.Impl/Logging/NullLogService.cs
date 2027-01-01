@@ -11,6 +11,8 @@ namespace Shared.Impl.Logging;
 /// </summary>
 internal class NullLogService : ILogService
 {
+	public void CleanUp() { }
+
 	public void Debug(string message, string filePath = "", int lineNumber = 0, string memberName = "")
 	{
 	}

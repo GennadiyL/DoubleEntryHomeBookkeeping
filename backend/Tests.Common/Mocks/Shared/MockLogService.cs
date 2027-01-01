@@ -11,6 +11,7 @@ namespace Tests.Common.Mocks.Shared;
 /// </summary>
 public class MockLogService : ILogService
 {
+	public virtual void CleanUp() { }
 	public virtual void Debug(string message, string filePath = "", int lineNumber = 0, string memberName = "") { }
 	public virtual void Debug(string message, Exception exception, string filePath = "", int lineNumber = 0, string memberName = "") { }
 	public virtual void Debug(Exception exception, string filePath = "", int lineNumber = 0, string memberName = "") { }

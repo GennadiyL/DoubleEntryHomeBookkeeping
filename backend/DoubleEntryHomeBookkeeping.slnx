@@ -56,6 +56,7 @@
     <Project Path="Shared.Contracts/Shared.Contracts.csproj" />
     <Project Path="Shared.Azure/Shared.Azure.csproj" />
     <Project Path="Shared.Impl/Shared.Impl.csproj" />
+    <Project Path="Shared.NLog/Shared.NLog.csproj" />
   </Folder>
   <Folder Name="/Synchronization/">
     <Project Path="Synchronization.Contracts/Synchronization.Contracts.csproj" />

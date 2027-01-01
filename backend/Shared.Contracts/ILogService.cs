@@ -6,6 +6,12 @@ namespace Shared.Contracts;
 public interface ILogService
 {
 	/// <summary>
+	/// Removes expired local diagnostic files when the host starts.
+	/// Providers without local files have no cleanup work.
+	/// </summary>
+	public void CleanUp();
+
+	/// <summary>
 	/// Performs the Debug operation through the injectable logging service contract.
 	/// </summary>
 	public void Debug(

@@ -37,6 +37,9 @@ internal sealed class PostmanHostTests
 			EnvironmentName = Environments.Development
 		});
 		builder.WebHost.UseTestServer();
+		string logs = Directory.CreateDirectory(Path.Combine(_root.FullName, "Diagnostics")).FullName;
+		await File.WriteAllTextAsync(Path.Combine(logs, "2000-01-01.log"), "expired");
+		builder.Configuration["NLog:Directory"] = logs;
 		builder.Configuration["DataAccess:LocalDirectory"] = Path.Combine(_root.FullName, "Databases");
 		builder.Configuration["fileStorage:Root"] = Path.Combine(_root.FullName, "Masters");
 		builder.Services.AddWebApiDiConfiguration(builder.Configuration);
@@ -87,6 +90,34 @@ internal sealed class PostmanHostTests
 	{
 		string body = await Post("/local-setup/create-local", JsonSerializer.Deserialize<JsonElement>(Example("/local-setup/create-local")));
 		return JsonSerializer.Deserialize<string>(body)!;
+	}
+
+	[Test]
+	public async Task StartupCleansExpiredLogsOnceBeforeRequests()
+	{
+		string expired = Path.Combine(
+			_root.FullName,
+			"Diagnostics",
+			"2000-01-01.log");
+		Assert.That(File.Exists(expired), Is.False);
+		await File.WriteAllTextAsync(expired, "added after startup");
+		await _client.GetStringAsync("/master-administration/list-masters");
+		Assert.That(File.Exists(expired), Is.True);
+	}
+
+	[Test]
+	public async Task MissingLocalWritesOneSanitizedErrorToConfiguredDirectory()
+	{
+		string key = Guid.NewGuid().ToString();
+		using HttpResponseMessage response = await _client.PostAsJsonAsync("/local-setup/open-local", new { localDatasetKey = key });
+		Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+		string file = Directory.GetFiles(Path.Combine(_root.FullName, "Diagnostics"), "*.log").Single();
+		string line = (await File.ReadAllLinesAsync(file)).Single();
+		using JsonDocument entry = JsonDocument.Parse(line);
+		Assert.That(entry.RootElement.GetProperty("Level").GetString(), Is.EqualTo("Error"));
+		Assert.That(entry.RootElement.GetProperty("DeclaringType").GetString(), Is.EqualTo("WebApiExceptionHandler"));
+		Assert.That(entry.RootElement.GetProperty("ExceptionType").GetString(), Is.EqualTo(nameof(InvalidDataException)));
+		Assert.That(line, Does.Not.Contain(key).And.Not.Contain("The selected Local is unavailable."));
 	}
 
 	[Test]
