@@ -25,7 +25,7 @@ internal interface IMasterRegistryOperation
 		string? submittingKey,
 		CancellationToken token);
 
-	public Task Reclaim(
+	public Task<bool> Reclaim(
 		string key,
 		MasterAccess access,
 		long? keep = null);

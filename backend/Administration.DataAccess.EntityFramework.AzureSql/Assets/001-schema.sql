@@ -25,7 +25,7 @@ CREATE TABLE dbo.[Master] (
     CONSTRAINT FK_Master_Owner FOREIGN KEY (OwnerId) REFERENCES dbo.[Owner](Id),
     CONSTRAINT CK_Master_Publication CHECK (
         ([State] = 1 AND LastOriginatorContact IS NULL) OR
-        ([State] IN (2, 3, 4) AND LastOriginatorContact IS NOT NULL)
+        ([State] IN (2, 3, 4, 5) AND LastOriginatorContact IS NOT NULL)
     )
 );
 

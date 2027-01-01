@@ -58,6 +58,11 @@ public interface IMasterRepository
 		DateTime inactiveSince,
 		CancellationToken cancellationToken = default);
 
+	public Task<bool> MarkPurgedIfExpired(
+		Guid ownerId,
+		Guid masterId,
+		CancellationToken cancellationToken = default);
+
 	public Task<bool> DeleteIfNew(
 		Guid ownerId,
 		Guid masterId,

@@ -152,6 +152,7 @@ public sealed class RegistryTests
 		Assert.That(row.LastOriginatorEdit.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(row.LastOriginatorContact!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
 		Assert.That(row.LastOriginatorContact, Is.EqualTo(later));
+		Assert.That(await Masters.MarkPurgedIfExpired(_owner.Id, _id), Is.False);
 		Assert.That(await Masters.ExpireIfCreated(
 			_owner.Id,
 			_id,
@@ -162,6 +163,14 @@ public sealed class RegistryTests
 			later), Is.True);
 		Assert.That((await Masters.GetById(_owner.Id, _id))!.State, Is.EqualTo(MasterState.Expired));
 		Assert.That(await Masters.GetByOwner(_owner.Id, MasterState.Created), Is.Empty);
+		Assert.That(await Masters.Delete(_owner.Id, _id), Is.False);
+		Assert.That(await Masters.MarkPurgedIfExpired(Guid.NewGuid(), _id), Is.False);
+		Assert.That(await Masters.MarkPurgedIfExpired(_owner.Id, _id), Is.True);
+		Assert.That(await Masters.MarkPurgedIfExpired(_owner.Id, _id), Is.False);
+		Assert.That(await Masters.GetByOwner(_owner.Id, MasterState.Expired), Is.Empty);
+		MasterEntity purged = (await Masters.GetById(_owner.Id, _id))!;
+		Assert.That(purged.State, Is.EqualTo(MasterState.Purged));
+		Assert.That(purged.OriginatorKey, Is.EqualTo(_origin));
 		Assert.That(await Masters.Delete(_owner.Id, _id), Is.False);
 		Assert.That(await Masters.Activate(
 			_owner.Id,
@@ -193,6 +202,7 @@ public sealed class RegistryTests
 			_origin), Is.False);
 		Assert.That(await Masters.DeleteIfCreated(_owner.Id, _id), Is.False);
 		Assert.That(await Masters.ExpireIfCreated(_owner.Id, _id, _time), Is.False);
+		Assert.That(await Masters.MarkPurgedIfExpired(_owner.Id, _id), Is.False);
 		Assert.That(await Masters.RecordOriginatorContact(_owner.Id, _id, _origin, _time.AddDays(1)), Is.False);
 		Assert.That(await Masters.Publish(
 			_owner.Id,

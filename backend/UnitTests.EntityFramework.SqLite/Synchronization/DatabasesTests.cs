@@ -327,6 +327,60 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		Assert.That((await setup.GetCurrentLocal())!.MasterDatasetKey, Is.Not.EqualTo(master));
 	}
 
+	[TestCase(false)]
+	[TestCase(true)]
+	[Platform("Win")]
+	public async Task FailedExpiryCleanupRetriesOnNextListOrCreate(bool retryOnCreate)
+	{
+		await using ServiceProvider client = Client("A");
+		await using AsyncServiceScope scope = client.CreateAsyncScope();
+		ILocalSetupService setup = scope.ServiceProvider.GetRequiredService<ILocalSetupService>();
+		string key = await Create(scope.ServiceProvider, "First");
+		await setup.OpenLocal(key);
+		LoseFirstAcknowledgement();
+		await setup.CreateMaster(key, _owner);
+		string master = (await setup.GetCurrentLocal())!.MasterDatasetKey!;
+		string directory = Path.Combine(Server, StorageValues.MasterDirectoryName(master));
+		string database = Path.Combine(directory, StorageValues.MasterFileName);
+		string snapshot = Path.Combine(directory, StorageValues.SnapshotFileName(0));
+		File.Copy(database, snapshot);
+
+		await using AsyncServiceScope check = _server.CreateAsyncScope();
+		IAdministrationUnitOfWork registry = check.ServiceProvider.GetRequiredService<IAdministrationUnitOfWork>();
+		Owner owner = (await registry.OwnerRepo.GetByOwnerKey(_owner))!;
+		async Task<MasterState> State() => (await registry.MasterRepo.GetById(owner.Id, Guid.Parse(master)))!.State;
+
+		_now = _now.AddDays(3);
+		using (File.Open(
+			retryOnCreate ? snapshot : database,
+			FileMode.Open,
+			FileAccess.Read,
+			FileShare.None))
+		{
+			Assert.That(await _remote.ListMasters(_owner), Is.Empty);
+			Assert.That(await State(), Is.EqualTo(MasterState.Expired));
+			Assert.That(File.Exists(database), Is.True);
+			Assert.That(File.Exists(snapshot), Is.EqualTo(retryOnCreate));
+			SynchronizeInfo result = await scope.ServiceProvider.GetRequiredService<ISync>().Synchronize();
+			Assert.That(result.Reason, Is.EqualTo(SynchronizationStopReason.RegistrationRemoved));
+			Assert.That(result.Outcome, Is.EqualTo(SynchronizationOutcome.Disconnected));
+		}
+
+		if (retryOnCreate)
+		{
+			await setup.CreateMaster(key, _owner);
+			Assert.That((await setup.GetCurrentLocal())!.MasterDatasetKey, Is.Not.EqualTo(master));
+		}
+		else
+		{
+			Assert.That(await _remote.ListMasters(_owner), Is.Empty);
+		}
+		Assert.That(await State(), Is.EqualTo(MasterState.Purged));
+		Assert.That(File.Exists(database), Is.False);
+		Assert.That(File.Exists(snapshot), Is.False);
+		Assert.That(await _remote.ListMasters(_owner), Has.Count.EqualTo(retryOnCreate ? 1 : 0));
+	}
+
 	[TestCase(true)]
 	[TestCase(false)]
 	public async Task ReenableAfterUnacknowledgedDisconnectCreatesFreshMaster(bool deliverNotice)

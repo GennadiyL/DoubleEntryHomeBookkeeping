@@ -68,5 +68,32 @@ public sealed class MasterAdministrationListMastersServiceTests : MasterServiceT
 			$"Master_{MasterKey}/master.db",
 			null,
 			Arg.Any<CancellationToken>());
+		await Registry.MasterRepo.Received(expired ? 1 : 0).MarkPurgedIfExpired(
+			Owner.Id,
+			Publication.Id,
+			Arg.Any<CancellationToken>());
+	}
+
+	[Test]
+	public async Task FailedSnapshotListingLeavesExpiredPublicationForRetry()
+	{
+		Publication.State = MasterState.Expired;
+		Registry.MasterRepo.GetByOwner(
+			Owner.Id,
+			MasterState.Expired,
+			Arg.Any<CancellationToken>()).Returns(new[] { Publication });
+		Storage.List(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+			Task.FromException<IReadOnlyList<string>>(new IOException()),
+			Task.FromResult<IReadOnlyList<string>>([]));
+
+		Assert.That(await Administration.ListMasters(), Is.Empty);
+		await Registry.MasterRepo.DidNotReceiveWithAnyArgs().MarkPurgedIfExpired(default, default, default);
+		await Storage.DidNotReceiveWithAnyArgs().Delete(default!, default, default);
+
+		Assert.That(await Administration.ListMasters(), Is.Empty);
+		await Registry.MasterRepo.Received(1).MarkPurgedIfExpired(
+			Owner.Id,
+			Publication.Id,
+			Arg.Any<CancellationToken>());
 	}
 }

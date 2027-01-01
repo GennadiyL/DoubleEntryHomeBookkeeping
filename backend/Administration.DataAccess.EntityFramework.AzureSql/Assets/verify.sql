@@ -61,6 +61,16 @@ IF NOT EXISTS (SELECT 1 FROM dbo.[Master] WHERE Id = @expired AND OwnerId = @own
     AND OriginatorKey = @local)
     THROW 51010, 'Missing expiry evidence.', 1;
 
+UPDATE dbo.[Master] SET [State] = 5
+WHERE Id = @replacement AND OwnerId = @owner AND [State] = 4;
+IF @@ROWCOUNT <> 0 THROW 51011, 'Purge changed an active publication.', 1;
+UPDATE dbo.[Master] SET [State] = 5
+WHERE Id = @expired AND OwnerId = @owner AND [State] = 4;
+IF @@ROWCOUNT <> 1 THROW 51012, 'Purge did not complete.', 1;
+IF NOT EXISTS (SELECT 1 FROM dbo.[Master] WHERE Id = @expired AND OwnerId = @owner AND [State] = 5
+    AND OriginatorKey = @local)
+    THROW 51013, 'Missing originator after purge.', 1;
+
 DELETE dbo.[Master] WHERE OwnerId = @owner AND Id = @old;
 IF @@ROWCOUNT <> 1 THROW 51005, 'Explicit deletion failed.', 1;
 INSERT dbo.DeletedMaster (Id, OwnerId) VALUES (@old, @owner);

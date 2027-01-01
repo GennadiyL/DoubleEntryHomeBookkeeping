@@ -103,6 +103,14 @@ internal sealed class MasterRepository : Repository<AdministrationDbContext, Mas
 			.Where(row => row.State == MasterState.Created && row.LastOriginatorContact <= inactiveSince)
 			.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, MasterState.Expired), cancellationToken) == 1;
 
+	public async Task<bool> MarkPurgedIfExpired(
+		Guid ownerId,
+		Guid masterId,
+		CancellationToken cancellationToken = default) =>
+		await ById(ownerId, masterId)
+			.Where(row => row.State == MasterState.Expired)
+			.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, MasterState.Purged), cancellationToken) == 1;
+
 	public async Task<bool> DeleteIfNew(
 		Guid ownerId,
 		Guid masterId,

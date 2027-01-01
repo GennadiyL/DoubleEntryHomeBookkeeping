@@ -80,7 +80,7 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 			}
 			throw MasterKeyHelper.Unavailable();
 		}
-		if (row.State == MasterState.Expired)
+		if (row.State is MasterState.Expired or MasterState.Purged)
 		{
 			throw row.OriginatorKey == originator ? MasterKeyHelper.Removed() : MasterKeyHelper.Unavailable();
 		}
@@ -156,7 +156,7 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 		return (registrations.Any(item => item.LocalDatasetKey == submittingKey), changed);
 	}
 
-	public async Task Reclaim(
+	public async Task<bool> Reclaim(
 		string key,
 		MasterAccess access,
 		long? keep = null)
@@ -185,10 +185,12 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 					null,
 					token);
 			}
+			return true;
 		}
 		catch (Exception error)
 		{
 			_shared.LogService.Error("Master storage reclamation failed.", error);
+			return false;
 		}
 	}
 }

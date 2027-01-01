@@ -83,6 +83,13 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 		DateTime cutoff = Now.AddDays(-3);
 		foreach (MasterEntity row in await _admin.MasterRepo.GetByOwner(
 			owner,
+			MasterState.Expired,
+			access.Token))
+		{
+			await PurgeExpired(row, access);
+		}
+		foreach (MasterEntity row in await _admin.MasterRepo.GetByOwner(
+			owner,
 			MasterState.Created,
 			access.Token))
 		{
@@ -93,8 +100,20 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 					cutoff,
 					access.Token))
 			{
-				await _registry.Reclaim(row.Id.ToString(), access);
+				await PurgeExpired(row, access);
 			}
+		}
+	}
+
+	private async Task PurgeExpired(MasterEntity row, MasterAccess access)
+	{
+		access.Token.ThrowIfCancellationRequested();
+		if (await _registry.Reclaim(row.Id.ToString(), access))
+		{
+			await _admin.MasterRepo.MarkPurgedIfExpired(
+				row.OwnerId,
+				row.Id,
+				access.Token);
 		}
 	}
 
@@ -231,7 +250,7 @@ internal sealed class MasterAdministrationService : IMasterAdministrationService
 			owner.Id,
 			id,
 			access.Token);
-		if (row is null || row.State is MasterState.New or MasterState.Expired)
+		if (row is null || row.State is not (MasterState.Created or MasterState.Active))
 		{
 			throw MasterKeyHelper.Unavailable();
 		}

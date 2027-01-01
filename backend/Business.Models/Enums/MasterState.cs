@@ -15,5 +15,6 @@ public enum MasterState
 	New = 1,
 	Created = 2,
 	Active = 3,
-	Expired = 4
+	Expired = 4,
+	Purged = 5
 }

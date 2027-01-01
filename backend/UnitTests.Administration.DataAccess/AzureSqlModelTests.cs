@@ -41,7 +41,7 @@ public sealed class AzureSqlModelTests
 		Assert.That(ddl, Does.Contain("[OriginatorKey] varchar(36) NOT NULL"));
 		Assert.That(ddl, Does.Contain("[State] tinyint NOT NULL"));
 		Assert.That(ddl, Does.Contain("[LastOriginatorEdit] datetime2(7) NOT NULL"));
-		Assert.That(ddl, Does.Contain("[State] IN (2, 3, 4)"));
+		Assert.That(ddl, Does.Contain("[State] IN (2, 3, 4, 5)"));
 		Assert.That(ddl, Does.Contain("[LastOriginatorContact] datetime2(7) NULL"));
 		Assert.That(ddl, Does.Contain("WHERE [State] = 1"));
 		Assert.That(ddl, Does.Contain("WHERE [State] = 2"));
