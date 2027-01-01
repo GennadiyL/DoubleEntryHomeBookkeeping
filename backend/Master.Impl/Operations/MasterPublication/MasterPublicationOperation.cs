@@ -8,7 +8,7 @@ using Business.Models.Exceptions;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Impl.Utils;
 using Master.Impl.Operations.MasterRegistry;
 using Master.Impl.Operations.MasterStorage;

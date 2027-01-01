@@ -70,7 +70,7 @@ public sealed class MasterSynchronizationAccessTests
 		_lost = new CancellationTokenSource();
 		_releasedBeforeRollback = false;
 		_handle.CancellationToken.Returns(_lost.Token);
-		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_handle);
+		_storageLockFactory.Acquire(OwnerLock, Arg.Any<CancellationToken>()).Returns(_handle);
 		ConfigureStorage();
 		ConfigurePersistence();
 		_provider = BuildProvider();
@@ -106,7 +106,7 @@ public sealed class MasterSynchronizationAccessTests
 	{
 		using CancellationTokenSource caller = new();
 		TaskCompletionSource<IStorageLock> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		_storageLockFactory.AcquireNamed(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
+		_storageLockFactory.Acquire(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
 		Task pending = Synchronize(Request("first"), caller.Token);
 		Assert.That(pending.IsCompleted, Is.False);
 		caller.Cancel();
@@ -199,7 +199,7 @@ public sealed class MasterSynchronizationAccessTests
 			return Task.CompletedTask;
 		});
 		Assert.That((await Synchronize(Request("first", "second"))).Revision, Is.EqualTo(2));
-		await _storageLockFactory.Received(1).AcquireNamed(OwnerLock, Arg.Any<CancellationToken>());
+		await _storageLockFactory.Received(1).Acquire(OwnerLock, Arg.Any<CancellationToken>());
 		await _unit.Received(2).CommitTransaction(Arg.Any<IUnitOfWorkTransaction>(), Arg.Any<CancellationToken>());
 		await _handle.Received(1).DisposeAsync();
 	}
@@ -255,7 +255,7 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task AcquisitionFailurePropagatesWithoutDatabaseAccess()
 	{
 		InvalidOperationException failure = new("Storage unavailable.");
-		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+		_storageLockFactory.Acquire(OwnerLock, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 		Assert.That(Assert.ThrowsAsync<InvalidOperationException>(() => Synchronize(Request("first"))), Is.SameAs(failure));
 		await _unit.DidNotReceive().BeginTransaction(Arg.Any<CancellationToken>());
 		await _handle.DidNotReceive().DisposeAsync();
@@ -265,7 +265,7 @@ public sealed class MasterSynchronizationAccessTests
 	public async Task PreCancelledRequestDoesNotAcquireAccess()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Synchronize(Request("first"), new CancellationToken(true)));
-		await _storageLockFactory.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
+		await _storageLockFactory.DidNotReceiveWithAnyArgs().Acquire(default!, default);
 	}
 
 	[Test]
@@ -349,7 +349,7 @@ public sealed class MasterSynchronizationAccessTests
 	{
 		List<string> events = [];
 		bool opened = false;
-		_storageLockFactory.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("acquire"); return _handle; });
+		_storageLockFactory.Acquire(OwnerLock, Arg.Any<CancellationToken>()).Returns(_ => { events.Add("acquire"); return _handle; });
 		_storage.DownloadMaster(
 			MasterKey,
 			Arg.Any<string>(),

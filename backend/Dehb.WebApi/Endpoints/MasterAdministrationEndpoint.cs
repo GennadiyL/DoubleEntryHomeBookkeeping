@@ -1,5 +1,5 @@
 using Dehb.WebApi.Params;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Contracts.Services;
 
 namespace Dehb.WebApi.Endpoints;

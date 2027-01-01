@@ -1,4 +1,4 @@
-namespace Synchronization.Contracts.Services.Databases;
+namespace Synchronization.Contracts.Services.LocalSetups;
 
 /// <summary>
 /// Supplies offline creation settings.

@@ -236,7 +236,7 @@ public class LocalStorageProcessorTests
 	public async Task LockedRoundTrip_DoesNotReleaseCallerLock()
 	{
 		IStorageLockFactory factory = _scope.ServiceProvider.GetRequiredService<IStorageLockFactory>();
-		await using IStorageLock ownership = (await factory.TryAcquire("data.bin"))!;
+		await using IStorageLock ownership = await factory.Acquire("data.bin");
 		using MemoryStream source = new([1, 2, 3]);
 		using MemoryStream destination = new();
 		await _storage.Write("data.bin", source, false, ownership);
@@ -245,8 +245,11 @@ public class LocalStorageProcessorTests
 		await _storage.Delete("data.bin", ownership);
 		Assert.That(destination.ToArray(), Is.EqualTo(new byte[] { 1, 2, 3 }));
 		Assert.That(await _storage.Exists("data.bin", ownership), Is.False);
-		await using IStorageLock? competing = await factory.TryAcquire("data.bin");
-		Assert.That(competing, Is.Null);
+		using CancellationTokenSource cancellation = new();
+		Task<IStorageLock> competing = factory.Acquire("data.bin", cancellation.Token);
+		Assert.That(competing.IsCompleted, Is.False);
+		await cancellation.CancelAsync();
+		Assert.CatchAsync<OperationCanceledException>(() => competing.WaitAsync(TimeSpan.FromSeconds(5)));
 	}
 
 	[Test]

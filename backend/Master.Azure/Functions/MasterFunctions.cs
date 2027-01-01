@@ -1,5 +1,5 @@
 using System.Globalization;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Contracts.Services;
 using Master.Contracts.Services.Synchronizations;
 using Microsoft.AspNetCore.Http;

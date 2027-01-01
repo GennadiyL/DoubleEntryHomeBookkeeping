@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Business.Models.Exceptions;
 using DataAccess.Core.Entities;
 using Master.Contracts.Services.Synchronizations;
@@ -101,7 +101,7 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 	{
 		using CancellationTokenSource caller = new();
 		TaskCompletionSource<IStorageLock> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		Locks.AcquireNamed(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
+		Locks.Acquire(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
 		Task<AcknowledgeResponse> pending = Service.Acknowledge(Request(0), caller.Token);
 		Assert.That(pending.IsCompleted, Is.False);
 		caller.Cancel();
@@ -113,7 +113,7 @@ public sealed class MasterAcknowledgeServiceTests : MasterServiceTestsBase
 	public async Task PreCancelledDoesNotAcquireStorage()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Service.Acknowledge(Request(0), new CancellationToken(true)));
-		await Locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
+		await Locks.DidNotReceiveWithAnyArgs().Acquire(default!, default);
 	}
 
 	[Test]

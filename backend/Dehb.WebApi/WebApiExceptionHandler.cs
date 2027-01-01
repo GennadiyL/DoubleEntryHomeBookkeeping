@@ -1,5 +1,5 @@
 using Business.Models.Exceptions;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Reporting.Contracts.Exceptions;

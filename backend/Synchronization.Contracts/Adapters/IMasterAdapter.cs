@@ -1,8 +1,8 @@
 using Business.Models.Enums;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Synchronization.Contracts.Adapters.Master;
 
-namespace Synchronization.Contracts.Adapters.Databases;
+namespace Synchronization.Contracts.Adapters;
 
 /// <summary>
 /// Selects the client account for each call to the two Master services.

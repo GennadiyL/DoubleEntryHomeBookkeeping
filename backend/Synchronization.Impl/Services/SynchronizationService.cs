@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Business.Models.Enums;
 using Business.Models.Constants;
 using Business.Models.Entities.Config;
@@ -8,7 +8,7 @@ using DataAccess.Contracts;
 using DataAccess.Core.Entities;
 using Exchange.Models.Synchronizations;
 using Shared.Contracts;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.Synchronizations;

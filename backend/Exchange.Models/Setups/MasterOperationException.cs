@@ -1,6 +1,6 @@
 using Business.Core.Entities;
 
-namespace Exchange.Models.Databases;
+namespace Exchange.Models.Setups;
 
 /// <summary>
 /// Carries a Master domain failure across the service boundary.

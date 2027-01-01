@@ -1,4 +1,4 @@
-namespace Exchange.Models.Databases;
+namespace Exchange.Models.Setups;
 
 /// <summary>
 /// Submits one consistent Local backup.

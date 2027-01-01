@@ -16,7 +16,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Xml.Linq;
 using Shared.Contracts;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services.LocalSetups;
 
 namespace Dehb.WinUi;
 

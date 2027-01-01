@@ -1,4 +1,4 @@
-namespace Exchange.Models.Databases;
+namespace Exchange.Models.Setups;
 
 /// <summary>
 /// Lists one visible Master for the selected owner.

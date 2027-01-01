@@ -1,15 +1,15 @@
 using Business.Models.Constants;
 using Business.Models.Enums;
 using DataAccess.Contracts;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NUnit.Framework;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Synchronization.Contracts.Services.Synchronizations;
 using ISync = Synchronization.Contracts.Services.ISynchronizationService;
-using SetupStage = Synchronization.Contracts.Services.Setups.SetupStage;
 
 namespace UnitTests.EntityFramework.SqLite.Synchronization;
 

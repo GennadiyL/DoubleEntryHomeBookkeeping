@@ -7,14 +7,14 @@ using Business.Models.Entities.Synchronizations;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.Entities;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Exchange.Models.Synchronizations;
 using Microsoft.Extensions.DependencyInjection;
 using Shared.Contracts;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
-using Synchronization.Contracts.Services.Databases;
-using SetupStage = Synchronization.Contracts.Services.Setups.SetupStage;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Synchronization.Impl.Operations.LocalDataset;
 
 namespace Synchronization.Impl.Services;

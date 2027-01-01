@@ -62,7 +62,7 @@ public sealed class MasterAcknowledgeAccessTests
 		_access = Substitute.For<IStorageLock>();
 		_lost = new CancellationTokenSource();
 		_access.CancellationToken.Returns(_lost.Token);
-		_locks.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(_access);
+		_locks.Acquire(OwnerLock, Arg.Any<CancellationToken>()).Returns(_access);
 		_storage.DownloadMaster(
 			MasterKey,
 			Arg.Any<string>(),
@@ -98,7 +98,7 @@ public sealed class MasterAcknowledgeAccessTests
 	{
 		using CancellationTokenSource caller = new();
 		TaskCompletionSource<IStorageLock> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		_locks.AcquireNamed(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
+		_locks.Acquire(OwnerLock, caller.Token).Returns(waiting.Task.WaitAsync(caller.Token));
 		Task pending = Acknowledge(caller.Token);
 		Assert.That(pending.IsCompleted, Is.False);
 		caller.Cancel();
@@ -114,7 +114,7 @@ public sealed class MasterAcknowledgeAccessTests
 	public async Task PreCancelledRequestDoesNotAcquireAccess()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Acknowledge(new CancellationToken(true)));
-		await _locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
+		await _locks.DidNotReceiveWithAnyArgs().Acquire(default!, default);
 	}
 
 	[TestCase(false)]

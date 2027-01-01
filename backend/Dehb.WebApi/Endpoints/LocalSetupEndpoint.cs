@@ -1,6 +1,7 @@
 using Dehb.WebApi.Params;
 using Master.Contracts.Services.Security;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 
 namespace Dehb.WebApi.Endpoints;
 

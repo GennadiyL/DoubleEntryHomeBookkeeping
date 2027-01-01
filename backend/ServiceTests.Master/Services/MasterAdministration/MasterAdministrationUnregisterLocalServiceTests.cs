@@ -1,6 +1,6 @@
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Exceptions;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using NSubstitute;
 using NUnit.Framework;
 using ServiceTests.Master.Services.Master;

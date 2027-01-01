@@ -2,7 +2,7 @@ using Business.Models.Entities;
 using Business.Models.Entities.Config;
 using NSubstitute;
 using NUnit.Framework;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services.LocalSetups;
 
 namespace ServiceTests.Synchronization.Services.LocalSetup;
 

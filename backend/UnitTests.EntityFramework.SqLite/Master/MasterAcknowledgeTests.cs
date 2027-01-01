@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Impl.Operations.MasterStorage;
 using Business.Models.Constants;
 using Business.Models.Entities.Config;
@@ -165,7 +165,7 @@ public sealed class MasterAcknowledgeTests
 	{
 		using ServiceProvider provider = BuildProvider();
 		Task<AcknowledgeResponse> pending;
-		await using (await provider.GetRequiredService<IStorageLockFactory>().AcquireNamed(MasterTestStore.OwnerLock))
+		await using (await provider.GetRequiredService<IStorageLockFactory>().Acquire(MasterTestStore.OwnerLock))
 		{
 			pending = Acknowledge(provider, Request("local", 7));
 			Assert.That(pending.IsCompleted, Is.False);

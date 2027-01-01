@@ -4,7 +4,8 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Security.Contracts.Authentication;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 
 namespace Dehb.WinUi;
 

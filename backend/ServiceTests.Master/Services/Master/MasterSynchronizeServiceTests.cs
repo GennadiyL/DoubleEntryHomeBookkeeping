@@ -81,7 +81,7 @@ public sealed class MasterSynchronizeServiceTests : MasterServiceTestsBase
 		if (field == "master") { request.Container.MasterDatasetKey = ""; }
 		if (field == "local") { request.Container.LocalDatasetKey = ""; }
 		Assert.ThrowsAsync<InvalidSyncBatchException>(() => Service.Synchronize(request));
-		await Locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
+		await Locks.DidNotReceiveWithAnyArgs().Acquire(default!, default);
 	}
 
 	[Test]
@@ -108,7 +108,7 @@ public sealed class MasterSynchronizeServiceTests : MasterServiceTestsBase
 	public async Task PreCancelledDoesNotAcquireStorage()
 	{
 		Assert.CatchAsync<OperationCanceledException>(() => Service.Synchronize(Request(), new CancellationToken(true)));
-		await Locks.DidNotReceiveWithAnyArgs().AcquireNamed(default!, default);
+		await Locks.DidNotReceiveWithAnyArgs().Acquire(default!, default);
 	}
 
 	private static SynchronizeRequest Request()

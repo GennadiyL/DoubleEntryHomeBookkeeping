@@ -1,4 +1,4 @@
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Business.Models.Entities.Config;
 using Business.Models.Entities.Synchronizations;
 using Business.Models.Exceptions;

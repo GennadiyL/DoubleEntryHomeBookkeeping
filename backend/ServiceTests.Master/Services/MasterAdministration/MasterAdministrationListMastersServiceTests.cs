@@ -1,6 +1,6 @@
 using Business.Models.Entities.Administration;
 using Business.Models.Enums;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using NSubstitute;
 using NUnit.Framework;
 using ServiceTests.Master.Services.Master;
@@ -27,7 +27,7 @@ public sealed class MasterAdministrationListMastersServiceTests : MasterServiceT
 		Registry.OwnerRepo.GetByOwnerKey(OwnerKey, Arg.Any<CancellationToken>()).Returns((Owner?)null);
 		Assert.That(await Administration.ListMasters(), Is.Empty);
 		Registry.OwnerRepo.DidNotReceiveWithAnyArgs().Add(default!);
-		await Locks.Received(1).AcquireNamed(OwnerLock, Arg.Any<CancellationToken>());
+		await Locks.Received(1).Acquire(OwnerLock, Arg.Any<CancellationToken>());
 		await Lease.Received(1).DisposeAsync();
 	}
 

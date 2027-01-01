@@ -16,7 +16,7 @@ using NSubstitute;
 using NUnit.Framework;
 using Shared.Contracts;
 using Shared.Impl;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
 using Synchronization.Contracts.Services;
 using Synchronization.Contracts.Services.Synchronizations;

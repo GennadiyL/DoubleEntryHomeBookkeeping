@@ -19,8 +19,9 @@ using NUnit.Framework;
 using Shared.Contracts;
 using Shared.Contracts.Storage;
 using Shared.Impl;
-using Synchronization.Contracts.Adapters.Databases;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Adapters;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Synchronization.Impl;
 using Synchronization.Impl.Adapters;
 

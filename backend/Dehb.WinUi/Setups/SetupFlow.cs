@@ -4,12 +4,12 @@ using Dehb.WinUi.Common;
 using Dehb.WinUi.Dialogs;
 using Dehb.WinUi.Hosting;
 using Dehb.WinUi.UiSettingsTypes;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Security.Contracts.Authentication;
-using Synchronization.Contracts.Services.Databases;
-using SetupStage = Synchronization.Contracts.Services.Setups.SetupStage;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Windows.Graphics;
 
 namespace Dehb.WinUi.Setups;

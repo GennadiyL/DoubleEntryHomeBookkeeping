@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using NSubstitute;
 using NUnit.Framework;
 

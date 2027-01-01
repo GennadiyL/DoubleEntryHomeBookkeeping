@@ -1,6 +1,6 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 
-namespace Synchronization.Contracts.Services.Databases;
+namespace Synchronization.Contracts.Services.LocalSetups;
 
 /// <summary>
 /// Combines discovery with installation state.

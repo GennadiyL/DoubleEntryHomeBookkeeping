@@ -2,7 +2,7 @@
 
 ## Setup Databases handoff
 
-**TRD 0.313, 2026-12-30, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
+**TRD 0.315, 2027-01-01, Draft.** The requesting user approved [BRD](BRD.md) 0.262 on 2026-12-24 for Setup / Databases and the related synchronization and cleanup rules. The retry changes in 0.263 and the Attach clarification in 0.264 are draft amendments. Architecture and contract review remain open. No production deployment or approval is implied.
 
 ### Where to resume
 
@@ -55,7 +55,7 @@ All calls to IMasterAdministrationService and IMasterService for the same Owner 
 
 Use the canonical OwnerKey from the authenticated context as the sole lock key. Acquire the lock before the first registry or data storage access, including the first CreateMaster when no Owner row or Master exists yet. Reuse it for all work within the call, including reconciliation, publication and cleanup. Release it when the call finishes, including on failure or cancellation. For Download, finish copying the content to memory before releasing the lock.
 
-Reuse IStorageLockFactory. In Azure Blob Storage, lease one persistent `locks/{OwnerKey}.lock` blob per Owner. Keep the blob after releasing the lease. This rule supersedes earlier per-Master locking and unlocked downloads for the redesigned services. No additional application lock is taken for a Master or OriginatorKey.
+Call `IStorageLockFactory.Acquire(objectName, cancellationToken)` with `locks/{OwnerKey}.lock`. If another call holds the lock, wait until release or cancellation. Cancelling a waiter must leave the current holder in control. The holder observes `IStorageLock.CancellationToken` for ownership loss and disposes the handle after cleanup. Azure Blob Storage creates an empty lock blob only when missing and reuses it across leases. This rule supersedes earlier per-Master locking and unlocked downloads. No additional application lock is taken for a Master or OriginatorKey.
 
 ### Create Local, publish and activate
 
@@ -74,7 +74,7 @@ An upload, Create response or Download can be lost before installation. The Loca
 
 ### Client Synchronization contracts for Databases
 
-**SVC-001, redesigned path.** Windows keeps the Synchronization domain. The interface `Synchronization.Contracts.Services.Databases.ILocalSetupService` owns the following user actions for UC-001-04 and UC-002-04 through UC-002-08. The notation shows caller inputs and successful results. The operations follow the existing asynchronous and cancellable convention, with progress for transfers.
+**SVC-001, redesigned path.** Windows keeps the Synchronization domain. The interface `Synchronization.Contracts.Services.ILocalSetupService` owns the following user actions for UC-001-04 and UC-002-04 through UC-002-08. The notation shows caller inputs and successful results. The operations follow the existing asynchronous and cancellable convention, with progress for transfers.
 
 | ILocalSetupService operation | Caller inputs and result | Contract behavior |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ Here `account` denotes the account explicitly selected for the cloud operation. 
 | `ISynchronizationService.Synchronize(...)` (existing) | Run Sync now for the current linked Local, using the existing progress and cancellation contract. Definitive removal or Master deletion detaches the affected Local and preserves its data. |
 | `IDiagnosticsService.GetLatestSyncReport(...)` (existing contract) | Supply Latest result when a report is available. |
 
-The redesigned CreateLocal and ConnectLocal flows supersede the local-test Create and Connect entry points. `Synchronization.Contracts.Adapters.Databases.IMasterAdapter` is the client boundary for online operations. Download, Acknowledge and UnregisterLocal are steps inside user actions. Method and DTO signatures remain open for contract review.
+The redesigned CreateLocal and ConnectLocal flows supersede the local-test Create and Connect entry points. `Synchronization.Contracts.Adapters.IMasterAdapter` is the client boundary for online operations. Download, Acknowledge and UnregisterLocal are steps inside user actions. Method and DTO signatures remain open for contract review.
 
 ### Synchronization retries (BRD 0.263, BR-034/035/038-040)
 
@@ -212,7 +212,7 @@ The contract pass also covers Local discovery, install and restart durability, a
 
 **Draft 0.303.** Setup, synchronization and registry timestamps use UTC by default. Only local-time values require an explicit time-zone suffix. The following choices are proposed for BC-001/002 and the related synchronization flows. Review the C# declarations in [the Rider solution](../../backend/DoubleEntryHomeBookkeeping.slnx). The requesting user will edit them in Rider before the final TRD pass. The local-test implementation remains the running baseline.
 
-**Contract review 02 (0.295).** Start with [IAdministrationUnitOfWork](../../backend/Administration.DataAccess.Contracts/IAdministrationUnitOfWork.cs), [registry models](../../backend/Business.Models/Entities/Administration), [Master repository](../../backend/Administration.DataAccess.Contracts/Repositories/IMasterRepository.cs), [IMasterAdministrationService](../../backend/Master.Contracts/Services/IMasterAdministrationService.cs), [exchange types](../../backend/Exchange.Models/Databases), [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/Databases/IMasterAdapter.cs) and [client services](../../backend/Synchronization.Contracts/Services/Databases). The Databases namespaces isolate the proposed signatures from the running local-test callers. SQLite v5 maps the LocalConfig and LocalRegistration fields and cascades receipt deletion.
+**Contract review 02 (0.295).** Start with [IAdministrationUnitOfWork](../../backend/Administration.DataAccess.Contracts/IAdministrationUnitOfWork.cs), [registry models](../../backend/Business.Models/Entities/Administration), [Master repository](../../backend/Administration.DataAccess.Contracts/Repositories/IMasterRepository.cs), [IMasterAdministrationService](../../backend/Master.Contracts/Services/IMasterAdministrationService.cs), [exchange types](../../backend/Exchange.Models/Setups), [IMasterAdapter](../../backend/Synchronization.Contracts/Adapters/IMasterAdapter.cs), [ILocalSetupService](../../backend/Synchronization.Contracts/Services/ILocalSetupService.cs) and [client types](../../backend/Synchronization.Contracts/Services/LocalSetups). SQLite v5 maps the LocalConfig and LocalRegistration fields and cascades receipt deletion.
 
 | Azure SQL table | Proposed columns and constraints | Lookup and lifecycle |
 | --- | --- | --- |
@@ -258,7 +258,7 @@ AddDatabaseSynchronization registers the Databases setup contract and synchroniz
 | IResetSynchronizationCommand.Reset | Clear LocalJson and LocalRegistration, purge deleted rows and reset edit tracking. Preserve LocalConfig on detach. Remove it only when preparing the uploaded copy as Master, before adding the originator registration. |
 | IPurgeDeletedCommand.Purge | Delete soft-deleted rows through the inclusive revision calculated by Master cleanup. Return the affected row count. The DAL does not decide the acknowledgement threshold. |
 
-**Server registry.** Both Master services consume the internal [IMasterRegistryOperation](../../backend/Master.Impl/Operations/MasterRegistry/IMasterRegistryOperation.cs) on the redesigned path. GetOwnerKey and FindOwner use the authenticated caller through Master.Contracts.Services.Security.IMasterOwnerContext.GetOwnerKey(). OwnerKey is the external string. OwnerId is the internal Guid foreign key in the administrative tables. Acquire and Require guard storage access and publication state. Contact records originator activity or activates Created. Cleanup retires registrations and calculates the purge threshold. Reclaim removes obsolete storage objects. MasterKeyHelper owns Parse, Unavailable and Removed. MasterOperationException and MasterFailure remain shared in Exchange.Models.Databases.
+**Server registry.** Both Master services consume the internal [IMasterRegistryOperation](../../backend/Master.Impl/Operations/MasterRegistry/IMasterRegistryOperation.cs) on the redesigned path. GetOwnerKey and FindOwner use the authenticated caller through Master.Contracts.Services.Security.IMasterOwnerContext.GetOwnerKey(). OwnerKey is the external string. OwnerId is the internal Guid foreign key in the administrative tables. Acquire and Require guard storage access and publication state. Contact records originator activity or activates Created. Cleanup retires registrations and calculates the purge threshold. Reclaim removes obsolete storage objects. MasterKeyHelper owns Parse, Unavailable and Removed. MasterOperationException and MasterFailure remain shared in Exchange.Models.Setups.
 
 **Client exclusion.** The singleton [SynchronizationGate](../../backend/Synchronization.Impl/Services/SynchronizationGate.cs) serializes Synchronize, OpenLocal, CreateLocal, CreateMaster, ConnectLocal, DisconnectLocal and DeleteMaster across scopes. Enter waits on a private semaphore. Cancellation while waiting leaves the current holder alone. Each successful acquisition returns an idempotent disposable Releaser. Synchronize closes its Local before releasing ownership, even on failure. Reads and independent business writes are outside this gate. The host still blocks editing during synchronization. Publication uses the final write exclusion and edit check in step 5.
 
@@ -583,6 +583,8 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 ## Document Control and BRD Reference
 
+- Revision 0.315, 2027-01-01 (Draft) - Move ILocalSetupService and IMasterAdapter out of the temporary Databases namespaces. Place exchange types in Exchange.Models.Setups and client types, including SetupStage, in Synchronization.Contracts.Services.LocalSetups.
+- Revision 0.314, 2027-01-01 (Draft) - Close TD-004. Both storage providers expose a single cancellable `Acquire` operation for the Owner lock.
 - Revision 0.313, 2026-12-30 (Draft) - Track simplification of IStorageLockFactory after legacy Master support is removed (TD-004).
 
 - Revision 0.312, 2026-12-29 (Draft) - Serialize all Master service calls per authenticated Owner, including reads and calls targeting different Masters.
@@ -747,7 +749,7 @@ The current scope covers local folder storage. Azure transport, Update, Diagnost
 
 - Controlled revision 0.223, 2026-10-08: requesting user explicitly requested the four-rule cleanup, aligned to BRD 0.217. Local is the default conflict priority; Currency has no Description while CurrencyRate retains it; AmountPrecision and RatePrecision govern calculation and display; Drafts have no separate entry-count limit, but every present entry must be valid and have an Account. Confirmed state still requires at least two valid entries and exact balance. No complete-document approval is inferred.
 
-- Version **0.313**, 2026-12-30. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
+- Version **0.315**, 2027-01-01. Full-document status **Draft**. Setup / Databases is in architecture review. The previous in-process Master/Synchronization approval and its 2026-11-12 amendment remain scoped to that release.
 - The synchronization retry changes follow the user's 2026-12-25 amendment in BRD 0.263. Business source for redesigned Setup / Databases and related synchronization and cleanup is [BRD 0.262](BRD.md), approved for that scope on 2026-12-24. Reporting retains its BRD 0.240 source. Prior full-version approval covers BRD 0.32 only, requesting user, 2026-09-27. Reporting scope is explicitly Approved in BRD 0.240 and TRD 0.276 on 2026-12-09; no complete-product approval is inferred. Individually confirmed requirements remain binding; Draft describes whole-document approval, not implementation progress.
 - Scope: core bookkeeping, synchronization, first use and Windows UI integration. Owner/intended approver: requesting user.
 - Revision basis: replaces legacy TRD 0.1 while retaining its parent-reference constraint. Discovery sources: [core](001-personal-bookkeeping/discovery.md), [synchronization](002-synchronization/discovery.md), [first use](003-first-using/discovery.md). Later BRD decisions supersede their historical statements.
@@ -2118,8 +2120,8 @@ For each operation the profile is its explicit authorization, transaction and id
 
 | SVC | Logical service | Purpose / source |
 | --- | --- | --- |
-| SVC-001 | Synchronization.Contracts.Services.Databases.ILocalSetupService for Databases. Synchronization.Contracts.Services.ILocalSetupService for legacy Setup only | BC-001/002, BR-001–005/017 |
-| SVC-014 | Master.Contracts.Services.IMasterAdministrationService for Databases. Master.Contracts.Services.IMasterSetupService for legacy Setup only | BC-001/002, BR-001–004/017 |
+| SVC-001 | Synchronization.Contracts.Services.ILocalSetupService | BC-001/002, BR-001–005/017 |
+| SVC-014 | Master.Contracts.Services.IMasterAdministrationService | BC-001/002, BR-001–004/017 |
 | SVC-002 | GroupService | BC-003; BR-006–009 |
 | SVC-003 | ClassificationService | BC-003; BR-010/011 |
 | SVC-004 | CurrencyService | BC-004; BR-013–017/021 |
@@ -2479,7 +2481,7 @@ Each approved BRD ROLE, BC, BR, FR, NFR and SC receives one row. `Partial` means
 
 ## Development Handoff Readiness
 
-**Setup / Databases, TRD 0.313.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
+**Setup / Databases, TRD 0.315.** TQ-18 through TQ-24 are resolved. Overall architecture approval and detailed contract review are pending. Development handoff is not ready.
 
 Reporting approval on 2026-12-09: BRD 0.240 and TRD 0.276 are Approved for Reporting scope by the requesting user in this chat. Review TRD-F-001 is resolved by this scoped approval; TRD-F-002 is resolved at the contract level by the explicit Run/Enter mapping; TRD-F-003 is resolved by the updated delivery record. The earlier review describes pre-correction 0.275, not a new re-review of 0.276. Native acceptance is user-confirmed as recorded below. Subsequent implementation added the guarded runner Enter handler and passed the WinUI x64 build. The user closed the Reporting UI scope on 2026-12-09; no new native keyboard test is claimed. No full-product approval or fresh automated/agent-native verification is asserted. Earlier Master/Synchronization approvals retain their original scope only.
 
@@ -2514,7 +2516,7 @@ All five `catch` blocks that construct a custom exception pass the caught except
 
 ### TD-004 - Simplify `IStorageLockFactory` after removing the legacy Master flow
 
-**Open, 2026-12-30.** Once the legacy per-Master lock callers are removed, rename `AcquireNamed` to `Acquire` and remove `TryAcquire` from `IStorageLockFactory`. Keep `TryAcquire` private in `BlobStorageLockFactory` for lease retries. Update both providers, callers and tests. Preserve [one exclusive lock per Owner](#one-exclusive-lock-per-owner), cancellable waiting and reuse of the persistent Azure lock blob.
+**Closed, 2027-01-01.** `IStorageLockFactory` exposes only `Acquire`. Both providers, all callers and tests now use it. `BlobStorageLockFactory` keeps `TryAcquire` private for lease retries. Both Master services share [one exclusive lock per Owner](#one-exclusive-lock-per-owner). Local tests cover contention, cancellation and release. Azure SDK substitutes verify lease retries and reuse of the persistent lock blob.
 
 ## Clarification Log
 
@@ -4804,6 +4806,8 @@ Implements BRD section “Quick account filters — user request 2026-10-18”; 
 - WinUI and Web API appsettings include fileStorage with Root "." and a blobStorage template with retry settings. The Blob StorageUri is intentionally empty until deployment supplies the real container URL. Master storage sessions consume the factory as defined in the 2026-10-25 update below.
 
 ### 2026-10-25 — Shared object locks
+
+The [Owner lock contract](#one-exclusive-lock-per-owner) supersedes the immediate acquisition and per-Master locking described in this historical entry.
 
 - IStorageLockFactory and IStorageLock are defined in Shared.Contracts/Storage. TryAcquire(objectName, cancellationToken) protects a named object and returns null immediately on contention. Infrastructure and cancellation failures propagate. The caller holds the lock through protected operations and cleanup, observes its ownership-loss CancellationToken, and disposes it afterward.
 - Shared.Impl/Storage contains LocalStorageLockFactory and LocalStorageLock. AddLocalStorageModule registers one singleton registry per application service provider using ordinal object-name comparison. Repeated module registration preserves that registry. It coordinates scopes in that provider only; it does not lock files across processes or canonicalize file-path aliases.

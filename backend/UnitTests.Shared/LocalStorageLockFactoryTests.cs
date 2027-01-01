@@ -26,10 +26,14 @@ public sealed class LocalStorageLockFactoryTests
 		using IServiceScope second = provider.CreateScope();
 		IStorageLockFactory storageLockFactory = first.ServiceProvider.GetRequiredService<IStorageLockFactory>();
 		IStorageLockFactory other = second.ServiceProvider.GetRequiredService<IStorageLockFactory>();
-		await using IStorageLock? handle = await storageLockFactory.TryAcquire("folder/object.bin");
-		Assert.That(handle, Is.Not.Null);
 		Assert.That(other, Is.SameAs(storageLockFactory));
-		Assert.That(await other.TryAcquire("folder/object.bin"), Is.Null);
+		Task<IStorageLock> waiting;
+		await using (await storageLockFactory.Acquire("folder/object.bin"))
+		{
+			waiting = other.Acquire("folder/object.bin");
+			Assert.That(waiting.IsCompleted, Is.False);
+		}
+		await using IStorageLock next = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
 	}
 
 	[Test]
@@ -37,11 +41,10 @@ public sealed class LocalStorageLockFactoryTests
 	{
 		using ServiceProvider provider = CreateProvider();
 		IStorageLockFactory storageLockFactory = provider.GetRequiredService<IStorageLockFactory>();
-		await using IStorageLock? first = await storageLockFactory.TryAcquire("one");
-		await using IStorageLock? second = await storageLockFactory.TryAcquire("two");
-		Assert.That(first, Is.Not.Null);
-		Assert.That(second, Is.Not.Null);
-		Assert.That(first!.CancellationToken.CanBeCanceled, Is.False);
+		await using IStorageLock first = await storageLockFactory.Acquire("one");
+		await using IStorageLock second = await storageLockFactory.Acquire("two").WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.That(second, Is.Not.SameAs(first));
+		Assert.That(first.CancellationToken.CanBeCanceled, Is.False);
 	}
 
 	[Test]
@@ -49,18 +52,16 @@ public sealed class LocalStorageLockFactoryTests
 	{
 		using ServiceProvider provider = CreateProvider();
 		IStorageLockFactory storageLockFactory = provider.GetRequiredService<IStorageLockFactory>();
-		IStorageLock?[] handles = await Task.WhenAll(Enumerable.Range(0, 32)
-			.Select(_ => Task.Run(() => storageLockFactory.TryAcquire("folder/object.bin"))));
-		try
+		using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+		List<Task<IStorageLock>> pending = Enumerable.Range(0, 32)
+			.Select(_ => Task.Run(() => storageLockFactory.Acquire("folder/object.bin", timeout.Token)))
+			.ToList();
+		while (pending.Count > 0)
 		{
-			Assert.That(handles.Count(handle => handle is not null), Is.EqualTo(1));
-		}
-		finally
-		{
-			foreach (IStorageLock handle in handles.OfType<IStorageLock>())
-			{
-				await handle.DisposeAsync();
-			}
+			Task<IStorageLock> acquired = await Task.WhenAny(pending);
+			await using IStorageLock handle = await acquired;
+			pending.Remove(acquired);
+			Assert.That(pending.Any(task => task.IsCompleted), Is.False);
 		}
 	}
 
@@ -69,12 +70,11 @@ public sealed class LocalStorageLockFactoryTests
 	{
 		using ServiceProvider provider = CreateProvider();
 		IStorageLockFactory storageLockFactory = provider.GetRequiredService<IStorageLockFactory>();
-		IStorageLock first = (await storageLockFactory.TryAcquire("folder/object.bin"))!;
+		IStorageLock first = await storageLockFactory.Acquire("folder/object.bin");
 		await Task.WhenAll(first.DisposeAsync().AsTask(), first.DisposeAsync().AsTask());
-		await using IStorageLock? second = await storageLockFactory.TryAcquire("folder/object.bin");
+		await using IStorageLock second = await storageLockFactory.Acquire("folder/object.bin").WaitAsync(TimeSpan.FromSeconds(5));
 		await first.DisposeAsync();
-		Assert.That(second, Is.Not.Null);
-		Assert.That(await storageLockFactory.TryAcquire("folder/object.bin"), Is.Null);
+		await AssertWaitCanBeCancelled(storageLockFactory);
 	}
 
 	[Test]
@@ -83,9 +83,9 @@ public sealed class LocalStorageLockFactoryTests
 		using ServiceProvider provider = CreateProvider();
 		using CancellationTokenSource cancellation = new();
 		IStorageLockFactory storageLockFactory = provider.GetRequiredService<IStorageLockFactory>();
-		await using IStorageLock? handle = await storageLockFactory.TryAcquire("folder/object.bin", cancellation.Token);
+		await using IStorageLock handle = await storageLockFactory.Acquire("folder/object.bin", cancellation.Token);
 		await cancellation.CancelAsync();
-		Assert.That(await storageLockFactory.TryAcquire("folder/object.bin"), Is.Null);
+		await AssertWaitCanBeCancelled(storageLockFactory);
 	}
 
 	[Test]
@@ -93,9 +93,21 @@ public sealed class LocalStorageLockFactoryTests
 	{
 		using ServiceProvider provider = CreateProvider();
 		IStorageLockFactory storageLockFactory = provider.GetRequiredService<IStorageLockFactory>();
-		Assert.ThrowsAsync<OperationCanceledException>(() => storageLockFactory.TryAcquire("folder/object.bin", new CancellationToken(true)));
-		await using IStorageLock? handle = await storageLockFactory.TryAcquire("folder/object.bin");
-		Assert.That(handle, Is.Not.Null);
+		Assert.ThrowsAsync<OperationCanceledException>(() => storageLockFactory.Acquire("folder/object.bin", new CancellationToken(true)));
+		await using (await storageLockFactory.Acquire("folder/object.bin"))
+		{
+			await AssertWaitCanBeCancelled(storageLockFactory);
+		}
+		await using IStorageLock next = await storageLockFactory.Acquire("folder/object.bin").WaitAsync(TimeSpan.FromSeconds(5));
+	}
+
+	private static async Task AssertWaitCanBeCancelled(IStorageLockFactory factory)
+	{
+		using CancellationTokenSource cancellation = new();
+		Task<IStorageLock> waiting = factory.Acquire("folder/object.bin", cancellation.Token);
+		Assert.That(waiting.IsCompleted, Is.False);
+		await cancellation.CancelAsync();
+		Assert.CatchAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)));
 	}
 
 	private static ServiceProvider CreateProvider()

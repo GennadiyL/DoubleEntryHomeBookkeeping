@@ -1,5 +1,5 @@
 using Business.Models.Entities.Administration;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Impl.Operations.MasterRegistry;
 
 namespace Master.Impl.Operations.MasterPublication;

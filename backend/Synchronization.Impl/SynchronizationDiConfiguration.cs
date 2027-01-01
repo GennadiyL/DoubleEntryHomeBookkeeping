@@ -1,6 +1,6 @@
 using Synchronization.Contracts.Services;
 using Synchronization.Impl.Services;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Impl.Adapters;
 using Synchronization.Impl.Operations.Download;
 using Synchronization.Impl.Operations.LocalDataset;
@@ -27,7 +27,7 @@ public static class SynchronizationDiConfiguration
 
 	public static void AddDatabaseSynchronization(this IServiceCollection services)
 	{
-		services.AddScoped<Synchronization.Contracts.Services.Databases.ILocalSetupService, LocalSetupService>();
+		services.AddScoped<ILocalSetupService, LocalSetupService>();
 		services.AddSingleton<SynchronizationGate>();
 		services.AddScoped<ISynchronizationService, SynchronizationService>();
 		services.AddScoped<ICaptureChangesOperation, CaptureChangesOperation>();

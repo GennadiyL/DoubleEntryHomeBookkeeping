@@ -4,7 +4,7 @@ using Business.Models.Entities.Synchronizations;
 using Business.Models.Enums;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Contracts.Services.Security;
 using Master.Impl.Operations.MasterStorage;
 using Master.Impl.Utils;
@@ -44,7 +44,7 @@ internal sealed class MasterRegistryOperation : IMasterRegistryOperation
 	{
 		string ownerKey = _caller.GetOwnerKey();
 		MasterKeyHelper.Parse(ownerKey);
-		IStorageLock lease = await _locks.AcquireNamed($"locks/{ownerKey}.lock", token);
+		IStorageLock lease = await _locks.Acquire($"locks/{ownerKey}.lock", token);
 		return new MasterAccess(
 			lease,
 			ownerKey,

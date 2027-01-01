@@ -1,9 +1,9 @@
 using Business.Models.Enums;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Contracts.Services;
 using Master.Contracts.Services.Security;
 using Microsoft.Extensions.DependencyInjection;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
 using MasterDtos = Master.Contracts.Services.Synchronizations;
 

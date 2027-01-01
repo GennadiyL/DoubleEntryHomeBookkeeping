@@ -1,6 +1,6 @@
-using Synchronization.Contracts.Services.Setups;
+using Synchronization.Contracts.Services.LocalSetups;
 
-namespace Synchronization.Contracts.Services.Databases;
+namespace Synchronization.Contracts.Services;
 
 /// <summary>
 /// Manages installed Locals and cloud actions in the Databases panel.

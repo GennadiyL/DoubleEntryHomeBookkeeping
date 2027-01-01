@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using System.Reflection;
 using DataAccess.EntityFramework;
 using DataAccess.Core.EntityFramework.Entities;

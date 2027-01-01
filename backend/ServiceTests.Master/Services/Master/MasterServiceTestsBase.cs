@@ -70,7 +70,7 @@ public abstract class MasterServiceTestsBase
 		IStorageProcessorFactory processors = Substitute.For<IStorageProcessorFactory>();
 		processors.CreateProcessor().Returns(Storage);
 		Lease = Substitute.For<IStorageLock>();
-		Locks.AcquireNamed(OwnerLock, Arg.Any<CancellationToken>()).Returns(Lease);
+		Locks.Acquire(OwnerLock, Arg.Any<CancellationToken>()).Returns(Lease);
 		IMasterOwnerContext caller = Substitute.For<IMasterOwnerContext>();
 		caller.GetOwnerKey().Returns(OwnerKey);
 		Owner = new Owner { Id = Guid.NewGuid(), OwnerKey = OwnerKey };

@@ -1,4 +1,4 @@
-namespace Exchange.Models.Databases;
+namespace Exchange.Models.Setups;
 
 /// <summary>
 /// Describes the states exposed by Master discovery.

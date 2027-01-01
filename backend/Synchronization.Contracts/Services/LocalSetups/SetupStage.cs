@@ -1,4 +1,4 @@
-namespace Synchronization.Contracts.Services.Setups;
+namespace Synchronization.Contracts.Services.LocalSetups;
 
 /// <summary>
 /// Identifies the current activity of a Create or Connect call.

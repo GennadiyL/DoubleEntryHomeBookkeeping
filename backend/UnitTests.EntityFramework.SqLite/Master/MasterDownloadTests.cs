@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using DataAccess.Contracts;
 using Master.Impl.Operations.MasterStorage;
 using Business.Models.Constants;
@@ -61,7 +61,7 @@ public sealed class MasterDownloadTests
 		using ServiceProvider provider = _store.CreateProvider();
 		Task<DownloadResponse> one;
 		Task<DownloadResponse> two;
-		await using (await provider.GetRequiredService<IStorageLockFactory>().AcquireNamed(MasterTestStore.OwnerLock))
+		await using (await provider.GetRequiredService<IStorageLockFactory>().Acquire(MasterTestStore.OwnerLock))
 		{
 			one = Download(provider, Request());
 			two = Download(provider, Request());

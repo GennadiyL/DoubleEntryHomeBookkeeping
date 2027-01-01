@@ -11,7 +11,7 @@ using Business.Models.Enums;
 using DataAccess.Contracts;
 using DataAccess.Contracts.Commands;
 using DataAccess.Core.EntityFramework.Contracts;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Contracts.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -22,9 +22,10 @@ using NSubstitute.Core;
 using NUnit.Framework;
 using Shared.Contracts;
 using Shared.Contracts.Storage;
-using Synchronization.Contracts.Adapters.Databases;
+using Synchronization.Contracts.Adapters;
 using Synchronization.Contracts.Adapters.Master;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Synchronization.Contracts.Services.Synchronizations;
 using ISync = Synchronization.Contracts.Services.ISynchronizationService;
 using MasterRequests = Master.Contracts.Services.Synchronizations;
@@ -342,7 +343,7 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		IStorageLock lease = Substitute.For<IStorageLock>();
 		lease.CancellationToken.Returns(lost.Token);
 		IStorageLockFactory locks = Substitute.For<IStorageLockFactory>();
-		locks.AcquireNamed($"locks/{_owner}.lock", request.Token).Returns(lease);
+		locks.Acquire($"locks/{_owner}.lock", request.Token).Returns(lease);
 		SaveChangesInterceptor interceptor = OnStaged(_ => (loseLease ? lost : request).CancelAsync());
 		await using ServiceProvider server = ServerProvider(locks, interceptor);
 		CreateMasterParam create = new() { LocalDatasetKey = key, Snapshot = snapshot };
@@ -390,7 +391,8 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		DownloadRequest download = new() { LocalDatasetKey = local, MasterDatasetKey = second };
 		AcknowledgeRequest receipt = new() { LocalDatasetKey = local, MasterDatasetKey = first };
 		CreateMasterParam create = new() { LocalDatasetKey = local, Snapshot = Stream.Null };
-		await using (await locks.AcquireNamed($"locks/{owner}.lock", token))
+		Task<IReadOnlyList<MasterPublicInfo>> next;
+		await using (await locks.Acquire($"locks/{owner}.lock", token))
 		{
 			Task[] calls =
 			[
@@ -435,9 +437,10 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 			{
 				Assert.CatchAsync<OperationCanceledException>(() => call);
 			}
-			Assert.That(await locks.TryAcquire($"locks/{owner}.lock"), Is.Null);
+			next = _remote.ListMasters(owner);
+			Assert.That(next.IsCompleted, Is.False);
 		}
-		Assert.That(await _remote.ListMasters(owner), Is.Empty);
+		Assert.That(await next.WaitAsync(TimeSpan.FromSeconds(5)), Is.Empty);
 	}
 
 	[Test]
@@ -554,8 +557,8 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 	{
 		IStorageLockFactory local = _server.GetRequiredService<IStorageLockFactory>();
 		IStorageLockFactory locks = Substitute.For<IStorageLockFactory>();
-		locks.AcquireNamed(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
-			local.AcquireNamed(call.Arg<string>(), call.Arg<CancellationToken>()));
+		locks.Acquire(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+			local.Acquire(call.Arg<string>(), call.Arg<CancellationToken>()));
 		await using ServiceProvider server = ServerProvider(locks, null);
 		await using AsyncServiceScope request = server.CreateAsyncScope();
 		IMasterAdministrationService admin = request.ServiceProvider.GetRequiredService<IMasterAdministrationService>();
@@ -572,12 +575,11 @@ public sealed class DatabasesTests : DatabaseWorkflowTestsBase
 		MasterRequests.DownloadRequest download = new() { LocalDatasetKey = key, MasterDatasetKey = master };
 		MasterOperationException? error = Assert.ThrowsAsync<MasterOperationException>(() => service.Download(download));
 		Assert.That(error!.Failure, Is.EqualTo(MasterFailure.MasterDeleted));
-		await locks.Received(4).AcquireNamed($"locks/{_owner}.lock", Arg.Any<CancellationToken>());
+		await locks.Received(4).Acquire($"locks/{_owner}.lock", Arg.Any<CancellationToken>());
 		_owner = Guid.NewGuid().ToString();
 		error = Assert.ThrowsAsync<MasterOperationException>(() => service.Download(download));
 		Assert.That(error!.Failure, Is.EqualTo(MasterFailure.MasterUnavailable));
-		await locks.Received(1).AcquireNamed($"locks/{_owner}.lock", Arg.Any<CancellationToken>());
-		await locks.DidNotReceiveWithAnyArgs().TryAcquire(default!, default);
+		await locks.Received(1).Acquire($"locks/{_owner}.lock", Arg.Any<CancellationToken>());
 		Assert.That(locks.ReceivedCalls().Count(), Is.EqualTo(5));
 	}
 

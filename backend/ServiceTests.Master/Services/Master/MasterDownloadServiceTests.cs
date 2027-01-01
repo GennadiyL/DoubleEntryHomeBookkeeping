@@ -1,4 +1,4 @@
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Business.Models.Exceptions;
 using Master.Contracts.Services.Synchronizations;
 using NSubstitute;
@@ -33,7 +33,7 @@ public sealed class MasterDownloadServiceTests : MasterServiceTestsBase
 		Assert.That(content.Position, Is.Zero);
 		Assert.That(((MemoryStream)content).ToArray(), Is.EqualTo(new byte[] { 1, 2, 3, 4 }));
 		await Storage.Received(reads).Read(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<IStorageLock?>(), Arg.Any<CancellationToken>());
-		await Locks.Received(1).AcquireNamed(OwnerLock, Arg.Any<CancellationToken>());
+		await Locks.Received(1).Acquire(OwnerLock, Arg.Any<CancellationToken>());
 		await Lease.Received(1).DisposeAsync();
 		await Factory.Received(1).CloseMaster(MasterKey, Arg.Any<string>());
 	}

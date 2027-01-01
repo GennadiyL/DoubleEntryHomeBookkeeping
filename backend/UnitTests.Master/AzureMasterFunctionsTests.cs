@@ -7,7 +7,7 @@ using Business.Contracts.Services.Currencies;
 using Business.Impl;
 using Business.Models.Exceptions;
 using DataAccess.Core.EntityFramework.Contracts;
-using Exchange.Models.Databases;
+using Exchange.Models.Setups;
 using Master.Azure;
 using Master.Azure.Authentication;
 using Master.Azure.Functions;
@@ -26,7 +26,8 @@ using Shared.Azure;
 using Shared.Contracts;
 using Shared.Contracts.Storage;
 using Shared.Impl;
-using Synchronization.Contracts.Services.Databases;
+using Synchronization.Contracts.Services;
+using Synchronization.Contracts.Services.LocalSetups;
 using Synchronization.Impl;
 
 namespace UnitTests.Master;

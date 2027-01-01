@@ -9,10 +9,10 @@ using Shared.Contracts.Storage;
 namespace Shared.Azure.Storage;
 
 /// <summary>
-/// Acquires a finite lease on an existing blob in the configured storage container.
+/// Acquires a finite lease on a persistent lock blob in the configured storage container.
 /// Each acquisition creates a unique proposed lease identity for the supplied object name.
-/// Immediate attempts report contention. Named acquisitions wait and accept cancellation.
-/// A missing named lock gets a persistent, empty blob using a conditional upload.
+/// Lease contention triggers a cancellable wait before the next attempt.
+/// A conditional upload creates an empty marker when the lock blob is missing.
 /// Authentication, storage and cancellation failures propagate to the caller.
 /// Failed acquisitions release their proposed identity when possible.
 /// Successful acquisition transfers renewal and release to the returned lock.
@@ -36,16 +36,9 @@ internal class BlobStorageLockFactory : IStorageLockFactory
 		_clock = clock;
 	}
 
-	public async Task<IStorageLock?> TryAcquire(string objectName, CancellationToken cancellationToken = default)
+	public async Task<IStorageLock> Acquire(string objectName, CancellationToken cancellationToken = default)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(objectName);
-		cancellationToken.ThrowIfCancellationRequested();
-		BlobLeaseClient lease = CreateLease(objectName);
-		return await Acquire(objectName, lease, cancellationToken);
-	}
-
-	public async Task<IStorageLock> AcquireNamed(string objectName, CancellationToken cancellationToken = default)
-	{
 		IStorageLock? handle;
 		try
 		{
@@ -91,8 +84,10 @@ internal class BlobStorageLockFactory : IStorageLockFactory
 	protected virtual BlobLeaseClient CreateLease(string objectName) =>
 		CreateBlob(objectName).GetBlobLeaseClient(Guid.NewGuid().ToString());
 
-	private async Task<IStorageLock?> Acquire(string objectName, BlobLeaseClient lease, CancellationToken cancellationToken)
+	private async Task<IStorageLock?> TryAcquire(string objectName, CancellationToken cancellationToken)
 	{
+		cancellationToken.ThrowIfCancellationRequested();
+		BlobLeaseClient lease = CreateLease(objectName);
 		long started = _clock.GetTimestamp();
 		try
 		{
